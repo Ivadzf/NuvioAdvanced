@@ -38,6 +38,13 @@ import nuvio.composeapp.generated.resources.player_anime4k_status_active
 import nuvio.composeapp.generated.resources.player_anime4k_status_inactive
 import nuvio.composeapp.generated.resources.player_anime4k_status_off
 import nuvio.composeapp.generated.resources.player_anime4k_title
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_deband
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_desc
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_off
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_sharpen
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_sharpen_deband
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_title
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_upscale
 import nuvio.composeapp.generated.resources.settings_playback_anime_line_sharpen
 import nuvio.composeapp.generated.resources.settings_playback_anime_line_sharpen_description
 import nuvio.composeapp.generated.resources.settings_playback_anime_upscale
@@ -141,6 +148,37 @@ internal fun AnimeEnhancementPanel(
                     checked = settings.androidAnimeLineSharpenEnabled,
                     onCheckedChange = PlayerSettingsRepository::setAndroidAnimeLineSharpenEnabled,
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(Res.string.player_mpv_shader_preset_title),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(Res.string.player_mpv_shader_preset_desc),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            MpvShaderPresetOff to Res.string.player_mpv_shader_preset_off,
+                            MpvShaderPresetSharpen to Res.string.player_mpv_shader_preset_sharpen,
+                            MpvShaderPresetDeband to Res.string.player_mpv_shader_preset_deband,
+                            MpvShaderPresetSharpenDeband to Res.string.player_mpv_shader_preset_sharpen_deband,
+                            MpvShaderPresetUpscale to Res.string.player_mpv_shader_preset_upscale,
+                        ).forEach { (preset, label) ->
+                            FilterChip(
+                                selected = settings.androidMpvShaderPreset == preset,
+                                onClick = { PlayerSettingsRepository.setAndroidMpvShaderPreset(preset) },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
+                    }
+                }
                 if (settings.androidAnimeLineSharpenEnabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
