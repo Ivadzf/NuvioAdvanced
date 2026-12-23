@@ -3768,6 +3768,14 @@ private class NuvioLibmpvView(
     private fun applyRequestHeadersNow(headers: Map<String, String>) {
         val (userAgent, otherHeaders) = extractMpvUserAgentAndHeaders(headers)
         mpv.setPropertyString("user-agent", userAgent)
+        // O Referer também vai na propriedade dedicada do mpv: é ela que o
+        // demuxer HTTP repassa aos segmentos do HLS. Só no http-header-fields
+        // ele pode ficar preso à requisição da playlist.
+        val referer = otherHeaders.entries
+            .firstOrNull { (key, _) -> key.equals("Referer", ignoreCase = true) }
+            ?.value
+            .orEmpty()
+        mpv.setPropertyString("referrer", referer)
         val serialized = otherHeaders.entries
             .sortedWith(compareBy({ it.key.lowercase(Locale.ROOT) }, { it.value }))
             .joinToString(",") { (key, value) ->
