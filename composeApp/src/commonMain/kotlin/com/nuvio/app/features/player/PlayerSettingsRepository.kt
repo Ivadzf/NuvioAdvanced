@@ -89,6 +89,7 @@ data class PlayerSettingsUiState(
     val androidAnimeUpscaleEnabled: Boolean = false,
     val androidAnimeLineSharpenEnabled: Boolean = false,
     val androidAnimeSharpenMode: Int = AnimeSharpenModeQuality,
+    val androidMpvShaderPreset: Int = MpvShaderPresetOff,
     val animePresetIndex: Int = 0,
     val animeAllMedia: Boolean = false,
     val androidExoChaptersEnabled: Boolean = false,
@@ -242,6 +243,7 @@ object PlayerSettingsRepository {
     private var androidAnimeUpscaleEnabled = false
     private var androidAnimeLineSharpenEnabled = false
     private var androidAnimeSharpenMode = AnimeSharpenModeQuality
+    private var androidMpvShaderPreset = MpvShaderPresetOff
     private var animePresetIndex = 0
     private var animeAllMedia = false
     private var androidExoChaptersEnabled = false
@@ -381,6 +383,7 @@ object PlayerSettingsRepository {
         androidAnimeUpscaleEnabled = false
         androidAnimeLineSharpenEnabled = false
         androidAnimeSharpenMode = AnimeSharpenModeQuality
+        androidMpvShaderPreset = MpvShaderPresetOff
         animePresetIndex = 0
         animeAllMedia = false
         androidExoChaptersEnabled = false
@@ -570,6 +573,8 @@ object PlayerSettingsRepository {
         androidAnimeLineSharpenEnabled = PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled() ?: false
         androidAnimeSharpenMode = (PlayerSettingsStorage.loadAndroidAnimeSharpenMode() ?: AnimeSharpenModeQuality)
             .coerceIn(AnimeSharpenModePerformance, AnimeSharpenModeQuality)
+        androidMpvShaderPreset = (PlayerSettingsStorage.loadAndroidMpvShaderPreset() ?: MpvShaderPresetOff)
+            .coerceIn(MpvShaderPresetOff, MpvShaderPresetSharpenDeband)
         animePresetIndex = PlayerSettingsStorage.loadAnimePresetIndex() ?: 0
         animeAllMedia = PlayerSettingsStorage.loadAnimeAllMedia() ?: false
         androidExoChaptersEnabled = PlayerSettingsStorage.loadAndroidExoChaptersEnabled() ?: false
@@ -1176,6 +1181,15 @@ object PlayerSettingsRepository {
         androidAnimeSharpenMode = coerced
         publish()
         PlayerSettingsStorage.saveAndroidAnimeSharpenMode(coerced)
+    }
+
+    fun setAndroidMpvShaderPreset(preset: Int) {
+        ensureLoaded()
+        val coerced = preset.coerceIn(MpvShaderPresetOff, MpvShaderPresetSharpenDeband)
+        if (androidMpvShaderPreset == coerced) return
+        androidMpvShaderPreset = coerced
+        publish()
+        PlayerSettingsStorage.saveAndroidMpvShaderPreset(coerced)
     }
 
     fun setAnimePresetIndex(index: Int) {
@@ -1872,6 +1886,7 @@ object PlayerSettingsRepository {
             androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
             androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
             androidAnimeSharpenMode = androidAnimeSharpenMode,
+            androidMpvShaderPreset = androidMpvShaderPreset,
             animePresetIndex = animePresetIndex,
             animeAllMedia = animeAllMedia,
             androidExoChaptersEnabled = androidExoChaptersEnabled,
@@ -1972,6 +1987,13 @@ internal fun normalizePlayerSkipSeconds(seconds: Int?): Int =
 const val AnimeSharpenModePerformance = 0
 const val AnimeSharpenModeBalanced = 1
 const val AnimeSharpenModeQuality = 2
+
+/** Presets de shader do Libmpv (Lote 2), além dos toggles Anime4K. */
+const val MpvShaderPresetOff = 0
+const val MpvShaderPresetSharpen = 1
+const val MpvShaderPresetDeband = 2
+const val MpvShaderPresetUpscale = 3
+const val MpvShaderPresetSharpenDeband = 4
 
 const val MinSeekPreviewMakers = 1
 const val MaxSeekPreviewMakers = 6
