@@ -200,11 +200,33 @@ internal object SmartStreamRanking {
         return true
     }
 
-    private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode): List<SmartRankedStream> = when (mode) {
+    /**
+     * Grupo de áudio (regra do Davi, mesma do King Cine): Dublado/Dual antes
+     * de Legendado antes de Original/desconhecido, dentro do idioma
+     * preferido. Só vale quando o idioma preferido é português (ou não há
+     * preferência): "Dublado" num cartão PT é dublagem PT; pra quem prefere
+     * outro idioma, quem manda é o languageScore.
+     */
+    internal fun audioTier(info: SmartStreamInfo, preferred: List<String>): Int {
+        val primary = preferred.firstOrNull()
+        if (primary != null && primary != "pt") return 0
+        return when (info.audioKind) {
+            SmartAudioKind.DUBBED, SmartAudioKind.DUAL -> 3
+            SmartAudioKind.SUBTITLED -> 2
+            SmartAudioKind.ORIGINAL, SmartAudioKind.UNKNOWN -> 1
+        }
+    }
+
+    private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode, target: SmartTarget): List<SmartRankedStream> = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
-            ranked.sortedWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+            ranked.sortedWith(
+                compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { it.score }
+                    .thenBy { it.index },
+            )
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
-            compareByDescending<SmartRankedStream> { it.info.resolution?.lines ?: 0 }
+            compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenByDescending { it.info.resolution?.lines ?: 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
                 .thenByDescending { it.info.source?.rank ?: 0 }
                 .thenByDescending { it.info.sizeBytes ?: 0L }
@@ -289,7 +311,11 @@ internal object SmartStreamRanking {
                 SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index)
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
-            .sortedWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+            .sortedWith(
+                compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { it.score }
+                    .thenBy { it.index },
+            )
             .let { all -> all.filter { it.info.instant != SmartInstant.NO }.ifEmpty { all } }
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
@@ -317,7 +343,11 @@ internal object SmartStreamRanking {
                 SmartRankedStream(stream, info, score(info, device, target, runtime), index)
             }
         val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
-        val top = decent.maxWithOrNull(compareBy<SmartRankedStream> { it.score }.thenByDescending { it.index })
+        val top = decent.maxWithOrNull(
+            compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenBy { it.score }
+                .thenByDescending { it.index },
+        )
         val best = top?.let { SmartPick(it.stream, it.info, reasons(it.info, device, target)) }
 
         val filters = settings.filters
@@ -335,7 +365,7 @@ internal object SmartStreamRanking {
                 val info = infoOf(stream)
                 SmartRankedStream(stream, info, score(info, device, target, runtime), index)
             }
-            sorted(ranked, settings.sortMode).map { it.stream }
+            sorted(ranked, settings.sortMode, target).map { it.stream }
         }
 
         return SmartStreamsResult(

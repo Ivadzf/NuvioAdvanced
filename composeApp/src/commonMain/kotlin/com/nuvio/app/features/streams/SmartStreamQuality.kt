@@ -40,6 +40,11 @@ internal enum class SmartSource(val rank: Int, val label: String) {
 
 internal enum class SmartInstant { YES, NO, UNKNOWN }
 
+/** Como o cartão declara o áudio. Dublado/Dual e Legendado são declaração
+ *  explícita da fonte (ex.: cartões do King Cine); Original é áudio original
+ *  sem legenda declarada; Unknown = cartão não diz. */
+internal enum class SmartAudioKind { DUBBED, DUAL, SUBTITLED, ORIGINAL, UNKNOWN }
+
 internal data class SmartStreamInfo(
     val resolution: SmartResolution?,
     val hdr: SmartHdr?,
@@ -50,6 +55,7 @@ internal data class SmartStreamInfo(
     val instant: SmartInstant,
     val isLowQuality: Boolean,
     val languages: SmartStreamLanguages = SmartStreamLanguages(emptySet(), multiAudio = false),
+    val audioKind: SmartAudioKind = SmartAudioKind.UNKNOWN,
 ) {
     fun summary(instantLabel: String?): String = listOfNotNull(
         resolution?.label,
@@ -158,6 +164,7 @@ internal object SmartStreamQuality {
             instant = readInstant(stream, raw),
             isLowQuality = lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text),
             languages = SmartLanguageReader.read(raw, text, parsed?.languages.orEmpty()),
+            audioKind = readAudioKind(text),
         )
     }
 
@@ -170,6 +177,19 @@ internal object SmartStreamQuality {
             resSd.containsMatchIn(p) || resSd.containsMatchIn(text) -> SmartResolution.SD
             else -> null
         }
+    }
+
+    private val dualAudio = Regex("${B}(dual audio|dual áudio|dual|dublado e legendado|audio duplo|áudio duplo)$E")
+    private val dubbed = Regex("${B}(dublado|dubbed|dub)$E")
+    private val subtitled = Regex("${B}(legendado|subtitled|leg)$E")
+    private val originalAudio = Regex("${B}(original|audio original|áudio original)$E")
+
+    private fun readAudioKind(text: String): SmartAudioKind = when {
+        dualAudio.containsMatchIn(text) -> SmartAudioKind.DUAL
+        dubbed.containsMatchIn(text) -> SmartAudioKind.DUBBED
+        subtitled.containsMatchIn(text) -> SmartAudioKind.SUBTITLED
+        originalAudio.containsMatchIn(text) -> SmartAudioKind.ORIGINAL
+        else -> SmartAudioKind.UNKNOWN
     }
 
     private fun readHdr(text: String, parsed: List<String>): SmartHdr? {
