@@ -22,4 +22,13 @@ for file in composeApp/src/commonMain/composeResources/drawable/app_logo_wordmar
   base64 --decode branding/app_logo_wordmark_advanced.png.b64 > "${file}"
 done
 
+# Prévia do seletor de ícone (Aparência): o "Original" é o ícone BR.
+base64 --decode branding/app_icon_advanced.png.b64 > composeApp/src/commonMain/composeResources/drawable/app_icon_original.png
+
+# Símbolo estático da abertura (fallback enquanto o Lottie carrega).
+base64 --decode branding/launch_symbol_advanced.png.b64 > composeApp/src/commonMain/composeResources/drawable/launch_symbol.png
+
+# Animação de abertura (Lottie): gradientes verde/amarelo/azul em todas as variantes.
+python3 branding/recolor-splash.py composeApp/src/commonMain/composeResources/files/splash*.json
+
 echo "Identidade Nuvio Advanced aplicada."

@@ -219,7 +219,7 @@ fun ProfileSelectionScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppBrandWordmark(
                         modifier = Modifier
-                            .height(if (isTabletLayout) 42.dp else 34.dp)
+                            .height(if (isTabletLayout) 56.dp else 48.dp)
                             .graphicsLayer {
                                 alpha = titleAlpha.value
                                 translationY = titleOffset.value

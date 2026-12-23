@@ -110,7 +110,7 @@ internal fun AppIntroContent(
         )
         AppBrandWordmark(
             modifier = Modifier
-                .height(52.dp)
+                .height(64.dp)
                 .graphicsLayer {
                     alpha = wordmarkAlpha.value
                     scaleX = wordmarkScale.value

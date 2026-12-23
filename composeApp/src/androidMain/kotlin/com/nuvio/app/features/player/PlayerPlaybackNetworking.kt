@@ -291,7 +291,16 @@ internal object PlayerPlaybackNetworking {
                     changed = true
                 }
             }
-            return chain.proceed(if (changed) builder.build() else request)
+            val effective = if (changed) builder.build() else request
+            val response = chain.proceed(effective)
+            // Diagnóstico do corte Referer-gated (Espinela): só host, chaves
+            // de header e status — nunca valores. Prova o que sai no fio.
+            android.util.Log.i(
+                "NuvioAdvanced/Headers",
+                "host=${effective.url.host} status=${response.code} " +
+                    "headers=${effective.headers.names().sorted().joinToString(",")}",
+            )
+            return response
         }
     }
 
