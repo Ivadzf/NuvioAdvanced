@@ -74,6 +74,7 @@ actual object PlayerSettingsStorage {
     private const val androidAnimeUpscaleEnabledKey = "android_anime_upscale_enabled"
     private const val androidAnimeLineSharpenEnabledKey = "android_anime_line_sharpen_enabled"
     private const val androidAnimeSharpenModeKey = "android_anime_sharpen_mode"
+    private const val androidMpvShaderPresetKey = "android_mpv_shader_preset"
     private const val animePresetIndexKey = "anime_preset_index"
     private const val animeAllMediaKey = "anime_all_media"
     private const val iosInterpolationAllMediaKey = "ios_interpolation_all_media"
@@ -910,6 +911,16 @@ actual object PlayerSettingsStorage {
 
     actual fun saveAndroidAnimeSharpenMode(mode: Int) {
         NSUserDefaults.standardUserDefaults.setInteger(mode.toLong(), forKey = ProfileScopedKey.of(androidAnimeSharpenModeKey))
+    }
+
+    actual fun loadAndroidMpvShaderPreset(): Int? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(androidMpvShaderPresetKey)
+        return if (defaults.objectForKey(key) != null) defaults.integerForKey(key).toInt() else null
+    }
+
+    actual fun saveAndroidMpvShaderPreset(preset: Int) {
+        NSUserDefaults.standardUserDefaults.setInteger(preset.toLong(), forKey = ProfileScopedKey.of(androidMpvShaderPresetKey))
     }
 
     actual fun saveAndroidExoChaptersEnabled(enabled: Boolean) {
