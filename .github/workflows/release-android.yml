@@ -46,13 +46,8 @@ jobs:
             printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "${RELEASE_KEY_PASSWORD}"
           } >> local.properties
 
-      - name: Apply Nuvio Advanced icon
-        run: |
-          for dir in composeApp/src/androidMain/res/mipmap-*dpi; do
-            for name in ic_launcher ic_launcher_round ic_launcher_foreground; do
-              base64 --decode branding/ic_launcher_advanced.webp.b64 > "${dir}/${name}.webp"
-            done
-          done
+      - name: Apply Nuvio Advanced branding
+        run: bash branding/apply-branding.sh
 
       - name: Set up Rust
         run: |
