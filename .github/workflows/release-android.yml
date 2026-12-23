@@ -1,0 +1,71 @@
+name: Release Android (Nuvio Advanced)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build fullRelease APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Prepare signing and runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+        run: |
+          keystore_path="${RUNNER_TEMP}/nuvio-advanced-release.jks"
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
+          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_RELEASE_STORE_PASSWORD|NUVIO_RELEASE_KEY_ALIAS|NUVIO_RELEASE_KEY_PASSWORD)[[:space:]]*=/d' local.properties
+          {
+            printf '\nNUVIO_RELEASE_STORE_FILE=%s\n' "${keystore_path}"
+            printf 'NUVIO_RELEASE_STORE_PASSWORD=%s\n' "${RELEASE_STORE_PASSWORD}"
+            printf 'NUVIO_RELEASE_KEY_ALIAS=nuvioadvanced\n'
+            printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "${RELEASE_KEY_PASSWORD}"
+          } >> local.properties
+
+      - name: Apply Nuvio Advanced icon
+        run: |
+          for dir in composeApp/src/androidMain/res/mipmap-*dpi; do
+            for name in ic_launcher ic_launcher_round ic_launcher_foreground; do
+              base64 --decode branding/ic_launcher_advanced.webp.b64 > "${dir}/${name}.webp"
+            done
+          done
+
+      - name: Set up Rust
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Build fullRelease APKs
+        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+
+      - name: Upload release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-advanced-android-release
+          path: androidApp/build/outputs/apk/full/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
