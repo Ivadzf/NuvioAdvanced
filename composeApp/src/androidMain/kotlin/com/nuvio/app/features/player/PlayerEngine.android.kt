@@ -2396,6 +2396,7 @@ private fun LibmpvPlayerSurface(
         liveAnimeSettings.androidAnimeUpscaleEnabled,
         liveAnimeSettings.androidAnimeLineSharpenEnabled,
         liveAnimeSettings.androidAnimeSharpenMode,
+        liveAnimeSettings.androidMpvShaderPreset,
     ) {
         val view = playerViewRef ?: return@LaunchedEffect
         val paths = AnimeShaders.mpvShaderPaths(
@@ -2630,7 +2631,9 @@ private class NuvioLibmpvView(
     private var activeAnimeShaderPaths = animeShaderPaths
 
     fun setAnimeShaderPaths(paths: List<String>) {
-        if (paths == activeAnimeShaderPaths) return
+        val deband = AnimeShaders.mpvDebandEnabled()
+        if (paths == activeAnimeShaderPaths && deband == activeMpvDeband) return
+        activeMpvDeband = deband
         activeAnimeShaderPaths = paths
         InAppLogger.info(
             "MPV/Android",
@@ -2638,8 +2641,11 @@ private class NuvioLibmpvView(
         )
         executeMpv {
             mpv.setPropertyString("glsl-shaders", paths.joinToString(":"))
+            mpv.setPropertyString("deband", if (deband) "yes" else "no")
         }
     }
+    @Volatile
+    private var activeMpvDeband: Boolean = AnimeShaders.mpvDebandEnabled()
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
     private var originalRequestHeaders: Map<String, String> = emptyMap()
