@@ -104,22 +104,20 @@ internal object PlayerPlaybackNetworking {
     ): DataSource.Factory {
         val requestHeaders = sanitizeHeaders(defaultHeaders)
         val baseClient = if (useLongReadTimeout) loopbackPlaybackHttpClient else playbackHttpClient
-        val client = requestHeaders.headerValue("Authorization")?.let { authorization ->
+        // Os headers da stream (Referer, User-Agent, Cookie, Authorization...)
+        // precisam ir em TODA requisição desta fonte — playlist, variantes,
+        // segmentos, chaves e legendas — inclusive quando o segmento mora em
+        // outro host. As defaultRequestProperties do OkHttpDataSource cobrem
+        // a abertura inicial, mas requisições seguintes do HLS podem nascer
+        // sem elas; o interceptor de rede garante a propagação até o fio.
+        // O cliente é exclusivo desta fonte, então nada vaza pra outras.
+        val client = if (requestHeaders.isEmpty()) {
+            baseClient
+        } else {
             baseClient.newBuilder()
-                .addNetworkInterceptor { chain ->
-                    val request = chain.request()
-                    if (request.header("Authorization") == null) {
-                        chain.proceed(
-                            request.newBuilder()
-                                .header("Authorization", authorization)
-                                .build()
-                        )
-                    } else {
-                        chain.proceed(request)
-                    }
-                }
+                .addNetworkInterceptor(StreamHeadersInterceptor(requestHeaders))
                 .build()
-        } ?: baseClient
+        }
 
         return OkHttpDataSource.Factory(client).apply {
             setDefaultRequestProperties(requestHeaders)
@@ -273,6 +271,29 @@ internal object PlayerPlaybackNetworking {
             .header("User-Agent", FALLBACK_USER_AGENT)
             .tag(FallbackUserAgentTag::class.java, FallbackUserAgentTag)
             .build()
+
+    /**
+     * Aplica os headers da stream em toda requisição de rede desta fonte,
+     * sem sobrescrever um header que a requisição já traga (ex.: Range ou
+     * um User-Agent trocado pelo fallback). Roda como interceptor de rede,
+     * então também cobre redirecionamentos.
+     */
+    internal class StreamHeadersInterceptor(
+        private val streamHeaders: Map<String, String>,
+    ) : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val builder = request.newBuilder()
+            var changed = false
+            streamHeaders.forEach { (key, value) ->
+                if (request.header(key) == null) {
+                    builder.header(key, value)
+                    changed = true
+                }
+            }
+            return chain.proceed(if (changed) builder.build() else request)
+        }
+    }
 
     internal class UserAgentFallbackInterceptor : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {

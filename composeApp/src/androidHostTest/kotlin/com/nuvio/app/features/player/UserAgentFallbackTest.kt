@@ -306,6 +306,44 @@ class UserAgentFallbackTest {
         assertFalse(PlayerPlaybackNetworking.isFallbackUserAgentHost(url))
     }
 
+    @Test
+    fun streamHeadersInterceptorAppliesRefererToSegmentRequests() {
+        val seenReferers = mutableListOf<String?>()
+        val seenUserAgents = mutableListOf<String?>()
+        val client = OkHttpClient.Builder()
+            .addNetworkInterceptor(
+                PlayerPlaybackNetworking.StreamHeadersInterceptor(
+                    mapOf(
+                        "Referer" to "https://player.example.com/watch",
+                        "User-Agent" to "StreamUA/1.0",
+                    ),
+                ),
+            )
+            .addInterceptor { chain ->
+                val req = chain.request()
+                seenReferers += req.header("Referer")
+                seenUserAgents += req.header("User-Agent")
+                fakeResponse(req, 206, "Partial Content")
+            }
+            .build()
+
+        // Segmento em outro host, sem headers próprios: recebe os da stream.
+        client.newCall(
+            Request.Builder().url("https://segments.example.net/hls/seg-7.ts").build(),
+        ).execute().use { response -> assertEquals(206, response.code) }
+        assertEquals(listOf<String?>("https://player.example.com/watch"), seenReferers)
+        assertEquals(listOf<String?>("StreamUA/1.0"), seenUserAgents)
+
+        // Header já presente na requisição não é sobrescrito.
+        client.newCall(
+            Request.Builder()
+                .url("https://segments.example.net/hls/seg-8.ts")
+                .header("Referer", "https://other.example.com/")
+                .build(),
+        ).execute().use { response -> assertEquals(206, response.code) }
+        assertEquals("https://other.example.com/", seenReferers[1])
+    }
+
     private fun fakeResponse(
         request: Request,
         code: Int,
