@@ -9,6 +9,10 @@ import androidx.media3.common.util.UnstableApi
 import com.nuvio.app.features.player.AnimeEnhancementStatus
 import com.nuvio.app.features.player.AnimeSharpenModeBalanced
 import com.nuvio.app.features.player.AnimeSharpenModePerformance
+import com.nuvio.app.features.player.MpvShaderPresetDeband
+import com.nuvio.app.features.player.MpvShaderPresetSharpen
+import com.nuvio.app.features.player.MpvShaderPresetSharpenDeband
+import com.nuvio.app.features.player.MpvShaderPresetUpscale
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import java.io.File
 import kotlin.math.max
@@ -37,7 +41,22 @@ internal object AnimeShaders {
         if (lineSharpenEnabled) addAll(sharpenChain())
         if (upscaleEnabled) add(UPSCALE_SHADER)
         if (lineSharpenEnabled) add(FINAL_SHARPEN_SHADER)
+        // Preset de shader do Libmpv (Lote 2): vale pra qualquer conteúdo,
+        // não só anime. Deband é propriedade do mpv, não shader (ver
+        // PlayerEngine); aqui entram só os .glsl.
+        when (PlayerSettingsRepository.uiState.value.androidMpvShaderPreset) {
+            MpvShaderPresetSharpen, MpvShaderPresetSharpenDeband ->
+                if (FINAL_SHARPEN_SHADER !in this) add(FINAL_SHARPEN_SHADER)
+            MpvShaderPresetUpscale ->
+                if (UPSCALE_SHADER !in this) add(UPSCALE_SHADER)
+            MpvShaderPresetDeband -> Unit
+        }
     }
+
+    /** Deband do preset é a propriedade nativa do mpv. */
+    fun mpvDebandEnabled(): Boolean =
+        PlayerSettingsRepository.uiState.value.androidMpvShaderPreset in
+            setOf(MpvShaderPresetDeband, MpvShaderPresetSharpenDeband)
 
     fun mpvShaderPaths(context: Context, upscaleEnabled: Boolean, lineSharpenEnabled: Boolean): List<String> {
         val names = shaderNames(upscaleEnabled, lineSharpenEnabled)

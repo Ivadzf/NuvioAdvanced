@@ -139,6 +139,8 @@ internal expect object PlayerSettingsStorage {
     fun saveAndroidAnimeLineSharpenEnabled(enabled: Boolean)
     fun loadAndroidAnimeSharpenMode(): Int?
     fun saveAndroidAnimeSharpenMode(mode: Int)
+    fun loadAndroidMpvShaderPreset(): Int?
+    fun saveAndroidMpvShaderPreset(preset: Int)
     fun loadAnimePresetIndex(): Int?
     fun saveAnimePresetIndex(index: Int)
     fun loadAnimeAllMedia(): Boolean?
