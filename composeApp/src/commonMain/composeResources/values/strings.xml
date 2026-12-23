@@ -2516,6 +2516,13 @@
     <string name="cloud_library_provider_unavailable">Cloud library is not available for %1$s.</string>
     <!-- Player iOS video settings modal -->
     <string name="player_video_settings_title">Video</string>
+    <string name="player_mpv_shader_preset_title">Shader (Libmpv)</string>
+    <string name="player_mpv_shader_preset_desc">Preset de imagem do motor Libmpv, pra qualquer conteúdo. Upscale é pesado e pode travar em aparelho fraco.</string>
+    <string name="player_mpv_shader_preset_off">Desligado</string>
+    <string name="player_mpv_shader_preset_sharpen">Nitidez</string>
+    <string name="player_mpv_shader_preset_deband">Deband</string>
+    <string name="player_mpv_shader_preset_upscale">Upscale (pesado)</string>
+    <string name="player_mpv_shader_preset_sharpen_deband">Nitidez + Deband</string>
     <string name="player_anime4k_title">Anime4K</string>
     <string name="player_anime4k_badge_upscale">%1$dp → %2$dp</string>
     <string name="player_anime4k_badge_sharpen">Sharpen</string>
