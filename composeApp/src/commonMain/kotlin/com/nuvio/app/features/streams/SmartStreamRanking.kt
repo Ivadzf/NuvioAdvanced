@@ -261,6 +261,40 @@ internal object SmartStreamRanking {
         StreamCompatibility.WONT_PLAY -> 0
     }
 
+    /**
+     * "Maior qualidade" (correcao 2026-12-24, relato do Davi): qualidade
+     * efetiva manda de verdade, sem teto do aparelho e sem a demotion de
+     * compatibilidade cruzar faixa — 4K acima de 1080p acima de 720p
+     * dentro do grupo de audio. Antes, compatibilityTier vinha antes da
+     * qualidade (720p compativel passava 1080p que pesa) e
+     * proofAdjustedLines capado no alvo achatava 4K e 1080p no mesmo
+     * valor, com a penalidade de nao-provada jogando 4K declarado pra
+     * baixo de 1080p provado. Agora: linhas efetivas (provadas quando ha
+     * prova, senao declaradas) primeiro; prova e compatibilidade so
+     * desempatam dentro da mesma qualidade — o selo continua avisando,
+     * mas nao inverte faixa. O teto + compatibilidade seguem valendo em
+     * Melhor correspondencia, autoplay e "melhor para este aparelho",
+     * onde a pergunta e o que toca melhor aqui, nao a maior qualidade.
+     */
+    internal fun compareHighestQuality(
+        aInfo: SmartStreamInfo,
+        aCompatibility: StreamCompatibility,
+        bInfo: SmartStreamInfo,
+        bCompatibility: StreamCompatibility,
+    ): Int {
+        val byLines = (bInfo.effectiveLines ?: 0).compareTo(aInfo.effectiveLines ?: 0)
+        if (byLines != 0) return byLines
+        val byProof = (bInfo.verifiedLines != null).compareTo(aInfo.verifiedLines != null)
+        if (byProof != 0) return byProof
+        val byCompatibility = compatibilityTier(bCompatibility).compareTo(compatibilityTier(aCompatibility))
+        if (byCompatibility != 0) return byCompatibility
+        val byHdr = (bInfo.hdr?.rank ?: 0).compareTo(aInfo.hdr?.rank ?: 0)
+        if (byHdr != 0) return byHdr
+        val bySource = (bInfo.source?.rank ?: 0).compareTo(aInfo.source?.rank ?: 0)
+        if (bySource != 0) return bySource
+        return (bInfo.sizeBytes ?: 0L).compareTo(aInfo.sizeBytes ?: 0L)
+    }
+
     private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode, target: SmartTarget): List<SmartRankedStream> = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
             ranked.sortedWith(
@@ -272,12 +306,9 @@ internal object SmartStreamRanking {
             )
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
             compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
-                .thenByDescending { compatibilityTier(it.compatibility) }
-                .thenByDescending { proofAdjustedLines(it.info, target) }
-                .thenByDescending { it.info.effectiveLines ?: 0 }
-                .thenByDescending { it.info.hdr?.rank ?: 0 }
-                .thenByDescending { it.info.source?.rank ?: 0 }
-                .thenByDescending { it.info.sizeBytes ?: 0L }
+                .thenComparator { a, b ->
+                    compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
+                }
                 .thenBy { it.index },
         )
         SmartSortMode.SMALLEST_FILE -> ranked.sortedWith(
