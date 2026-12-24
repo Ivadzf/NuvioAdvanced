@@ -187,4 +187,36 @@ actual object LiveTvStorage {
     actual fun saveEpgOverridesBlob(blob: String) {
         NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(epgOverridesBlobKey))
     }
+
+    actual fun hasConfigForProfile(profileId: Int): Boolean {
+        val defaults = NSUserDefaults.standardUserDefaults
+        return liveTvStoredConfigHasSource(
+            playlistUrl = defaults.stringForKey(ProfileScopedKey.of(playlistUrlKey, profileId)),
+            playlistsBlob = defaults.stringForKey(ProfileScopedKey.of(playlistsBlobKey, profileId)),
+            stalkerBlob = defaults.stringForKey(ProfileScopedKey.of(stalkerSettingsKey, profileId)),
+            xtreamBlob = defaults.stringForKey(ProfileScopedKey.of(xtreamSettingsKey, profileId)),
+        )
+    }
+
+    actual fun copyConfigFromProfile(sourceProfileId: Int): Boolean {
+        if (!hasConfigForProfile(sourceProfileId)) return false
+        val defaults = NSUserDefaults.standardUserDefaults
+        LiveTvConfigCopyStringKeys.forEach { baseKey ->
+            val value = defaults.stringForKey(ProfileScopedKey.of(baseKey, sourceProfileId))
+            if (value == null) {
+                defaults.removeObjectForKey(ProfileScopedKey.of(baseKey))
+            } else {
+                defaults.setObject(value, forKey = ProfileScopedKey.of(baseKey))
+            }
+        }
+        LiveTvConfigCopyBooleanKeys.forEach { baseKey ->
+            val sourceKey = ProfileScopedKey.of(baseKey, sourceProfileId)
+            if (defaults.objectForKey(sourceKey) == null) {
+                defaults.removeObjectForKey(ProfileScopedKey.of(baseKey))
+            } else {
+                defaults.setBool(defaults.boolForKey(sourceKey), forKey = ProfileScopedKey.of(baseKey))
+            }
+        }
+        return true
+    }
 }

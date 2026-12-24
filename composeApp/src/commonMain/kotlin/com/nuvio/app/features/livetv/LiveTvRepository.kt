@@ -307,6 +307,31 @@ object LiveTvRepository {
         refreshAddonChannels(force = true)
     }
 
+    fun hasConfigForProfile(profileId: Int): Boolean =
+        LiveTvStorage.hasConfigForProfile(profileId)
+
+    // Copia fontes/guia/interruptores de outro perfil p/ o ativo (ver
+    // LiveTvStorage) e recarrega tudo do zero. Favoritos/recentes/
+    // lembretes/times do perfil ativo nao sao tocados.
+    fun copyConfigFromProfile(sourceProfileId: Int): Boolean {
+        if (!LiveTvStorage.copyConfigFromProfile(sourceProfileId)) return false
+        refreshJob?.cancel()
+        epgJob?.cancel()
+        addonChannelsJob?.cancel()
+        hasLoaded = false
+        channelsRequested = false
+        channelsSignature = null
+        playlistChannelsRaw = emptyList()
+        addonChannels = emptyList()
+        addonChannelsLoadedAtMs = 0L
+        detectedEpgUrls = emptyList()
+        restoredEpg = null
+        epgGuideCache.clear()
+        ensureLoaded()
+        ensureChannelsLoaded()
+        return true
+    }
+
     fun setAddonChannelsEnabled(enabled: Boolean) {
         ensureLoaded()
         if (_uiState.value.isAddonChannelsEnabled == enabled) return

@@ -36,4 +36,51 @@ internal expect object LiveTvStorage {
     fun saveProgramRemindersBlob(blob: String)
     fun loadSportsFollowedTeamsBlob(): String?
     fun saveSportsFollowedTeamsBlob(blob: String)
+
+    // Frente 4: copiar a configuracao de TV ao vivo de outro perfil para
+    // o perfil ativo. So fontes/guia/interruptores (listas abaixo);
+    // favoritos, recentes, lembretes, times seguidos, modo de
+    // visualizacao e visibilidade no menu sao do perfil e nao copiam.
+    // O override de EPG copia junto: com as mesmas fontes, o casamento
+    // manual continua valendo. Credenciais ficam no aparelho.
+    fun hasConfigForProfile(profileId: Int): Boolean
+    fun copyConfigFromProfile(sourceProfileId: Int): Boolean
+}
+
+internal val LiveTvConfigCopyStringKeys: List<String> = listOf(
+    "playlist_url",
+    "playlists_blob",
+    "stalker_settings",
+    "xtream_settings",
+    "epg_sources_blob",
+    "epg_overrides_blob",
+)
+
+internal val LiveTvConfigCopyBooleanKeys: List<String> = listOf(
+    "epg_auto_detect_enabled",
+    "epg_br_fallback_enabled",
+    "addon_channels_enabled",
+    "group_duplicates_enabled",
+)
+
+// Fonte de verdade configurada (nao so interruptor/guia): sem isso, copiar
+// apagaria as fontes do perfil destino com vazio.
+internal fun liveTvStoredConfigHasSource(
+    playlistUrl: String?,
+    playlistsBlob: String?,
+    stalkerBlob: String?,
+    xtreamBlob: String?,
+): Boolean {
+    if (!playlistUrl.isNullOrBlank()) return true
+    val playlists = playlistsBlob?.trim().orEmpty()
+    if (playlists.isNotEmpty() && playlists != "[]" && playlists != "{}") return true
+    val stalker = stalkerBlob?.split('\u001F').orEmpty()
+    if (!stalker.getOrNull(0).isNullOrBlank() && !stalker.getOrNull(1).isNullOrBlank()) return true
+    val xtream = xtreamBlob?.split('\u001F').orEmpty()
+    if (!xtream.getOrNull(0).isNullOrBlank() && !xtream.getOrNull(1).isNullOrBlank() &&
+        !xtream.getOrNull(2).isNullOrBlank()
+    ) {
+        return true
+    }
+    return false
 }

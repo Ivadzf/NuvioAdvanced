@@ -147,6 +147,7 @@ internal data class AppTabRequests(
 internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
+    val onSearchEpisodePosterClick: ((MetaPreview, Int, Int) -> Unit)? = null,
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryCalendarEpisodeClick: ((LibraryItem, Int?, Int?) -> Unit)? = null,
@@ -228,6 +229,7 @@ internal fun AppTabHost(
                     modifier = Modifier.fillMaxSize(),
                     listState = state.searchListState,
                     onPosterClick = actions.onPosterClick,
+                    onEpisodePosterClick = actions.onSearchEpisodePosterClick,
                     onPosterLongClick = actions.onPosterLongClick,
                     searchFocusRequestCount = state.searchFocusRequestCount,
                     scrollToTopRequests = requests.searchScrollToTopRequests,

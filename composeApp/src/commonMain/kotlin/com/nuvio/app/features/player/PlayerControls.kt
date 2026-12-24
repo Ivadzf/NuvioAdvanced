@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Tune
@@ -153,6 +154,9 @@ internal fun PlayerControlsShell(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
+    onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
+    sleepTimerLabel: String = "",
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -416,6 +420,8 @@ internal fun PlayerControlsShell(
                     speedPickerVisible = speedPickerVisible,
                     onSpeedSelected = onSpeedSelected,
                     onSpeedPickerDismiss = onSpeedPickerDismiss,
+                    onSleepTimerClick = onSleepTimerClick,
+                    sleepTimerLabel = sleepTimerLabel,
                     onSubtitleClick = onSubtitleClick,
                     onSubtitleLongClick = onSubtitleLongClick,
                     onAudioClick = onAudioClick,
@@ -522,6 +528,8 @@ internal fun PlayerControlsShell(
                         speedPickerVisible = speedPickerVisible,
                         onSpeedSelected = onSpeedSelected,
                         onSpeedPickerDismiss = onSpeedPickerDismiss,
+                        onSleepTimerClick = onSleepTimerClick,
+                        sleepTimerActive = sleepTimerActive,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
                         onOpenInExternalPlayer = onOpenInExternalPlayer,
@@ -1026,6 +1034,8 @@ private fun ProgressControls(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
+    onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerLabel: String = "",
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -1203,6 +1213,17 @@ private fun ProgressControls(
                                                 label = stringResource(Res.string.compose_player_channels),
                                                 icon = Icons.Rounded.Tv,
                                                 onClick = onLiveChannelsClick,
+                                            )
+                                        }
+                                    }
+                                    LegacyBottomButton.SLEEP_TIMER -> {
+                                        if (onSleepTimerClick != null) {
+                                            PlayerActionPillButton(
+                                                label = sleepTimerLabel.ifBlank {
+                                                    stringResource(Res.string.player_sleep_timer_short)
+                                                },
+                                                icon = Icons.Rounded.Timer,
+                                                onClick = onSleepTimerClick,
                                             )
                                         }
                                     }

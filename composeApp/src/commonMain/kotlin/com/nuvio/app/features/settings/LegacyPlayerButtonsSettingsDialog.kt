@@ -49,6 +49,7 @@ internal val LegacyBottomButton.labelRes: StringResource
         LegacyBottomButton.EPISODES -> Res.string.compose_player_episodes
         LegacyBottomButton.LIVE_CHANNELS -> Res.string.compose_player_channels
         LegacyBottomButton.QUALITY -> Res.string.player_toolbar_button_quality
+        LegacyBottomButton.SLEEP_TIMER -> Res.string.player_sleep_timer
     }
 
 internal val LegacyTopButton.labelRes: StringResource

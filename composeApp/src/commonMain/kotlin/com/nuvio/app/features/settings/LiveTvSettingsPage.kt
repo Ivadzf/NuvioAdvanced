@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import com.nuvio.app.features.livetv.LiveTvStalkerSettings
 import com.nuvio.app.features.livetv.LiveTvUiState
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
+import com.nuvio.app.features.profiles.ProfileRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_remove
 import nuvio.composeapp.generated.resources.live_tv_settings_add_local_playlist
@@ -118,6 +120,17 @@ import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_chann
 import nuvio.composeapp.generated.resources.live_tv_settings_section_sports_sources
 import nuvio.composeapp.generated.resources.live_tv_sports_sources_description
 import nuvio.composeapp.generated.resources.live_tv_sports_sources_empty
+import nuvio.composeapp.generated.resources.live_tv_copy_config_cancel
+import nuvio.composeapp.generated.resources.live_tv_copy_config_confirm
+import nuvio.composeapp.generated.resources.live_tv_copy_config_confirm_message
+import nuvio.composeapp.generated.resources.live_tv_copy_config_confirm_title
+import nuvio.composeapp.generated.resources.live_tv_copy_config_description
+import nuvio.composeapp.generated.resources.live_tv_copy_config_done
+import nuvio.composeapp.generated.resources.live_tv_copy_config_failed
+import nuvio.composeapp.generated.resources.live_tv_copy_config_from
+import nuvio.composeapp.generated.resources.live_tv_copy_config_no_other_profiles
+import nuvio.composeapp.generated.resources.live_tv_copy_config_section
+import nuvio.composeapp.generated.resources.live_tv_copy_config_source_empty
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.liveTvSettingsContent(
@@ -266,6 +279,135 @@ internal fun LazyListScope.liveTvSettingsContent(
                 )
             }
         }
+    }
+
+    item {
+        SettingsSection(
+            title = stringResource(Res.string.live_tv_copy_config_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                LiveTvCopyConfigRow(isTablet = isTablet)
+            }
+        }
+    }
+}
+
+// Copiar de outro perfil (frente 4): o destino e sempre o perfil ativo,
+// com confirmacao antes de substituir. O que copia e o que nao copia
+// esta na descricao e em LiveTvStorage; credenciais ficam no aparelho.
+@Composable
+private fun LiveTvCopyConfigRow(isTablet: Boolean) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val otherProfiles = profileState.profiles
+        .filter { it.profileIndex != ProfileRepository.activeProfileId }
+    var pendingSourceName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSourceIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var resultMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val doneMessage = pendingSourceName?.let {
+        stringResource(Res.string.live_tv_copy_config_done, it)
+    }
+    val failedMessage = pendingSourceName?.let {
+        stringResource(Res.string.live_tv_copy_config_failed, it)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.live_tv_copy_config_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (otherProfiles.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_copy_config_no_other_profiles),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            otherProfiles.forEach { profile ->
+                val hasConfig = LiveTvRepository.hasConfigForProfile(profile.profileIndex)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            resultMessage = null
+                            pendingSourceName = profile.name
+                            pendingSourceIndex = profile.profileIndex
+                        },
+                        enabled = hasConfig,
+                    ) {
+                        Text(stringResource(Res.string.live_tv_copy_config_from, profile.name))
+                    }
+                    if (!hasConfig) {
+                        Text(
+                            text = stringResource(
+                                Res.string.live_tv_copy_config_source_empty,
+                                profile.name,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        resultMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    val sourceName = pendingSourceName
+    val sourceIndex = pendingSourceIndex
+    if (sourceName != null && sourceIndex != null && resultMessage == null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingSourceName = null
+                pendingSourceIndex = null
+            },
+            title = {
+                Text(stringResource(Res.string.live_tv_copy_config_confirm_title))
+            },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.live_tv_copy_config_confirm_message,
+                        sourceName,
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val copied = LiveTvRepository.copyConfigFromProfile(sourceIndex)
+                        resultMessage = if (copied) doneMessage else failedMessage
+                        pendingSourceName = null
+                        pendingSourceIndex = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.live_tv_copy_config_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingSourceName = null
+                        pendingSourceIndex = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.live_tv_copy_config_cancel))
+                }
+            },
+        )
     }
 }
 

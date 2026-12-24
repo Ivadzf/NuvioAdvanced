@@ -216,4 +216,38 @@ actual object LiveTvStorage {
             ?.putString(ProfileScopedKey.of(epgOverridesBlobKey), blob)
             ?.apply()
     }
+
+    actual fun hasConfigForProfile(profileId: Int): Boolean {
+        val preferences = preferences ?: return false
+        return liveTvStoredConfigHasSource(
+            playlistUrl = preferences.getString(ProfileScopedKey.of(playlistUrlKey, profileId), null),
+            playlistsBlob = preferences.getString(ProfileScopedKey.of(playlistsBlobKey, profileId), null),
+            stalkerBlob = preferences.getString(ProfileScopedKey.of(stalkerSettingsKey, profileId), null),
+            xtreamBlob = preferences.getString(ProfileScopedKey.of(xtreamSettingsKey, profileId), null),
+        )
+    }
+
+    actual fun copyConfigFromProfile(sourceProfileId: Int): Boolean {
+        val preferences = preferences ?: return false
+        if (!hasConfigForProfile(sourceProfileId)) return false
+        val editor = preferences.edit()
+        LiveTvConfigCopyStringKeys.forEach { baseKey ->
+            val value = preferences.getString(ProfileScopedKey.of(baseKey, sourceProfileId), null)
+            if (value == null) {
+                editor.remove(ProfileScopedKey.of(baseKey))
+            } else {
+                editor.putString(ProfileScopedKey.of(baseKey), value)
+            }
+        }
+        LiveTvConfigCopyBooleanKeys.forEach { baseKey ->
+            val sourceKey = ProfileScopedKey.of(baseKey, sourceProfileId)
+            if (preferences.contains(sourceKey)) {
+                editor.putBoolean(ProfileScopedKey.of(baseKey), preferences.getBoolean(sourceKey, true))
+            } else {
+                editor.remove(ProfileScopedKey.of(baseKey))
+            }
+        }
+        editor.apply()
+        return true
+    }
 }

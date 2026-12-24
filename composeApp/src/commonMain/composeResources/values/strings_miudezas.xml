@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_episode_hint">Tap a series to open it straight at season %1$d, episode %2$d</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_short">Sleep</string>
+    <string name="player_sleep_timer_off">Off</string>
+    <string name="player_sleep_timer_minutes">%1$d min</string>
+    <string name="player_sleep_timer_end_of_item">At the end of this title</string>
+    <string name="player_sleep_timer_note">The minute timer keeps counting if you switch source, episode or channel. The end-of-title timer is cancelled if you switch episode yourself.</string>
+    <string name="player_sleep_timer_armed_minutes">Sleep timer: playback pauses in %1$d min</string>
+    <string name="player_sleep_timer_armed_end">Sleep timer: playback pauses at the end of this title</string>
+    <string name="player_sleep_timer_cancelled">Sleep timer cancelled</string>
+    <string name="player_sleep_timer_cancel">Cancel timer</string>
+    <string name="player_sleep_timer_fired_title">Sleep timer paused playback</string>
+    <string name="player_sleep_timer_fired_message">The sleep timer reached its limit, so playback was paused.</string>
+    <string name="player_sleep_timer_continue">Keep watching</string>
+    <string name="player_sleep_timer_stay_paused">Stay paused</string>
+    <string name="live_tv_copy_config_section">Copy from another profile</string>
+    <string name="live_tv_copy_config_description">Copy the live TV setup of another profile into this one: playlists, Xtream, Stalker, guide sources and switches. Favourites, recent channels, reminders, followed teams and menu visibility stay as they are in this profile.</string>
+    <string name="live_tv_copy_config_from">Copy from %1$s</string>
+    <string name="live_tv_copy_config_no_other_profiles">There is no other profile to copy from.</string>
+    <string name="live_tv_copy_config_source_empty">%1$s has no live TV setup to copy.</string>
+    <string name="live_tv_copy_config_confirm_title">Replace this profile\'s live TV setup?</string>
+    <string name="live_tv_copy_config_confirm_message">The playlists, Xtream, Stalker, guide sources and switches of this profile will be replaced by the ones from %1$s. Favourites, recent channels, reminders and followed teams are not changed.</string>
+    <string name="live_tv_copy_config_confirm">Copy and replace</string>
+    <string name="live_tv_copy_config_cancel">Cancel</string>
+    <string name="live_tv_copy_config_done">Live TV setup copied from %1$s.</string>
+    <string name="live_tv_copy_config_failed">Nothing was copied: %1$s has no live TV setup.</string>
+</resources>

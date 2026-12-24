@@ -1868,6 +1868,9 @@ internal fun MainAppContent(
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
                                 onPosterClick = navController::openPreview,
+                                onSearchEpisodePosterClick = { meta, season, episode ->
+                                    navController.openPreviewEpisode(meta, season, episode)
+                                },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },

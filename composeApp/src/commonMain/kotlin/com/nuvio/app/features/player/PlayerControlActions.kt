@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -192,6 +193,8 @@ internal fun PlayerControlActions(
     speedPickerVisible: Boolean = false,
     onSpeedSelected: (Float) -> Unit = {},
     onSpeedPickerDismiss: () -> Unit = {},
+    onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
@@ -299,6 +302,13 @@ internal fun PlayerControlActions(
             this[PlayerToolbarButton.SUBMIT_INTRO] = PlayerControlAction(
                 stringResource(Res.string.submit_intro_action), it,
                 icon = Icons.Rounded.Flag,
+            )
+        }
+        onSleepTimerClick?.let {
+            this[PlayerToolbarButton.SLEEP_TIMER] = PlayerControlAction(
+                stringResource(Res.string.player_sleep_timer), it,
+                icon = Icons.Rounded.Timer,
+                tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else Color.White,
             )
         }
     }

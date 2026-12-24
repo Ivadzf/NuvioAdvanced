@@ -66,6 +66,7 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.core.media.isEpisodicType
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
@@ -96,6 +97,7 @@ import nuvio.composeapp.generated.resources.compose_search_empty_no_search_catal
 import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
+import nuvio.composeapp.generated.resources.search_episode_hint
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -103,6 +105,9 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
+    // Busca com episodio ("reacher s2e5"): tocar numa serie abre os
+    // detalhes ja na temporada/episodio pedidos.
+    onEpisodePosterClick: ((MetaPreview, Int, Int) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
@@ -144,6 +149,23 @@ fun SearchScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
+    // "reacher s2e5": os catalogos buscam so o titulo; o episodio entra
+    // ao tocar num resultado de serie.
+    val episodeQuery = remember(query) { parseEpisodeSearchQuery(query) }
+    val effectiveSearchQuery: (String) -> String = { raw ->
+        parseEpisodeSearchQuery(raw)?.title ?: raw
+    }
+    val episodePosterClick = onEpisodePosterClick
+    val posterClickWithEpisode: ((MetaPreview) -> Unit)? = onPosterClick?.let { normalClick ->
+        { preview: MetaPreview ->
+            val episode = episodeQuery
+            if (episode != null && episodePosterClick != null && preview.type.isEpisodicType()) {
+                episodePosterClick(preview, episode.season, episode.episode)
+            } else {
+                normalClick(preview)
+            }
+        }
+    }
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
@@ -171,7 +193,7 @@ fun SearchScreen(
 
     ScreenActivityEffect(query, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
-        val normalizedQuery = query.trim()
+        val normalizedQuery = effectiveSearchQuery(query.trim())
         if (normalizedQuery.isBlank()) {
             lastRequestedQuery = null
             SearchRepository.clear()
@@ -204,7 +226,7 @@ fun SearchScreen(
         if (!screenActive) return@ScreenActivityEffect
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return@ScreenActivityEffect
-        if (lastRequestedQuery != normalizedQuery) return@ScreenActivityEffect
+        if (lastRequestedQuery != effectiveSearchQuery(normalizedQuery)) return@ScreenActivityEffect
         if (uiState.isLoading || uiState.sections.isEmpty()) return@ScreenActivityEffect
         SearchHistoryRepository.recordSearch(normalizedQuery)
     }
@@ -222,7 +244,7 @@ fun SearchScreen(
                 if (!observedOfflineState) return@ScreenActivityEffect
                 observedOfflineState = false
 
-                val normalizedQuery = query.trim()
+                val normalizedQuery = effectiveSearchQuery(query.trim())
                 if (normalizedQuery.isBlank()) {
                     SearchRepository.refreshDiscover(
                         addons = addonsUiState.addons,
@@ -380,7 +402,7 @@ fun SearchScreen(
                         onPosterLongClick = onPosterLongClick,
                     )
                 } else {
-                    val normalizedQuery = query.trim()
+                    val normalizedQuery = effectiveSearchQuery(query.trim())
                     val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
                     when {
                         isWaitingForSearch -> {
@@ -425,6 +447,24 @@ fun SearchScreen(
                         }
 
                         else -> {
+                            val hintEpisode = episodeQuery
+                            if (hintEpisode != null && onEpisodePosterClick != null) {
+                                item(key = "search_episode_hint") {
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.search_episode_hint,
+                                            hintEpisode.season,
+                                            hintEpisode.episode,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(
+                                            horizontal = homeSectionPadding,
+                                            vertical = 4.dp,
+                                        ),
+                                    )
+                                }
+                            }
                             items(
                                 items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
                                 key = { section -> section.lazyKey },
@@ -435,7 +475,7 @@ fun SearchScreen(
                                     modifier = Modifier.padding(bottom = 12.dp),
                                     watchedKeys = watchedUiState.watchedKeys,
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                    onPosterClick = onPosterClick,
+                                    onPosterClick = posterClickWithEpisode,
                                     onPosterLongClick = onPosterLongClick,
                                 )
                             }

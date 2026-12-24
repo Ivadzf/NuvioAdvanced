@@ -16,6 +16,7 @@ enum class PlayerToolbarButton(val storageId: String) {
     SWITCH_ENGINE("switch_engine"),
     VIDEO_SETTINGS("video_settings"),
     SUBMIT_INTRO("submit_intro"),
+    SLEEP_TIMER("sleep_timer"),
     ;
 
     companion object {
@@ -124,6 +125,7 @@ data class PlayerToolbarLayout(
                     PlayerToolbarButton.SWITCH_ENGINE,
                     PlayerToolbarButton.VIDEO_SETTINGS,
                     PlayerToolbarButton.SUBMIT_INTRO,
+                    PlayerToolbarButton.SLEEP_TIMER,
                 ).map { PlayerToolbarEntry(it, PlayerToolbarPlacement.OVERFLOW) },
         )
 

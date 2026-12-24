@@ -497,6 +497,24 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     .align(Alignment.TopCenter)
                     .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
             )
+            PlayerSleepTimerPanel(
+                visible = showSleepTimerPanel,
+                armedMinutes = sleepTimerMinutes,
+                endOfItemArmed = sleepTimerEndOfItem,
+                showEndOfItemOption = !isLiveTvPlayback,
+                onSelectMinutes = { minutes -> armSleepTimerMinutes(minutes) },
+                onSelectEndOfItem = { armSleepTimerEndOfItem() },
+                onCancelTimer = { cancelSleepTimer() },
+                onDismiss = { showSleepTimerPanel = false },
+            )
+            PlayerSleepTimerFiredPrompt(
+                visible = sleepTimerFired,
+                onContinue = { onSleepTimerContinue() },
+                onStayPaused = { sleepTimerFired = false },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 96.dp, start = horizontalSafePadding, end = horizontalSafePadding),
+            )
             // Zap rapido: subir/descer de canal e voltar ao anterior sem
             // abrir o guia; OSD curto com o nome ao trocar.
             if (isLiveTvPlayback) {
@@ -713,6 +731,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = scrubDim)),
             )
         }
+        val sleepTimerLabel = if (sleepTimerMinutes != null) {
+            stringResource(Res.string.player_sleep_timer_minutes, sleepTimerMinutes ?: 0)
+        } else {
+            stringResource(Res.string.player_sleep_timer_short)
+        }
         val orientationToggleSupported = rememberPlayerOrientationToggleSupported()
         val portraitPlayback by PlayerOrientationPreference.portrait.collectAsStateWithLifecycle()
         val pipAvailable = isIos && playerSettingsUiState.miniPlayerEnabled &&
@@ -778,6 +801,12 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 showSpeedPanel = false
                 controlsActivityTick += 1
             },
+            onSleepTimerClick = {
+                showSleepTimerPanel = !showSleepTimerPanel
+                controlsActivityTick += 1
+            },
+            sleepTimerActive = sleepTimerActive,
+            sleepTimerLabel = sleepTimerLabel,
             onSubtitleClick = if (!isLiveTvPlayback) {
                 {
                     refreshTracks()

@@ -311,6 +311,14 @@ internal class PlayerScreenRuntime(
     var stillWatchingCountdown by mutableStateOf<Int?>(null)
     var stillWatchingJob by mutableStateOf<Job?>(null)
     var stillWatchingPlaybackPaused by mutableStateOf(false)
+    // Frente 4: sleep timer (minutos de relogio ou fim do titulo armado).
+    var showSleepTimerPanel by mutableStateOf(false)
+    var sleepTimerMinutes by mutableStateOf<Int?>(null)
+    var sleepTimerEndOfItem by mutableStateOf(false)
+    var sleepTimerItemKey: String? = null
+    var sleepTimerJob: Job? = null
+    var sleepTimerFired by mutableStateOf(false)
+    var sleepTimerFiredPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
@@ -358,7 +366,7 @@ internal class PlayerScreenRuntime(
         get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showToolbarCustomizer ||
             showStreamInfo || showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
             // Fork panels
-            showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel ||
+            showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showSleepTimerPanel ||
             showDiscTitlesPanel || showStreamInfoModal || showUserRatingSheet
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)
@@ -429,6 +437,7 @@ internal class PlayerScreenRuntime(
             showChaptersPanel ||
             showDiscTitlesPanel ||
             showLiveChannelsPanel ||
+            showSleepTimerPanel ||
             showSubmitIntroModal ||
             showParentalGuide ||
             episodeStreamsPanelState.showStreams

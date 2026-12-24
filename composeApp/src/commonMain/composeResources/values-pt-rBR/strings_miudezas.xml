@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_episode_hint">Toque numa série para abrir direto na temporada %1$d, episódio %2$d</string>
+    <string name="player_sleep_timer">Timer para dormir</string>
+    <string name="player_sleep_timer_short">Dormir</string>
+    <string name="player_sleep_timer_off">Desligado</string>
+    <string name="player_sleep_timer_minutes">%1$d min</string>
+    <string name="player_sleep_timer_end_of_item">No fim deste título</string>
+    <string name="player_sleep_timer_note">O timer em minutos continua contando se você trocar de fonte, episódio ou canal. O timer de fim de título é cancelado se você mesmo trocar de episódio.</string>
+    <string name="player_sleep_timer_armed_minutes">Timer para dormir: a reprodução pausa em %1$d min</string>
+    <string name="player_sleep_timer_armed_end">Timer para dormir: a reprodução pausa no fim deste título</string>
+    <string name="player_sleep_timer_cancelled">Timer para dormir cancelado</string>
+    <string name="player_sleep_timer_cancel">Cancelar timer</string>
+    <string name="player_sleep_timer_fired_title">O timer para dormir pausou a reprodução</string>
+    <string name="player_sleep_timer_fired_message">O timer para dormir chegou ao limite, então a reprodução foi pausada.</string>
+    <string name="player_sleep_timer_continue">Continuar assistindo</string>
+    <string name="player_sleep_timer_stay_paused">Ficar pausado</string>
+    <string name="live_tv_copy_config_section">Copiar de outro perfil</string>
+    <string name="live_tv_copy_config_description">Copia a configuração de TV ao vivo de outro perfil para este: playlists, Xtream, Stalker, fontes de guia e interruptores. Favoritos, canais recentes, lembretes, times seguidos e a visibilidade no menu continuam como estão neste perfil.</string>
+    <string name="live_tv_copy_config_from">Copiar de %1$s</string>
+    <string name="live_tv_copy_config_no_other_profiles">Não há outro perfil para copiar.</string>
+    <string name="live_tv_copy_config_source_empty">%1$s não tem configuração de TV ao vivo para copiar.</string>
+    <string name="live_tv_copy_config_confirm_title">Substituir a configuração de TV ao vivo deste perfil?</string>
+    <string name="live_tv_copy_config_confirm_message">As playlists, Xtream, Stalker, fontes de guia e interruptores deste perfil serão substituídos pelos de %1$s. Favoritos, canais recentes, lembretes e times seguidos não mudam.</string>
+    <string name="live_tv_copy_config_confirm">Copiar e substituir</string>
+    <string name="live_tv_copy_config_cancel">Cancelar</string>
+    <string name="live_tv_copy_config_done">Configuração de TV ao vivo copiada de %1$s.</string>
+    <string name="live_tv_copy_config_failed">Nada foi copiado: %1$s não tem configuração de TV ao vivo.</string>
+</resources>

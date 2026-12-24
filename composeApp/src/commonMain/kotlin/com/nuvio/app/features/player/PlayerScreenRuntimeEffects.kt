@@ -573,6 +573,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         snapshotSignals.isLoading,
         showParentalGuide,
         showSpeedPanel,
+        showSleepTimerPanel,
         showToolbarCustomizer,
         errorMessage,
     ) {
@@ -584,6 +585,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             playbackSnapshot.isLoading ||
             showParentalGuide ||
             showSpeedPanel ||
+            showSleepTimerPanel ||
             showToolbarCustomizer ||
             errorMessage != null
         ) {
@@ -968,6 +970,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             val autoPlayNextEpisode = playerSettingsUiState.streamAutoPlayNextEpisodeEnabled
             val nextEpisodeHasAired = nextEpisodeInfo?.hasAired == true
             when {
+                // Sleep timer de fim de titulo: segura o autoplay; pausa no
+                // fim de verdade e mostra o aviso (maybeFireSleepTimerAtEnd).
+                sleepTimerEndOfItem -> Unit
                 // Only the party host advances episodes, so guests get neither autoplay nor the prompt.
                 isPartyControlLocked -> Unit
                 shouldEnterStillWatchingPrompt(
@@ -1030,6 +1035,18 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
 
     LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying) {
         onStillWatchingPlaybackChanged(playbackSnapshot.isPlaying)
+    }
+
+    // Sleep timer: dispara no fim do titulo armado, cancela (com aviso) se
+    // a pessoa trocar de episodio na mao, e retomar dispensa o aviso.
+    LaunchedEffect(playbackSnapshot.isEnded, sleepTimerEndOfItem) {
+        maybeFireSleepTimerAtEnd()
+    }
+    LaunchedEffect(activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
+        onSleepTimerItemChanged()
+    }
+    LaunchedEffect(sleepTimerFired, playbackSnapshot.isPlaying) {
+        onSleepTimerPlaybackChanged(playbackSnapshot.isPlaying)
     }
 }
 

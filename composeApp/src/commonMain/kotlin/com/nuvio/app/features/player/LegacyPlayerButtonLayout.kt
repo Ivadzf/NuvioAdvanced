@@ -10,6 +10,7 @@ enum class LegacyBottomButton(val storageId: String) {
     EPISODES("episodes"),
     LIVE_CHANNELS("live_channels"),
     QUALITY("quality"),
+    SLEEP_TIMER("sleep_timer"),
 }
 
 enum class LegacyTopButton(val storageId: String) {

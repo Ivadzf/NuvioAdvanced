@@ -62,6 +62,34 @@ internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
     navigate(CatalogRoute(launchId = launchId, title = meta.name, subtitle = subtitle))
 }
 
+// Busca com episodio ("reacher s2e5"): mesmo caminho do openPreview, mas
+// os detalhes abrem ja na temporada/episodio pedidos. Colecao de servidor
+// nao tem episodio: cai no caminho normal.
+internal fun NuvioNavigator.openPreviewEpisode(meta: MetaPreview, season: Int, episode: Int) {
+    if (ServerCatalog.collectionTarget(meta) != null) {
+        openPreview(meta)
+        return
+    }
+    MetaDetailsRepository.load(meta.type, meta.id)
+    val current = currentRoute as? DetailRoute
+    if (current != null && current.type == meta.type && current.id == meta.id &&
+        current.initialSeasonNumber == season && current.initialEpisodeNumber == episode
+    ) {
+        return
+    }
+    navigate(
+        DetailRoute(
+            type = meta.type,
+            id = meta.id,
+            title = meta.name,
+            initialSeasonNumber = season,
+            initialEpisodeNumber = episode,
+        ),
+    ) {
+        launchSingleTop = true
+    }
+}
+
 @Composable
 internal fun CatalogDestination(
     route: CatalogRoute,
