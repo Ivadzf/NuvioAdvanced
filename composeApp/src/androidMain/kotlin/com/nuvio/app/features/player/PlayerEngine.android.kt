@@ -435,7 +435,9 @@ private fun ExoPlayerSurface(
         mutableStateOf(false)
     }
     // Voltar pro áudio original também recria o player: mesmo tratamento.
-    var hadExternalAudio by remember(playerSourceKey) { mutableStateOf(false) }
+    // playerSourceKey inclui a URL do audio: com ele, hadExternalAudio
+    // resetava a cada troca e "voltar ao original" nunca era detectado.
+    var hadExternalAudio by remember(sourceUrl) { mutableStateOf(false) }
     LaunchedEffect(sourceAudioUrl) {
         if (!sourceAudioUrl.isNullOrBlank()) hadExternalAudio = true
     }
@@ -723,6 +725,15 @@ private fun ExoPlayerSurface(
                 parameters = parameters.setIgnoredTextSelectionFlags(
                     parameters.build().ignoredTextSelectionFlags or C.SELECTION_FLAG_FORCED
                 )
+            }
+            if (!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) {
+                // Lote 5 fix3: com audio externo o video tem que ficar na
+                // maior variante — sem teto de tamanho/viewport e forcando
+                // o maior bitrate suportado na selecao adaptativa.
+                parameters = parameters
+                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, true)
+                    .setForceHighestSupportedBitrate(true)
             }
             setParameters(parameters)
         }
@@ -1410,7 +1421,11 @@ private fun ExoPlayerSurface(
                 // maior variante de vídeo uma vez por troca de áudio; a
                 // escolha manual de qualidade troca a URL da fonte (grupo de
                 // uma faixa só), então não briga com ela.
-                if ((!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) && !forcedHighestVideoForExternalAudio) {
+                // Lote 5 fix3: reaplicar em todo onTracksChanged enquanto
+                // houver audio externo (antes era uma vez so e o 4K caia
+                // pra 720 mesmo assim). So escreve se o override atual nao
+                // for ja o desejado, p/ nao entrar em loop de selecao.
+                if (!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) {
                     val videoGroup = tracks.groups
                         .filter { it.type == C.TRACK_TYPE_VIDEO && it.length > 1 }
                         .maxByOrNull { group ->
@@ -1419,7 +1434,19 @@ private fun ExoPlayerSurface(
                                 format.width.toLong() * format.height.toLong()
                             }
                         }
-                    if (videoGroup != null) {
+                    if (videoGroup == null) {
+                        if (!forcedHighestVideoForExternalAudio) {
+                            forcedHighestVideoForExternalAudio = true
+                            val single = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+                            val format = single?.takeIf { it.length > 0 }?.getTrackFormat(0)
+                            InAppLogger.info(
+                                "ExoPlayer/Android",
+                                "externalAudio no adaptive video group " +
+                                    "single=${format?.width}x${format?.height} " +
+                                    "supported=${single?.isSupported}",
+                            )
+                        }
+                    } else {
                         val bestIndex = (0 until videoGroup.length)
                             .filter { videoGroup.isTrackSupported(it) }
                             .maxByOrNull { i ->
@@ -1427,20 +1454,40 @@ private fun ExoPlayerSurface(
                                 format.width.toLong() * format.height.toLong() * 1_000_000L +
                                     format.bitrate.coerceAtLeast(0)
                             }
-                        if (bestIndex != null) {
-                            forcedHighestVideoForExternalAudio = true
-                            val format = videoGroup.getTrackFormat(bestIndex)
-                            InAppLogger.info(
-                                "ExoPlayer/Android",
-                                "externalAudio forceHighestVideo ${format.width}x${format.height} " +
-                                    "bitrate=${format.bitrate}",
-                            )
-                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                                .buildUpon()
-                                .setOverrideForType(
-                                    TrackSelectionOverride(videoGroup.mediaTrackGroup, listOf(bestIndex)),
+                        if (bestIndex == null) {
+                            if (!forcedHighestVideoForExternalAudio) {
+                                forcedHighestVideoForExternalAudio = true
+                                InAppLogger.info(
+                                    "ExoPlayer/Android",
+                                    "externalAudio no supported video variant " +
+                                        "variants=${videoGroup.length}",
                                 )
-                                .build()
+                            }
+                        } else {
+                            val currentOverride = exoPlayer.trackSelectionParameters
+                                .overrides[C.TRACK_TYPE_VIDEO]
+                            // Sem comparar objetos de grupo (instancias novas
+                            // a cada onTracksChanged virariam loop): basta o
+                            // override existir e a maior variante estar
+                            // selecionada.
+                            val alreadyForced = currentOverride != null &&
+                                videoGroup.isTrackSelected(bestIndex)
+                            if (!alreadyForced) {
+                                val format = videoGroup.getTrackFormat(bestIndex)
+                                InAppLogger.info(
+                                    "ExoPlayer/Android",
+                                    "externalAudio forceHighestVideo ${format.width}x${format.height} " +
+                                        "bitrate=${format.bitrate} variants=${videoGroup.length} " +
+                                        "supported=${(0 until videoGroup.length).count { videoGroup.isTrackSupported(it) }}",
+                                )
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                    .buildUpon()
+                                    .setOverrideForType(
+                                        TrackSelectionOverride(videoGroup.mediaTrackGroup, listOf(bestIndex)),
+                                    )
+                                    .build()
+                            }
+                            forcedHighestVideoForExternalAudio = true
                         }
                     }
                 }
