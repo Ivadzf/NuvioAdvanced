@@ -161,6 +161,7 @@ internal data class AppTabActions(
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     val onLiveTvChannelClick: (LiveTvChannel) -> Unit = {},
+    val onOpenLiveTvSettings: () -> Unit = {},
     val onLiveTvVodClick: (LiveTvVodPlayback) -> Unit = {},
     val onSwitchProfile: (() -> Unit)? = null,
     val onEditProfile: (() -> Unit)? = null,
@@ -256,6 +257,7 @@ internal fun AppTabHost(
                 LiveTvScreen(
                     scrollToTopRequests = requests.liveTvScrollToTopRequests,
                     onChannelClick = actions.onLiveTvChannelClick,
+                    onOpenSettings = actions.onOpenLiveTvSettings,
                     onVodClick = actions.onLiveTvVodClick,
                     onSportsEventClick = { preview -> actions.onPosterClick?.invoke(preview) },
                 )

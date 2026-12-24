@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_empty_setup_title">Ainda sem fonte de TV ao vivo</string>
+    <string name="live_tv_empty_setup_message">Adicione uma lista M3U, uma conta Xtream ou um portal Stalker nas configurações de TV ao vivo e os canais aparecem aqui. Canais de addons que oferecem TV também aparecem aqui sozinhos.</string>
+    <string name="live_tv_empty_setup_action">Configurar TV ao vivo</string>
+</resources>

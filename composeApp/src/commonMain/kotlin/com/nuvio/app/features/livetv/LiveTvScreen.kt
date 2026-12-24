@@ -110,8 +110,9 @@ import nuvio.composeapp.generated.resources.live_tv_last_watched_title
 import nuvio.composeapp.generated.resources.live_tv_load_failed
 import nuvio.composeapp.generated.resources.live_tv_no_matching_channels_message
 import nuvio.composeapp.generated.resources.live_tv_no_matching_channels_title
-import nuvio.composeapp.generated.resources.live_tv_no_playlist_message
-import nuvio.composeapp.generated.resources.live_tv_no_playlist_title
+import nuvio.composeapp.generated.resources.live_tv_empty_setup_action
+import nuvio.composeapp.generated.resources.live_tv_empty_setup_message
+import nuvio.composeapp.generated.resources.live_tv_empty_setup_title
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
 import nuvio.composeapp.generated.resources.live_tv_title
 import nuvio.composeapp.generated.resources.live_tv_action_clear_recents
@@ -160,6 +161,7 @@ fun LiveTvScreen(
     modifier: Modifier = Modifier,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onChannelClick: (LiveTvChannel) -> Unit,
+    onOpenSettings: () -> Unit = {},
     onVodClick: (LiveTvVodPlayback) -> Unit = {},
     onSportsEventClick: (MetaPreview) -> Unit = {},
 ) {
@@ -796,8 +798,10 @@ fun LiveTvScreen(
                 !hasLiveTvContent -> {
                     item {
                         HomeEmptyStateCard(
-                            title = stringResource(Res.string.live_tv_no_playlist_title),
-                            message = stringResource(Res.string.live_tv_no_playlist_message),
+                            title = stringResource(Res.string.live_tv_empty_setup_title),
+                            message = stringResource(Res.string.live_tv_empty_setup_message),
+                            actionLabel = stringResource(Res.string.live_tv_empty_setup_action),
+                            onActionClick = onOpenSettings,
                         )
                     }
                 }

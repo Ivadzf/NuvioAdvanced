@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_empty_setup_title">No live TV source yet</string>
+    <string name="live_tv_empty_setup_message">Add an M3U playlist, an Xtream account or a Stalker portal in Live TV settings and the channels will show up here. Channels from addons that offer TV also appear here on their own.</string>
+    <string name="live_tv_empty_setup_action">Set up Live TV</string>
+</resources>

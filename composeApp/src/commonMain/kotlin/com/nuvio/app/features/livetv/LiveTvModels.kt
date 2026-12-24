@@ -116,6 +116,8 @@ data class LiveTvUiState(
     val hasAddonChannels: Boolean
         get() = isAddonChannelsEnabled && channels.any { it.isAddonChannel }
 
+    // A aba aparece sempre (inclusive sem nenhuma fonte configurada, com
+    // estado vazio util); so some se a pessoa desligar nas configuracoes.
     val showInNavigation: Boolean
-        get() = (hasPlaylist || hasAddonChannels) && isNavigationEnabled
+        get() = isNavigationEnabled
 }

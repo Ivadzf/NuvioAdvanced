@@ -428,6 +428,7 @@ internal fun MainAppContent(
     val metaScreenSettingsTitle = stringResource(Res.string.compose_settings_page_meta_screen)
     val continueWatchingSettingsTitle = stringResource(Res.string.compose_settings_page_continue_watching)
     val debridSettingsTitle = stringResource(Res.string.compose_settings_page_debrid)
+    val liveTvSettingsTitle = stringResource(Res.string.compose_settings_page_live_tv)
     val trackingSettingsTitle = stringResource(Res.string.compose_settings_page_tracking)
     val tmdbSettingsTitle = stringResource(Res.string.compose_settings_page_tmdb_enrichment)
     val downloadsTitle = stringResource(Res.string.compose_settings_root_downloads_title)
@@ -1857,6 +1858,20 @@ internal fun MainAppContent(
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onLiveTvChannelClick = onLiveTvChannelClick,
+                                onOpenLiveTvSettings = {
+                                    if (useNativeNavigation && !isTabletLayout) {
+                                        activateTab(AppScreenTab.Settings)
+                                        navController.navigate(
+                                            SettingsPageRoute(
+                                                pageName = "LiveTv",
+                                                title = liveTvSettingsTitle,
+                                            )
+                                        )
+                                    } else {
+                                        requestedSettingsPageName = "LiveTv"
+                                        activateTab(AppScreenTab.Settings)
+                                    }
+                                },
                                 onLiveTvVodClick = onLiveTvVodClick,
                                 onSwitchProfile = onSwitchProfile,
                                 onEditProfile = pushEditProfile,
