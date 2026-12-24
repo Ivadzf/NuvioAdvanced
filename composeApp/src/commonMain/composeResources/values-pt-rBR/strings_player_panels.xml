@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_quality_current">Qualidade atual</string>
+    <string name="player_quality_currently_playing">Tocando agora</string>
+    <string name="player_quality_no_variants">Esta fonte não expõe variantes de qualidade selecionáveis.</string>
+    <string name="player_quality_auto">Automático</string>
+    <string name="player_quality_auto_with">Automático (%1$s)</string>
+    <string name="player_quality_recommended">Qualidade compatível recomendada</string>
+    <string name="player_quality_error_inspect">Não foi possível inspecionar as variantes de qualidade HLS.</string>
+    <string name="player_quality_error_prepare">Não foi possível preparar as variantes de qualidade HLS.</string>
+    <string name="player_info_empty">Ainda não há informações de reprodução disponíveis.</string>
+    <string name="player_info_selected_quality">Qualidade selecionada</string>
+    <string name="player_info_requested_quality">Qualidade solicitada</string>
+    <string name="player_info_declared_resolution">Resolução declarada</string>
+    <string name="player_info_declared_bitrate">Taxa de bits declarada</string>
+    <string name="player_info_declared_codecs">Codecs declarados</string>
+    <string name="player_info_engine_section">Motor de reprodução</string>
+    <string name="player_info_engine">Motor</string>
+    <string name="player_info_video_stream">Fluxo de vídeo</string>
+    <string name="player_info_codec">Codec</string>
+    <string name="player_info_resolution">Resolução</string>
+    <string name="player_info_frame_rate">Taxa de quadros</string>
+    <string name="player_info_decoder">Decodificador</string>
+    <string name="player_info_hardware_decoder">Decodificador de hardware</string>
+    <string name="player_info_dynamic_range">Faixa dinâmica</string>
+    <string name="player_info_unknown">Desconhecido</string>
+    <string name="player_info_dolby_vision_profile">Perfil Dolby Vision</string>
+    <string name="player_info_color_primaries">Primárias de cor</string>
+    <string name="player_info_transfer_function">Função de transferência</string>
+    <string name="player_info_pixel_format">Formato de pixel</string>
+    <string name="player_info_bitrate">Taxa de bits</string>
+    <string name="player_info_audio_stream">Fluxo de áudio</string>
+    <string name="player_info_channels">Canais</string>
+    <string name="player_info_channels_mono">Mono (1 canal)</string>
+    <string name="player_info_channels_stereo">Estéreo (2 canais)</string>
+    <string name="player_info_channels_surround_51">Surround (5.1 canais)</string>
+    <string name="player_info_channels_surround_71">Surround (7.1 canais)</string>
+    <string name="player_info_channels_count">%1$s canais</string>
+    <string name="player_info_sample_rate">Taxa de amostragem</string>
+    <string name="player_info_language">Idioma</string>
+</resources>

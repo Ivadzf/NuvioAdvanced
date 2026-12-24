@@ -68,12 +68,17 @@ data class PlayerQualityVariant(
         }
 }
 
+enum class PlayerQualityError {
+    Inspect,
+    Prepare,
+}
+
 data class PlayerQualitySelectionState(
     val isLoading: Boolean = false,
     val sourceUrl: String = "",
     val variants: List<PlayerQualityVariant> = emptyList(),
     val recommendedVariantId: String? = null,
-    val errorMessage: String? = null,
+    val error: PlayerQualityError? = null,
 ) {
     val hasSelectableQualities: Boolean
         get() = variants.size > 1
@@ -136,7 +141,7 @@ internal object PlayerQualityResolver {
             )
         }.getOrNull() ?: return PlayerQualitySelectionState(
             sourceUrl = normalizedUrl,
-            errorMessage = "Unable to inspect HLS quality variants.",
+            error = PlayerQualityError.Inspect,
         )
 
         if (!playlistText.contains("#EXT-X-STREAM-INF", ignoreCase = true)) {
@@ -181,7 +186,7 @@ internal object PlayerQualityResolver {
             )
             return PlayerQualitySelectionState(
                 sourceUrl = normalizedUrl,
-                errorMessage = "Unable to prepare HLS quality variants.",
+                error = PlayerQualityError.Prepare,
             )
         }
 

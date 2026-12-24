@@ -234,7 +234,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 )
                 PlayerQualitySelectionState(
                     sourceUrl = resolvingSourceUrl,
-                    errorMessage = error.message ?: "Unable to inspect HLS quality variants.",
+                    error = PlayerQualityError.Inspect,
                 )
             }
 
