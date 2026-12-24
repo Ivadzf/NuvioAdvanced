@@ -139,6 +139,13 @@ internal class PlayerScreenRuntime(
     var activePlaybackSourceUrl by mutableStateOf<String?>(
         if (shouldResolveInitialPlayerQuality) null else sourceUrl,
     )
+    // Lote 5 fix3: variante HLS ja resolvida p/ a fonte atual. Trocar so o
+    // audio (externo ou volta ao original) reusa esta variante em vez de
+    // voltar pro master adaptativo — era o master que derrubava o 4K pra
+    // 720p no Exo, mesmo com override forcando a maior variante.
+    var resolvedQualitySourceUrl: String? = null
+    var resolvedQualityPlaybackUrl: String? = null
+    var resolvedQualityState: PlayerQualitySelectionState? = null
     var playerQualityState by mutableStateOf(
         PlayerQualitySelectionState(isLoading = shouldResolveInitialPlayerQuality, sourceUrl = sourceUrl),
     )

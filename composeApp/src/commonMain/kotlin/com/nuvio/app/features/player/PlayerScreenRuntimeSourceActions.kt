@@ -960,6 +960,10 @@ internal fun PlayerScreenRuntime.selectPlayerQuality(qualityId: String?) {
     selectedPlayerQualityId = qualityId.takeUnless { it == PlayerQualityAutoId }
     val selectedVariant = playerQualityState.selectedVariantFor(selectedPlayerQualityId)
     activePlaybackSourceUrl = playerQualityState.playbackUrlFor(selectedPlayerQualityId) ?: activeSourceUrl
+    // Lote 5 fix3: a variante manual e a que a troca de audio deve reusar.
+    resolvedQualitySourceUrl = activeSourceUrl
+    resolvedQualityPlaybackUrl = activePlaybackSourceUrl
+    resolvedQualityState = playerQualityState
     playbackSnapshot = playbackSnapshot.copy(
         isLoading = true,
         videoWidth = 0,

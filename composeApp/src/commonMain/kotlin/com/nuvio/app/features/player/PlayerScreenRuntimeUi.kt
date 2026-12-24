@@ -182,16 +182,37 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val resolvingHeaders = activeSourceHeaders
         val resolvingTorrentInfoHash = activeTorrentInfoHash
 
-        selectedPlayerQualityId = null
+        // Lote 5 fix3: se a variante desta fonte ja foi resolvida, reusar —
+        // inclusive com audio externo. Sem isto a troca de audio desligava a
+        // inspecao, o playback voltava pro master adaptativo e o ABR do
+        // player recriado derrubava o video (Aventurina 3840 -> 1728x720),
+        // mesmo forcando a maior variante. Com a variante reusada, o video
+        // e exatamente o que ja estava tocando.
+        val cachedQualityState = resolvedQualityState?.takeIf {
+            resolvedQualitySourceUrl == activeSourceUrl && resolvedQualityPlaybackUrl != null
+        }
+        if (cachedQualityState == null) selectedPlayerQualityId = null
         val shouldInspectHls = activeTorrentInfoHash == null &&
             activeSourceAudioUrl == null &&
+            cachedQualityState == null &&
             activeSourceUrl.contains(".m3u8", ignoreCase = true)
         val waitForQuality = shouldInspectHls && !isLiveTvPlayback
-        activePlaybackSourceUrl = if (waitForQuality) null else activeSourceUrl
-        playerQualityState = PlayerQualitySelectionState(
+        activePlaybackSourceUrl = when {
+            waitForQuality -> null
+            cachedQualityState != null -> resolvedQualityPlaybackUrl
+            else -> activeSourceUrl
+        }
+        playerQualityState = cachedQualityState ?: PlayerQualitySelectionState(
             isLoading = waitForQuality,
             sourceUrl = activeSourceUrl,
         )
+        if (cachedQualityState != null) {
+            InAppLogger.info(
+                "Player/Quality",
+                "reuse resolved variant audio=${!resolvingAudioUrl.isNullOrBlank()} " +
+                    "playbackUrl=${InAppLogger.redactUrl(activePlaybackSourceUrl)}",
+            )
+        }
         InAppLogger.debug(
             "Player/Quality",
             "source changed inspectHls=$shouldInspectHls url=${InAppLogger.redactUrl(resolvingSourceUrl)} " +
@@ -234,6 +255,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             } else {
                 playerQualityState = resolved
                 activePlaybackSourceUrl = resolved.playbackUrlFor(null) ?: resolvingSourceUrl
+                resolvedQualitySourceUrl = resolvingSourceUrl
+                resolvedQualityPlaybackUrl = activePlaybackSourceUrl
+                resolvedQualityState = resolved
             }
             InAppLogger.info(
                 "Player/Quality",
@@ -241,7 +265,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     "recommended=${resolved.labelFor(null).orEmpty()} " +
                     "playbackUrl=${InAppLogger.redactUrl(activePlaybackSourceUrl)}",
             )
-        } else {
+        } else if (cachedQualityState == null) {
             playerQualityState = PlayerQualitySelectionState(sourceUrl = resolvingSourceUrl)
         }
     }
