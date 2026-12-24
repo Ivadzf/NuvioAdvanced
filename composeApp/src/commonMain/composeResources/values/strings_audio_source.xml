@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_audio_source_mode_video">Video</string>
+    <string name="player_audio_source_mode_audio">Audio</string>
+    <string name="player_audio_source_hint">Tap a source to use only its audio with the current video.</string>
+    <string name="player_audio_source_unavailable">Only direct sources can provide audio (no torrent or unresolved debrid).</string>
+    <string name="player_audio_source_active">Audio from: %1$s</string>
+    <string name="player_audio_source_clear">Original audio</string>
+    <string name="player_audio_source_current">Audio</string>
+</resources>
