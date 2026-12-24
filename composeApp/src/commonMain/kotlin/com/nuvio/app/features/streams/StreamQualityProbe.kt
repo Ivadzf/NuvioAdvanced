@@ -46,7 +46,8 @@ import kotlin.time.TimeSource
  */
 internal object StreamQualityProbe {
     private const val MAX_CONCURRENT = 8
-    private const val PROBE_TIMEOUT_MS = 8_000L
+    // Master + playlist da variante + segmento na mesma tentativa.
+    private const val PROBE_TIMEOUT_MS = 12_000L
     private const val RETRY_DELAY_MS = 800L
     private const val MAX_BODY_BYTES = 256 * 1024
     private const val TAIL_BYTES = 512 * 1024
@@ -244,14 +245,19 @@ internal object StreamQualityProbe {
                 }
                 in 200..299 -> {
                     val bytes = readBounded(response, MAX_BODY_BYTES)
-                    parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
-                    // Playlist sem RESOLUTION (variante única do King Cine,
-                    // master só com BANDWIDTH): a prova está no segmento.
                     if (looksLikePlaylist(bytes)) {
+                        // A RESOLUTION da master pode mentir (Opala/AnimeFire:
+                        // master declara 1920x1080, segmento real é 480p — a
+                        // sondagem "provava" 1080 sem nunca olhar o vídeo e o
+                        // selo real nem aparecia). Playlist sempre prova no
+                        // segmento da maior variante; a RESOLUTION declarada
+                        // só vale como reserva se o segmento não provar.
                         probePlaylistSegment(client, stream, url, bytes, depth = 0)
                             ?.let { return ProbeOutcome.Proved(it) }
+                        parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
                         return ProbeOutcome.Failed("playlist-sem-resolucao")
                     }
+                    parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
                     // MP4 sem faststart: moov/tkhd no fim do arquivo.
                     val total = totalSize(response)
                     if (total != null && total > MAX_BODY_BYTES && !looksLikePlaylist(bytes)) {
@@ -381,15 +387,23 @@ internal object StreamQualityProbe {
     ): Int? {
         if (depth > 1) return null
         val lines = asciiText(playlistBytes, playlistBytes.size).lines().map { it.trim() }
-        // Master: variante de maior BANDWIDTH.
+        // Master: maior variante por área declarada (BANDWIDTH desempata) —
+        // é o segmento dela que tem que provar a qualidade anunciada.
         var bestVariant: String? = null
+        var bestArea = -1L
         var bestBandwidth = -1L
         lines.forEachIndexed { index, line ->
             if (line.startsWith("#EXT-X-STREAM-INF")) {
                 val bandwidth = Regex("""BANDWIDTH=(\d+)""").find(line)
                     ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val area = resolutionPattern.find(line)?.let { match ->
+                    val w = match.groupValues[1].toLongOrNull() ?: 0L
+                    val h = match.groupValues[2].toLongOrNull() ?: 0L
+                    w * h
+                } ?: 0L
                 val uri = lines.drop(index + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
-                if (uri != null && bandwidth >= bestBandwidth) {
+                if (uri != null && (area > bestArea || (area == bestArea && bandwidth >= bestBandwidth))) {
+                    bestArea = area
                     bestBandwidth = bandwidth
                     bestVariant = uri
                 }
@@ -398,19 +412,26 @@ internal object StreamQualityProbe {
         if (bestVariant != null) {
             val variantUrl = resolveRedirect(playlistUrl, bestVariant!!) ?: return null
             val variantBytes = fetchBytes(client, stream, variantUrl, MAX_BODY_BYTES) ?: return null
-            parseProbedLines(variantBytes)?.let { return it }
-            if (!looksLikePlaylist(variantBytes)) return null
+            if (!looksLikePlaylist(variantBytes)) {
+                // Variante serviu mídia direto (sem playlist): prova nela.
+                return parseMp4TkhdHeight(variantBytes) ?: parseH264SpsLines(variantBytes)
+            }
             return probePlaylistSegment(client, stream, variantUrl, variantBytes, depth + 1)
         }
-        // Variante única: init segment (fMP4) ou primeiro segmento.
+        // Variante única: init segment (fMP4) e/ou primeiros segmentos
+        // (extensão disfarçada tipo .jpg não importa — lê os bytes). Tenta
+        // até 3: o primeiro pode ser vinheta/áudio sem SPS legível.
         val mapUri = lines.firstOrNull { it.startsWith("#EXT-X-MAP") }
             ?.let { Regex("""URI="([^"]+)"""").find(it)?.groupValues?.get(1) }
-        val segmentUri = mapUri
-            ?: lines.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
-            ?: return null
-        val segmentUrl = resolveRedirect(playlistUrl, segmentUri) ?: return null
-        val segmentBytes = fetchBytes(client, stream, segmentUrl, TAIL_BYTES) ?: return null
-        return parseMp4TkhdHeight(segmentBytes) ?: parseH264SpsLines(segmentBytes)
+        val segmentUris = listOfNotNull(mapUri) +
+            lines.filter { it.isNotEmpty() && !it.startsWith("#") }.take(3)
+        for (segmentUri in segmentUris.distinct()) {
+            val segmentUrl = resolveRedirect(playlistUrl, segmentUri) ?: continue
+            val segmentBytes = fetchBytes(client, stream, segmentUrl, TAIL_BYTES) ?: continue
+            val proved = parseMp4TkhdHeight(segmentBytes) ?: parseH264SpsLines(segmentBytes)
+            if (proved != null) return proved
+        }
+        return null
     }
 
     /** GET limitado com headers da stream e redirects manuais (segmento). */
@@ -421,12 +442,13 @@ internal object StreamQualityProbe {
         limit: Int,
     ): ByteArray? {
         var url = startUrl.substringBefore('#')
-        repeat(MAX_REDIRECTS + 1) {
+        var useRange = true
+        repeat(MAX_REDIRECTS + 2) {
             val response = client.get(url) {
                 stream.behaviorHints.proxyHeaders?.request?.forEach { (name, value) ->
                     header(name, value)
                 }
-                header(HttpHeaders.Range, "bytes=0-${limit - 1}")
+                if (useRange) header(HttpHeaders.Range, "bytes=0-${limit - 1}")
             }
             when (response.status.value) {
                 in 300..399 -> {
@@ -434,6 +456,12 @@ internal object StreamQualityProbe {
                     url = resolveRedirect(url, location) ?: return null
                 }
                 in 200..299 -> return readBounded(response, limit)
+                // CDN que recusa Range em segmento disfarçado: tenta sem
+                // (a leitura continua limitada aos primeiros bytes).
+                403, 416 -> {
+                    if (!useRange) return null
+                    useRange = false
+                }
                 else -> return null
             }
         }
@@ -459,7 +487,8 @@ internal object StreamQualityProbe {
                 continue
             }
             val nalStart = index + startCode
-            if (nalStart < bytes.size && (bytes[nalStart].toInt() and 0x1F) == 7) {
+            // forbidden_zero_bit limpo + tipo 7: reduz falso SPS dentro do TS.
+            if (nalStart < bytes.size && (bytes[nalStart].toInt() and 0x9F) == 7) {
                 parseSpsNal(bytes, nalStart)?.let { return it }
             }
             index = nalStart + 1

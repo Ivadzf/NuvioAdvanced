@@ -230,17 +230,36 @@ internal object SmartStreamRanking {
         }
     }
 
+    /**
+     * Linhas ajustadas por prova (regra do Davi, Lote 5 fix): dentro do
+     * grupo de áudio, fonte provada nunca fica atrás de não-provada de
+     * qualidade declarada igual ou menor — quem provou 1080 passa na frente
+     * de quem só declara 1080 (a penalidade de -3 no score não bastava: a
+     * Opala sem selo ganhava do Citrino provado 1080). Não-provada vale
+     * "um degrau abaixo" do declarado; o teto é o alvo do aparelho, pra
+     * 4K provado e 1080 provado empatarem num aparelho 1080 e o score
+     * decidir. Desconhecido vale 0.
+     */
+    internal fun proofAdjustedLines(info: SmartStreamInfo, target: SmartTarget): Int {
+        val cap = target.lines.coerceAtLeast(1)
+        val verified = info.verifiedLines
+        if (verified != null) return minOf(verified, cap) * 2
+        val declared = info.resolution?.lines ?: return 0
+        return minOf(declared, cap) * 2 - 1
+    }
+
     private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode, target: SmartTarget): List<SmartRankedStream> = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
             ranked.sortedWith(
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { proofAdjustedLines(it.info, target) }
                     .thenByDescending { it.score }
                     .thenBy { it.index },
             )
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
             compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenByDescending { proofAdjustedLines(it.info, target) }
                 .thenByDescending { it.info.effectiveLines ?: 0 }
-                .thenByDescending { if (it.info.verifiedLines != null) 1 else 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
                 .thenByDescending { it.info.source?.rank ?: 0 }
                 .thenByDescending { it.info.sizeBytes ?: 0L }
@@ -330,6 +349,7 @@ internal object SmartStreamRanking {
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
             .sortedWith(
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { proofAdjustedLines(it.info, target) }
                     .thenByDescending { it.score }
                     .thenBy { it.index },
             )
@@ -363,6 +383,7 @@ internal object SmartStreamRanking {
         val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
         val top = decent.maxWithOrNull(
             compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenBy { proofAdjustedLines(it.info, target) }
                 .thenBy { it.score }
                 .thenByDescending { it.index },
         )

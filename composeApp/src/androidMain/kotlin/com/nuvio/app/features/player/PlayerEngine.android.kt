@@ -67,6 +67,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
@@ -427,6 +428,17 @@ private fun ExoPlayerSurface(
     val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter { currentSubtitleStyle } }
     val builtInRtlSession = remember(playerSourceKey) { PlayerSubtitleRtlFix.newSession() }
     var lastSelectedTextTrackKey by remember(playerSourceKey) { mutableStateOf<String?>(null) }
+    // Lote 5 fix: com áudio externo o player é recriado e o ABR recomeçava
+    // do zero (Aventurina 4K caía pra 720p). Uma vez por troca de áudio,
+    // força a maior variante de vídeo quando as faixas chegam.
+    var forcedHighestVideoForExternalAudio by remember(playerSourceKey, sourceAudioUrl) {
+        mutableStateOf(false)
+    }
+    // Voltar pro áudio original também recria o player: mesmo tratamento.
+    var hadExternalAudio by remember(playerSourceKey) { mutableStateOf(false) }
+    LaunchedEffect(sourceAudioUrl) {
+        if (!sourceAudioUrl.isNullOrBlank()) hadExternalAudio = true
+    }
     var sidecarControllerRef by remember { mutableStateOf<SidecarSubtitleController?>(null) }
     val subtitleStyleGuard = remember { SubtitleStyleGuard() }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
@@ -748,6 +760,18 @@ private fun ExoPlayerSurface(
             .setAudioAttributes(playbackAudioAttributes, false)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
+        if (!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) {
+            // Trocar o áudio recria o player: sem isto a estimativa de banda
+            // zera e o ABR recomeça baixo (4K -> 720p no teste do Davi),
+            // ainda competindo com o download da fonte de áudio. Semeia
+            // alto — o usuário já estava assistindo a esta fonte; se a rede
+            // não sustentar, o ABR desce sozinho nos próximos segmentos.
+            playerBuilder.setBandwidthMeter(
+                DefaultBandwidthMeter.Builder(context)
+                    .setInitialBitrateEstimate(60_000_000)
+                    .build(),
+            )
+        }
 
         val player = if (useLibass) {
             // Set render scale before building the player
@@ -1378,6 +1402,46 @@ private fun ExoPlayerSurface(
                         pendingAudioTrackSelection.clear()
                         val restored = exoPlayer.restoreTrackSelection(selection)
                         Log.d(TAG, "onTracksChanged: restored pending audio selection=$restored")
+                    }
+                }
+                // Lote 5 fix: com áudio externo, a inspeção de variantes fica
+                // desligada (master automático) e o ABR do player recriado
+                // derrubava o vídeo (Aventurina 3840 -> 1728x720). Força a
+                // maior variante de vídeo uma vez por troca de áudio; a
+                // escolha manual de qualidade troca a URL da fonte (grupo de
+                // uma faixa só), então não briga com ela.
+                if ((!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) && !forcedHighestVideoForExternalAudio) {
+                    val videoGroup = tracks.groups
+                        .filter { it.type == C.TRACK_TYPE_VIDEO && it.length > 1 }
+                        .maxByOrNull { group ->
+                            (0 until group.length).maxOf { i ->
+                                val format = group.getTrackFormat(i)
+                                format.width.toLong() * format.height.toLong()
+                            }
+                        }
+                    if (videoGroup != null) {
+                        val bestIndex = (0 until videoGroup.length)
+                            .filter { videoGroup.isTrackSupported(it) }
+                            .maxByOrNull { i ->
+                                val format = videoGroup.getTrackFormat(i)
+                                format.width.toLong() * format.height.toLong() * 1_000_000L +
+                                    format.bitrate.coerceAtLeast(0)
+                            }
+                        if (bestIndex != null) {
+                            forcedHighestVideoForExternalAudio = true
+                            val format = videoGroup.getTrackFormat(bestIndex)
+                            InAppLogger.info(
+                                "ExoPlayer/Android",
+                                "externalAudio forceHighestVideo ${format.width}x${format.height} " +
+                                    "bitrate=${format.bitrate}",
+                            )
+                            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                .buildUpon()
+                                .setOverrideForType(
+                                    TrackSelectionOverride(videoGroup.mediaTrackGroup, listOf(bestIndex)),
+                                )
+                                .build()
+                        }
                     }
                 }
                 if (pendingSubtitleTrackIndex.isNotEmpty() && tracks.groups.isNotEmpty()) {
