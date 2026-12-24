@@ -439,7 +439,9 @@ fun LiveTvScreen(
         section == LiveTvSection.Sports,
     ) {
         if (section != LiveTvSection.Sports) return@produceState
-        value = withContext(Dispatchers.Default) { LiveTvSportsChannelIndex(uiState.channels) }
+        value = withContext(Dispatchers.Default) {
+            runCatching { LiveTvSportsChannelIndex(uiState.channels) }.getOrNull()
+        }
     }
     val sportsMatches by produceState(
         initialValue = emptyMap<String, List<LiveTvSportsChannelMatch>>(),
@@ -451,17 +453,26 @@ fun LiveTvScreen(
         val index = sportsChannelIndex
         if (section != LiveTvSection.Sports || index == null) return@produceState
         value = withContext(Dispatchers.Default) {
-            val channelsById = uiState.channels.associateBy { it.id }
-            sportsState.events.associate { event ->
-                val matched = index.match(event)
-                // Apoio pela grade so quando emissora/nome nao casou nada.
-                val withEpg = if (matched.isEmpty() && event.state != LiveTvSportsState.Finished) {
-                    matchSportsEpgChannels(event, channelsById, uiState.epgPrograms)
-                } else {
-                    matched
+            runCatching {
+                val channelsById = uiState.channels.associateBy { it.id }
+                val byName = sportsState.events.associate { event ->
+                    liveTvSportsEventKey(event) to index.match(event)
                 }
-                liveTvSportsEventKey(event) to withEpg
-            }
+                // Apoio pela grade numa passada so, e so p/ jogo ao vivo
+                // ou nas proximas 48h (grade nao alcanca a semana toda).
+                val nowMillis = epgNowMillis
+                val unmatched = sportsState.events.filter { event ->
+                    byName[liveTvSportsEventKey(event)].isNullOrEmpty() &&
+                        event.state != LiveTvSportsState.Finished &&
+                        event.startMillis - nowMillis <= 48L * 60L * 60L * 1000L
+                }
+                if (unmatched.isEmpty()) {
+                    byName
+                } else {
+                    val byEpg = matchSportsEpgChannelsBatch(unmatched, channelsById, uiState.epgPrograms)
+                    byName + byEpg
+                }
+            }.getOrDefault(emptyMap())
         }
     }
     val followedTeams by remember {
@@ -522,9 +533,11 @@ fun LiveTvScreen(
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
-            sportsState.events.associate { event ->
-                liveTvSportsEventKey(event) to matchSportsAddonEvents(event, sportsAddonState.events)
-            }
+            runCatching {
+                sportsState.events.associate { event ->
+                    liveTvSportsEventKey(event) to matchSportsAddonEvents(event, sportsAddonState.events)
+                }
+            }.getOrDefault(emptyMap())
         }
     }
     val openSportsAddonEvent: (LiveTvSportsAddonEvent) -> Unit = { addonEvent ->

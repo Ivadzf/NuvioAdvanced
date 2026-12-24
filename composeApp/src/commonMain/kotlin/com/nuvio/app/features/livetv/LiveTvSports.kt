@@ -55,6 +55,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -181,11 +184,17 @@ object LiveTvSportsRepository {
         job?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         job = scope.launch {
+          try {
             val now = Clock.System.now()
             val range = espnDates(now.toEpochMilliseconds())
+            // Teto de ligas em paralelo: 16 ligas x 9 dias sao 144
+            // pedidos; sem teto, abrir a aba disparava tudo de uma vez
+            // e derrubava o app no aparelho (memoria/rede).
+            val leagueGate = Semaphore(4)
             val results = withContext(Dispatchers.Default) {
                 liveTvSportsLeagues.map { league ->
                     async {
+                      leagueGate.withPermit {
                         try {
                             Result.success(fetchLeague(league, range))
                         } catch (error: CancellationException) {
@@ -195,6 +204,7 @@ object LiveTvSportsRepository {
                             InAppLogger.warn(SPORTS_LOG_TAG, "ESPN ${league.id} failed: ${error.message ?: error::class.simpleName}")
                             Result.failure(error)
                         }
+                      }
                     }
                 }.awaitAll()
             }
@@ -210,6 +220,7 @@ object LiveTvSportsRepository {
                 }
                 .distinctBy { "${it.league.id}:${it.id}" }
                 .sortedWith(liveTvSportsEventOrder)
+                .take(800)
             val allFailed = results.isNotEmpty() && results.all { it.isFailure }
             val failures = results.mapIndexedNotNull { index, result ->
                 result.exceptionOrNull()?.let { "${liveTvSportsLeagues[index].label}: ${it.message ?: it::class.simpleName}" }
@@ -231,6 +242,17 @@ object LiveTvSportsRepository {
                 events = if (allFailed) _uiState.value.events else events,
                 updatedAtMillis = nowMillis,
             )
+          } catch (error: CancellationException) {
+            throw error
+          } catch (error: Throwable) {
+            // Erro vira estado de erro na tela, nunca crash.
+            log.w { "ESPN refresh failed: ${error.message}" }
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                hasLoaded = true,
+                errorMessage = error.message ?: "Network error",
+            )
+          }
         }
     }
 
@@ -238,7 +260,8 @@ object LiveTvSportsRepository {
         val base = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard"
         var lastError: Throwable? = null
         suspend fun attempt(url: String): List<LiveTvSportsEvent>? = try {
-            fetchScoreboard(league, url)
+            withTimeoutOrNull(20_000L) { fetchScoreboard(league, url) }
+                ?: error("timeout")
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -253,7 +276,7 @@ object LiveTvSportsRepository {
         val perDay = mutableListOf<LiveTvSportsEvent>()
         var anyDaySucceeded = false
         for (day in dates.days) {
-            attempt("$base?dates=$day&limit=1000")?.let { events ->
+            attempt("$base?dates=$day&limit=200")?.let { events ->
                 anyDaySucceeded = true
                 perDay += events
             }
@@ -406,9 +429,11 @@ private val channelNoiseTokens = setOf(
     "raw", "vip", "backup", "live", "tv",
 )
 
+private val sportsNameSeparator = Regex("[^\\p{L}\\p{N}]+")
+
 internal fun normalizeSportsName(value: String): String =
     foldSportsAccents(value.lowercase())
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .replace(sportsNameSeparator, " ")
         .split(' ')
         .filter { it.isNotBlank() && it !in channelNoiseTokens }
         .joinToString(" ")
@@ -467,8 +492,17 @@ internal class LiveTvSportsChannelIndex(channels: List<LiveTvChannel>) {
             .filter { it.length >= 3 }
         val broadcastKeys = event.broadcasts.map(::normalizeSportsName).filter { it.length >= 3 }
         if (teamKeys.size < 2 && broadcastKeys.isEmpty()) return emptyList()
+        // Candidatos so pela palavra mais rara de cada chave: quem casa
+        // a chave inteira contem todas as palavras dela, entao a mais
+        // rara basta -- e palavra comum ("sports", "fox") numa lista de
+        // dezenas de milhares de canais nao vira varredura por jogo.
         val candidateIds = (teamKeys + broadcastKeys)
-            .flatMap { key -> key.split(' ').flatMap { word -> byWord[word].orEmpty() } }
+            .flatMap { key ->
+                key.split(' ')
+                    .map { word -> byWord[word].orEmpty() }
+                    .minByOrNull { it.size }
+                    .orEmpty()
+            }
             .toSet()
         return candidateIds.asSequence()
             .mapNotNull { id ->
@@ -520,6 +554,72 @@ internal fun matchSportsEpgChannels(
         }
         .take(limit)
         .toList()
+}
+
+/**
+ * Apoio pela grade p/ varios jogos numa passada so pelo EPG. A versao
+ * por jogo varria a grade inteira (dezenas de milhares de canais) p/
+ * cada jogo sem casamento -- com a janela de semana, isso derrubava o
+ * app ao abrir a aba. Aqui cada titulo e normalizado uma vez e so
+ * olha jogos que compartilham palavra com o titulo.
+ */
+internal fun matchSportsEpgChannelsBatch(
+    events: List<LiveTvSportsEvent>,
+    channelsById: Map<String, LiveTvChannel>,
+    epgPrograms: Map<String, List<LiveTvEpgProgram>>,
+    limit: Int = 4,
+): Map<String, List<LiveTvSportsChannelMatch>> {
+    data class Pending(
+        val event: LiveTvSportsEvent,
+        val teamKeys: List<String>,
+        val windowStart: Long,
+        val windowEnd: Long,
+    )
+    val pending = events.mapNotNull { event ->
+        val teamKeys = event.competitors
+            .map { normalizeSportsName(it.shortName).ifBlank { normalizeSportsName(it.name) } }
+            .filter { it.length >= 3 }
+        if (teamKeys.size < 2) {
+            null
+        } else {
+            Pending(
+                event = event,
+                teamKeys = teamKeys,
+                windowStart = event.startMillis - 30L * 60L * 1000L,
+                windowEnd = event.startMillis + 3L * 60L * 60L * 1000L,
+            )
+        }
+    }
+    if (pending.isEmpty()) return emptyMap()
+    val byWord = buildMap<String, MutableList<Pending>> {
+        pending.forEach { item ->
+            item.teamKeys.flatMap { it.split(' ') }.distinct()
+                .forEach { word -> getOrPut(word) { mutableListOf() }.add(item) }
+        }
+    }
+    val found = mutableMapOf<String, MutableList<LiveTvSportsChannelMatch>>()
+    val seenChannels = mutableMapOf<String, MutableSet<String>>()
+    for ((channelId, programs) in epgPrograms) {
+        val channel = channelsById[channelId] ?: continue
+        for (program in programs) {
+            val title = normalizeSportsName(program.title)
+            if (title.isBlank()) continue
+            val candidates = title.split(' ').flatMap { byWord[it].orEmpty() }.distinct()
+            for (item in candidates) {
+                if (program.endMillis <= item.windowStart || program.startMillis >= item.windowEnd) continue
+                val key = liveTvSportsEventKey(item.event)
+                if ((found[key]?.size ?: 0) >= limit) continue
+                if (channelId in seenChannels[key].orEmpty()) continue
+                val padded = " $title "
+                if (item.teamKeys.all { padded.contains(" $it ") || title.contains(it) }) {
+                    found.getOrPut(key) { mutableListOf() }
+                        .add(LiveTvSportsChannelMatch(channel, viaEpg = true))
+                    seenChannels.getOrPut(key) { mutableSetOf() }.add(channelId)
+                }
+            }
+        }
+    }
+    return found
 }
 
 // ---------------------------------------------------------------------------------------------
