@@ -19,13 +19,6 @@
     <string name="live_tv_section_on_demand">Sob demanda</string>
     <string name="live_tv_guide_empty_title">Sem dados do guia</string>
     <string name="live_tv_guide_empty_message">Adicione uma fonte de EPG nas configurações de TV ao vivo para ver o que está passando.</string>
-    <string name="live_tv_sports_filter_live">Ao vivo</string>
-    <string name="live_tv_sports_live_badge">AO VIVO</string>
-    <string name="live_tv_sports_broadcast">TV: %1$s</string>
-    <string name="live_tv_sports_no_channels">Nenhum canal correspondente nas suas listas</string>
-    <string name="live_tv_sports_empty_title">Nenhum evento</string>
-    <string name="live_tv_sports_empty_message">Não há eventos ao vivo ou próximos agora.</string>
-    <string name="live_tv_sports_load_failed">Não foi possível carregar os esportes</string>
     <string name="live_tv_on_demand_movies">Filmes</string>
     <string name="live_tv_on_demand_series">Séries</string>
     <string name="live_tv_on_demand_search_placeholder">Buscar títulos</string>
