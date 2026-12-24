@@ -726,10 +726,15 @@ private fun ExoPlayerSurface(
                     parameters.build().ignoredTextSelectionFlags or C.SELECTION_FLAG_FORCED
                 )
             }
-            if (!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) {
-                // Lote 5 fix3: com audio externo o video tem que ficar na
-                // maior variante — sem teto de tamanho/viewport e forcando
-                // o maior bitrate suportado na selecao adaptativa.
+            if (!liveStream) {
+                // Lote 5 fix3/fix5: VOD toca na maior variante suportada —
+                // sem teto de tamanho/viewport e forcando o maior bitrate
+                // na selecao adaptativa. Era so com audio externo, mas o
+                // play normal da Opala (master 1080 provado na sondagem)
+                // ficou em 854x480 por 4 min: quando a inspecao nao trava
+                // a variante recomendada, o ABR do master nao rampava.
+                // Qualidade manual troca a URL p/ variante unica, entao
+                // nao briga com ela; TV ao vivo segue adaptativa.
                 parameters = parameters
                     .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
                     .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, true)
@@ -771,12 +776,13 @@ private fun ExoPlayerSurface(
             .setAudioAttributes(playbackAudioAttributes, false)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
-        if (!sourceAudioUrl.isNullOrBlank() || hadExternalAudio) {
-            // Trocar o áudio recria o player: sem isto a estimativa de banda
-            // zera e o ABR recomeça baixo (4K -> 720p no teste do Davi),
-            // ainda competindo com o download da fonte de áudio. Semeia
-            // alto — o usuário já estava assistindo a esta fonte; se a rede
-            // não sustentar, o ABR desce sozinho nos próximos segmentos.
+        if (!liveStream) {
+            // Estimativa de banda semeada alta no VOD: sem isto o ABR do
+            // master recomeça baixo e pode não rampar (Opala 1080 -> 480
+            // no play normal; 4K -> 720 ao trocar o áudio, que recria o
+            // player). A seleção já força a maior variante suportada
+            // acima; a estimativa alta evita o começo em qualidade baixa
+            // nos caminhos adaptativos restantes.
             playerBuilder.setBandwidthMeter(
                 DefaultBandwidthMeter.Builder(context)
                     .setInitialBitrateEstimate(60_000_000)
