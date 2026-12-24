@@ -36,6 +36,7 @@ import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.streams.rememberStreamSizeLabelFormat
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_streams_found
+import nuvio.composeapp.generated.resources.player_audio_source_current
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -52,6 +53,10 @@ internal fun PlayerStreamList(
     currentStream: PlayerCurrentStream? = null,
     currentLabel: String? = null,
     sharedStream: SharedStream? = null,
+    // Lote 4: modo áudio — tocar numa fonte usa só o áudio dela; só fonte direta serve.
+    audioMode: Boolean = false,
+    audioSourceUrl: String? = null,
+    onAudioStreamSelected: ((StreamItem) -> Unit)? = null,
 ) {
     val debridSettings by remember {
         DebridSettingsRepository.ensureLoaded()
@@ -147,17 +152,33 @@ internal fun PlayerStreamList(
                     items = streams,
                     key = { index, _ -> streamKeys[index] },
                 ) { index, stream ->
+                    val isAudioSource = audioMode && audioSourceUrl != null &&
+                        stream.playableDirectUrl == audioSourceUrl
                     StreamCard(
                         stream = stream,
-                        enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
+                        enabled = if (audioMode) {
+                            stream.playableDirectUrl != null
+                        } else {
+                            stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks)
+                        },
                         appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks &&
                             !debridSettings.hasCustomStreamFormatting,
                         showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                         showAddonLogo = streamBadgeSettings.showAddonLogo,
                         badgePlacement = streamBadgeSettings.badgePlacement,
-                        isCurrent = index == currentStreamIndex,
-                        currentLabel = currentLabel,
-                        onClick = { onStreamSelected(stream) },
+                        isCurrent = if (audioMode) isAudioSource else index == currentStreamIndex,
+                        currentLabel = if (audioMode) {
+                            stringResource(Res.string.player_audio_source_current)
+                        } else {
+                            currentLabel
+                        },
+                        onClick = {
+                            if (audioMode) {
+                                onAudioStreamSelected?.invoke(stream)
+                            } else {
+                                onStreamSelected(stream)
+                            }
+                        },
                     )
                 }
                 if (streamsUiState.isAnyLoading) {

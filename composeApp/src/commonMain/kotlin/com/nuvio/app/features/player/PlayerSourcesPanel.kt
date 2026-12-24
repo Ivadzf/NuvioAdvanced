@@ -1,13 +1,22 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -19,6 +28,12 @@ import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_panel_sources
 import nuvio.composeapp.generated.resources.compose_player_playing
+import nuvio.composeapp.generated.resources.player_audio_source_active
+import nuvio.composeapp.generated.resources.player_audio_source_clear
+import nuvio.composeapp.generated.resources.player_audio_source_hint
+import nuvio.composeapp.generated.resources.player_audio_source_mode_audio
+import nuvio.composeapp.generated.resources.player_audio_source_mode_video
+import nuvio.composeapp.generated.resources.player_audio_source_unavailable
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -35,8 +50,15 @@ fun PlayerSourcesPanel(
     onReload: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    // Lote 4: áudio de outra fonte. Sem callback, o painel fica como antes (só vídeo).
+    audioSourceUrl: String? = null,
+    audioSourceLabel: String? = null,
+    onAudioStreamSelected: ((StreamItem) -> Unit)? = null,
+    onClearAudioSource: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
+    var audioMode by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) { if (!visible) audioMode = false }
     val contentLabel = if (currentSeason != null && currentEpisode != null) {
         buildString {
             append(stringResource(Res.string.compose_player_episode_code_full, currentSeason, currentEpisode))
@@ -78,6 +100,62 @@ fun PlayerSourcesPanel(
                 overflow = TextOverflow.Ellipsis,
             )
 
+            if (onAudioStreamSelected != null) {
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !audioMode,
+                        onClick = { audioMode = false },
+                        label = { Text(stringResource(Res.string.player_audio_source_mode_video)) },
+                    )
+                    FilterChip(
+                        selected = audioMode,
+                        onClick = { audioMode = true },
+                        label = { Text(stringResource(Res.string.player_audio_source_mode_audio)) },
+                    )
+                }
+                if (audioMode) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(Res.string.player_audio_source_hint),
+                        color = tokens.colors.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(Res.string.player_audio_source_unavailable),
+                        color = tokens.colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (audioSourceUrl != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                Res.string.player_audio_source_active,
+                                audioSourceLabel?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(Res.string.player_audio_source_mode_audio),
+                            ),
+                            color = tokens.colors.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onClearAudioSource != null) {
+                            PlayerDialogButton(
+                                label = stringResource(Res.string.player_audio_source_clear),
+                                onClick = onClearAudioSource,
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
 
             PlayerProviderFilterRow(
@@ -94,6 +172,9 @@ fun PlayerSourcesPanel(
                 modifier = Modifier.weight(1f),
                 currentStream = currentStream,
                 currentLabel = stringResource(Res.string.compose_player_playing),
+                audioMode = audioMode && onAudioStreamSelected != null,
+                audioSourceUrl = audioSourceUrl,
+                onAudioStreamSelected = onAudioStreamSelected,
             )
         }
     }
