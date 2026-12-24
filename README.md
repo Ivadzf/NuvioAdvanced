@@ -1,6 +1,6 @@
 # Nuvio Advanced
 
-Fork refinada do [Nuvio](https://github.com/NuvioMedia/NuvioMobile) para **Android**, com foco em português brasileiro e em fontes que funcionam de verdade no aparelho. Sem Kodi, sem acúmulo de função que ninguém usa: cada recurso entra refinado e testado no celular.
+Fork refinada do [Nuvio](https://github.com/NuvioMedia/NuvioMobile) para **Android**, com foco em português brasileiro e em fontes que funcionam de verdade no aparelho.
 
 > **Não oficial.** Este projeto não é afiliado à equipe do Nuvio nem suportado por ela. Bugs encontrados aqui devem ser reportados neste repositório, não no projeto original — a menos que também aconteçam no app oficial.
 
@@ -22,20 +22,7 @@ Traga suas próprias fontes (addons compatíveis com Stremio/Nuvio, listas de TV
 
 Por enquanto o Nuvio Advanced é **só Android** (celular e tablet; sem Android TV por enquanto).
 
-Os APKs são gerados pelo workflow **Release Android** deste repositório (aba Actions), separados por arquitetura — baixe o `arm64-v8a` na maioria dos aparelhos atuais e instale por cima da versão anterior para atualizar sem perder dados.
 
-## Build
-
-Builds oficiais saem pelo GitHub Actions, workflow **Release Android** (disparo manual, branch `enhanced`), que gera os APKs de release assinados por arquitetura.
-
-Secrets necessários no repositório (valores nunca vão para o código nem para o chat):
-
-| Secret | Para quê |
-|---|---|
-| `NUVIO_LOCAL_PROPERTIES_BASE64` | `local.properties` em base64 (URL/chave pública do servidor Nuvio e afins) |
-| `NUVIO_RELEASE_KEYSTORE_BASE64` | Keystore de release em base64 |
-| `NUVIO_RELEASE_STORE_PASSWORD` | Senha da keystore |
-| `NUVIO_RELEASE_KEY_PASSWORD` | Senha da chave (alias `nuvioadvanced`) |
 
 Para build local de debug, com Android Studio e o SDK instalados:
 
