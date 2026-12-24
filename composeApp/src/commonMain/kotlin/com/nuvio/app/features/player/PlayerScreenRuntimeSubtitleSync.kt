@@ -41,10 +41,12 @@ internal fun PlayerScreenRuntime.applySubtitleSyncAction(action: SubtitleSyncAct
     }
     playerController?.setAutoSyncOverrides(autoSyncOverrides.toMap())
     if (selectedAddonSubtitle?.url != url) return
+    armSubtitleAutoSyncToast(url)
     attachSelectedAddonSubtitleWithAutoSync(url)
 }
 
 internal fun PlayerScreenRuntime.selectBuiltInSubtitleByUser(index: Int) {
+    subtitleAutoSyncToastUrl = null
     if (serverSubtitleTracks.isNotEmpty() && index >= 0) {
         selectServerSubtitleTrack(index)
         return
@@ -71,6 +73,7 @@ internal fun PlayerScreenRuntime.selectAddonSubtitleByUser(addon: AddonSubtitle)
     useCustomSubtitles = true
     preferredSubtitleSelectionApplied = true
     persistAddonSubtitlePreference(addon)
+    armSubtitleAutoSyncToast(addon.url)
     attachSelectedAddonSubtitleWithAutoSync(addon.url) // AutoSync hook
     if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
 }

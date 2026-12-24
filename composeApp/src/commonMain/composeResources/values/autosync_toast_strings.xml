@@ -27,6 +27,9 @@
     <string name="subtitle_sync_stat_segments">Parts with different shifts</string>
     <string name="subtitle_sync_stat_coverage">Matched lines</string>
     <string name="subtitle_sync_stat_user_delay">Your delay</string>
+    <string name="subtitle_autosync_toast_synced">Subtitle sync fixed on its own</string>
+    <string name="subtitle_autosync_toast_not_needed">The subtitle was already in sync</string>
+    <string name="subtitle_autosync_toast_failed">Could not fix the subtitle sync on its own</string>
     <string name="player_subtitles_turned_on">Subtitles on</string>
     <string name="player_subtitles_turned_off">Subtitles off</string>
 </resources>

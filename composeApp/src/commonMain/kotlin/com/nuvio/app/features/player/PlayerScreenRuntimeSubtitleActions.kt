@@ -61,6 +61,7 @@ private fun PlayerScreenRuntime.persistComputedVideoHash(enriched: SubtitleReque
 }
 
 internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {
+    subtitleAutoSyncToastUrl = null
     (playerController as? AutoSyncPlayerController)?.cancelForManualSubtitleDelay() // AutoSync hook
     val clamped = delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
     subtitleDelayMs = clamped

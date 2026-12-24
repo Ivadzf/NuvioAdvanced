@@ -3,10 +3,19 @@ package com.nuvio.app.features.player
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.autosync.AutoSyncOverride
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
+import com.nuvio.app.features.autosync.AutoSyncState
 import com.nuvio.app.features.autosync.AutoSyncSubtitleCandidate
+import com.nuvio.app.features.autosync.AutoSyncSyncedSubtitle
 import kotlinx.coroutines.flow.collect
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.subtitle_autosync_toast_failed
+import nuvio.composeapp.generated.resources.subtitle_autosync_toast_not_needed
+import nuvio.composeapp.generated.resources.subtitle_autosync_toast_synced
+import org.jetbrains.compose.resources.getString
 
 private fun List<AddonSubtitle>.toAutoSyncCandidates(
     headersByUrl: Map<String, Map<String, String>> = emptyMap(),
@@ -57,8 +66,40 @@ internal fun PlayerScreenRuntime.configureAutoSyncController(
     }
 }
 
+/**
+ * The user just picked this subtitle, so its AutoSync result gets a toast. Startup picks stay
+ * silent: the chip in the subtitle panel already tells that story. Result feedback adapted from
+ * Lucid's subtitle autosync (GPL-3.0, docs/subtitle-autosync.md).
+ */
+internal fun PlayerScreenRuntime.armSubtitleAutoSyncToast(url: String) {
+    AutoSyncPreferencesRepository.ensureLoaded()
+    subtitleAutoSyncToastUrl = url.takeIf {
+        playerController is AutoSyncPlayerController &&
+            AutoSyncPreferencesRepository.preferredSubtitleAutoSyncOnStart.value &&
+            autoSyncOverrides[url] != AutoSyncOverride.DISABLED
+    }
+}
+
 @Composable
 internal fun PlayerScreenRuntime.BindAutoSyncRuntimeEffects() {
+    LaunchedEffect(Unit) {
+        AutoSyncSyncedSubtitle.status.collect { status ->
+            val pendingUrl = subtitleAutoSyncToastUrl ?: return@collect
+            if (status == null || status.url != pendingUrl) return@collect
+            val message = when (status.state) {
+                AutoSyncState.IN_PROGRESS -> return@collect
+                AutoSyncState.SYNCED -> Res.string.subtitle_autosync_toast_synced
+                AutoSyncState.NOT_NEEDED -> Res.string.subtitle_autosync_toast_not_needed
+                AutoSyncState.NO_FIT,
+                AutoSyncState.NO_REFERENCE,
+                AutoSyncState.FAILED,
+                -> Res.string.subtitle_autosync_toast_failed
+                AutoSyncState.DISABLED -> null
+            }
+            subtitleAutoSyncToastUrl = null
+            if (message != null) NuvioToastController.show(getString(message))
+        }
+    }
     val activeController = playerController
     DisposableEffect(activeController) {
         // Runs once playerController is set, which Nuvio only does for the live playback key.

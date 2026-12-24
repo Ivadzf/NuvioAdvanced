@@ -395,6 +395,9 @@ internal class PlayerScreenRuntime(
     var subtitleAutoSyncState by mutableStateOf(SubtitleAutoSyncUiState())
     var subtitleSyncPanel by mutableStateOf<SubtitleSyncPanelState?>(null)
     val autoSyncOverrides = mutableMapOf<String, AutoSyncOverride>()
+
+    /** Add-on subtitle the user just picked whose AutoSync result still owes them a toast. */
+    var subtitleAutoSyncToastUrl: String? = null
     var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null
     var showSubtitleSyncByEar by mutableStateOf(false)
     var subtitleSyncHeardPositionMs by mutableStateOf<Long?>(null)
