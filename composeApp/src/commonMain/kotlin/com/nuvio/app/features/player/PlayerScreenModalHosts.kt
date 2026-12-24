@@ -82,6 +82,10 @@ internal fun PlayerScreenModalHosts(
     onQualityPanelDismissed: () -> Unit,
     onSourceFilterSelected: (String?) -> Unit,
     onSourceStreamSelected: (StreamItem) -> Unit,
+    audioSourceUrl: String?,
+    audioSourceLabel: String?,
+    onAudioStreamSelected: (StreamItem) -> Unit,
+    onClearAudioSource: () -> Unit,
     onReloadSources: () -> Unit,
     onSourcesPanelDismissed: () -> Unit,
     showLiveChannelsPanel: Boolean,
@@ -224,6 +228,10 @@ internal fun PlayerScreenModalHosts(
         onStreamSelected = onSourceStreamSelected,
         onReload = onReloadSources,
         onDismiss = onSourcesPanelDismissed,
+        audioSourceUrl = audioSourceUrl,
+        audioSourceLabel = audioSourceLabel,
+        onAudioStreamSelected = onAudioStreamSelected,
+        onClearAudioSource = onClearAudioSource,
     )
 
     PlayerLiveChannelsPanel(
