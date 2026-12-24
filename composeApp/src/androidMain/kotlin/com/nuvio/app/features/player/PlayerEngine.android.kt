@@ -201,9 +201,23 @@ actual fun PlatformPlayerSurface(
                 source = PlayerCastSource(
                     url = sourceUrl,
                     audioUrl = sourceAudioUrl,
+                    // The receiver fetches the media itself and cannot send
+                    // these; their presence blocks the cast with a clear
+                    // message instead of a silent failure on the TV.
+                    requestHeaders = sanitizePlaybackHeaders(sourceHeaders),
                     responseHeaders = sanitizePlaybackResponseHeaders(sourceResponseHeaders),
                     streamType = streamType,
                     initialPositionMs = initialPositionMs,
+                    liveStream = liveStream,
+                    clearKeysPresent = !clearKeys.isNullOrBlank(),
+                    externalSubtitles = externalSubtitles.map { subtitle ->
+                        PlayerCastSubtitle(
+                            url = subtitle.url,
+                            language = subtitle.language,
+                            name = subtitle.name,
+                            hasHeaders = subtitle.headers?.values?.any { it.isNotBlank() } == true,
+                        )
+                    },
                 ),
                 snapshotSink = onSnapshot,
                 controllerSink = onControllerReady,
