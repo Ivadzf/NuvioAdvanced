@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_group_duplicates_title">Agrupar canais duplicados</string>
+    <string name="live_tv_group_duplicates_description">O mesmo canal de várias listas aparece uma vez; se falhar, toca a cópia reserva</string>
+    <string name="live_tv_failover_switched">Canal falhou, troquei pra cópia reserva</string>
+    <string name="live_tv_playlist_repair_kept">Não consegui atualizar %1$s — mostrando a última lista boa</string>
+    <string name="live_tv_playlist_load_failed">Não foi possível carregar a playlist.</string>
+    <string name="live_tv_no_channels_found">Nenhum canal encontrado nestas playlists.</string>
+</resources>

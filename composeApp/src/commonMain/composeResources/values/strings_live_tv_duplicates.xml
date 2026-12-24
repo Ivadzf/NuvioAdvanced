@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_group_duplicates_title">Group duplicate channels</string>
+    <string name="live_tv_group_duplicates_description">Same channel from several lists shows once; if it fails, the next copy plays</string>
+    <string name="live_tv_failover_switched">Channel failed, switched to a backup copy</string>
+    <string name="live_tv_playlist_repair_kept">Could not update %1$s — showing the last good list</string>
+    <string name="live_tv_playlist_load_failed">Playlist could not be loaded.</string>
+    <string name="live_tv_no_channels_found">No channels found in these playlists.</string>
+</resources>

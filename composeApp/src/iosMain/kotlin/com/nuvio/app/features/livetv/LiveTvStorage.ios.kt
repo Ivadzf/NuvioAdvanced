@@ -18,7 +18,8 @@ actual object LiveTvStorage {
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
     private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
     private const val epgOverridesBlobKey = "epg_overrides_blob"
-    private const val addonChannelsEnabledKey = "addon_channels_enabled"
+    private const val groupDuplicatesEnabledKey = "addon_channels_enabled"
+    private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val nativeNavigationVisibleKey = "NuvioLiveTvNavigationVisible"
     private const val nativeNavigationDidChangeNotification = "NuvioLiveTvNavigationVisibilityDidChange"
 
@@ -148,6 +149,19 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setBool(
             enabled,
             forKey = ProfileScopedKey.of(addonChannelsEnabledKey),
+        )
+    }
+
+    actual fun loadGroupDuplicatesEnabled(): Boolean? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(groupDuplicatesEnabledKey)
+        return if (defaults.objectForKey(key) == null) null else defaults.boolForKey(key)
+    }
+
+    actual fun saveGroupDuplicatesEnabled(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(
+            enabled,
+            forKey = ProfileScopedKey.of(groupDuplicatesEnabledKey),
         )
     }
 

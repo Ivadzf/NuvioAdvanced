@@ -56,6 +56,7 @@ fun PlayerScreen(
     stream: com.nuvio.app.features.streams.StreamItem? = null,
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
+    liveAlternateChannels: List<com.nuvio.app.features.livetv.LiveTvChannel> = emptyList(),
 ) {
     DisposableEffect(Unit) {
         PlaybackActivity.enter()
@@ -120,6 +121,7 @@ fun PlayerScreen(
             stream = stream,
             sourceFromLinkCache = sourceFromLinkCache,
             sourceAutoSelected = sourceAutoSelected,
+            liveAlternateChannels = liveAlternateChannels,
         )
     )
 }

@@ -109,6 +109,8 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvSportsAddonRepository
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import nuvio.composeapp.generated.resources.live_tv_addon_channels_description
+import nuvio.composeapp.generated.resources.live_tv_group_duplicates_description
+import nuvio.composeapp.generated.resources.live_tv_group_duplicates_title
 import nuvio.composeapp.generated.resources.live_tv_addon_channels_title
 import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_channels
 import nuvio.composeapp.generated.resources.live_tv_settings_section_sports_sources
@@ -176,6 +178,13 @@ internal fun LazyListScope.liveTvSettingsContent(
                     checked = uiState.isAddonChannelsEnabled,
                     isTablet = isTablet,
                     onCheckedChange = LiveTvRepository::setAddonChannelsEnabled,
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.live_tv_group_duplicates_title),
+                    description = stringResource(Res.string.live_tv_group_duplicates_description),
+                    checked = uiState.isGroupDuplicatesEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = LiveTvRepository::setGroupDuplicatesEnabled,
                 )
             }
         }

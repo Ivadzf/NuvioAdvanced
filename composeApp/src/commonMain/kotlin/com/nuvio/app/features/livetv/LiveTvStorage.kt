@@ -30,4 +30,6 @@ internal expect object LiveTvStorage {
     fun saveEpgOverridesBlob(blob: String)
     fun loadAddonChannelsEnabled(): Boolean?
     fun saveAddonChannelsEnabled(enabled: Boolean)
+    fun loadGroupDuplicatesEnabled(): Boolean?
+    fun saveGroupDuplicatesEnabled(enabled: Boolean)
 }

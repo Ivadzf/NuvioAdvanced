@@ -1634,6 +1634,7 @@ internal fun MainAppContent(
                         videoId = playableChannel.id,
                         parentMetaId = playableChannel.id,
                         parentMetaType = "live",
+                        liveAlternateChannels = playableChannel.alternates,
                     ),
                 )
                 navController.navigate(PlayerRoute(launchId = launchId))

@@ -58,6 +58,8 @@ data class PlayerLaunch(
     val sourceFromLinkCache: Boolean = false,
     /** The source was picked by auto source selection (or reused from the link cache). */
     val sourceAutoSelected: Boolean = false,
+    /** Copias reserva do canal ao vivo (duplicados agrupados) p/ failover. */
+    val liveAlternateChannels: List<com.nuvio.app.features.livetv.LiveTvChannel> = emptyList(),
 )
 
 object PlayerLaunchStore {

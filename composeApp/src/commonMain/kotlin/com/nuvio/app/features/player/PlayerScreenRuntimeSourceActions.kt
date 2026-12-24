@@ -387,7 +387,17 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     )
 }
 
-internal fun PlayerScreenRuntime.switchToLiveChannel(channel: LiveTvChannel) {
+internal fun PlayerScreenRuntime.switchToLiveChannel(
+    channel: LiveTvChannel,
+    resetFailover: Boolean = true,
+) {
+    if (resetFailover) {
+        liveAlternateChannels = channel.alternates
+        liveFailoverTriedIds.clear()
+        liveFailoverTriedIds += channel.id
+        liveFailoverJob?.cancel()
+        liveFailoverJob = null
+    }
     scope.launch {
         val playableChannel = runCatching { LiveTvRepository.prepareForPlayback(channel) }.getOrDefault(channel)
         switchToPreparedLiveChannel(playableChannel)

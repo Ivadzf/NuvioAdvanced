@@ -19,6 +19,8 @@ data class LiveTvChannel(
     val addonManifestUrl: String? = null,
     val addonType: String? = null,
     val addonMetaId: String? = null,
+    // Cópias do mesmo canal (duplicados agrupados): fila do failover.
+    val alternates: List<LiveTvChannel> = emptyList(),
 ) {
     val isAddonChannel: Boolean get() = addonManifestUrl != null && addonMetaId != null
 }
@@ -105,6 +107,7 @@ data class LiveTvUiState(
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
     val isAddonChannelsEnabled: Boolean = true,
+    val isGroupDuplicatesEnabled: Boolean = true,
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||

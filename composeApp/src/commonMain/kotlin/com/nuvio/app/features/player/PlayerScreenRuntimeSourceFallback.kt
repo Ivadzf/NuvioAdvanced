@@ -17,6 +17,9 @@ import com.nuvio.app.isIos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_failover_switched
+import org.jetbrains.compose.resources.getString
 
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
 private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
@@ -63,10 +66,34 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
 
 /** Shows [message] as the playback error unless the next matching source is tried instead. */
 internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?) {
+    if (tryLiveChannelFailoverAfterError(message)) return
     if (tryNextUsenetReleaseAfterError(message)) return
     if (tryFallbackToNextSourceAfterError(message)) return
     errorMessage = message
     controlsVisible = !playerControlsLocked
+}
+
+/**
+ * Failover de canal ao vivo (duplicados agrupados, ideia das forks
+ * IPTV GPL-3.0): erro de reproducao troca pra proxima copia reserva
+ * do mesmo canal, sem sair do player. Buffering comum nao chega aqui
+ * (nao e erro). Cada copia tenta uma vez por sessao de play;
+ * esgotadas, o erro normal aparece.
+ */
+internal fun PlayerScreenRuntime.tryLiveChannelFailoverAfterError(message: String?): Boolean {
+    if (!isLiveTvPlayback) return false
+    if (liveFailoverJob?.isActive == true) return true
+    val next = liveAlternateChannels.firstOrNull { it.id !in liveFailoverTriedIds }
+        ?: return false
+    liveFailoverTriedIds += next.id
+    liveAlternateChannels = liveAlternateChannels.filterNot { it.id == next.id }
+    errorMessage = null
+    liveFailoverJob = scope.launch {
+        NuvioToastController.show(getString(Res.string.live_tv_failover_switched))
+    }
+    log.i { "Live channel failed, failing over to backup copy id=${next.id}" }
+    switchToLiveChannel(next, resetFailover = false)
+    return true
 }
 
 /**

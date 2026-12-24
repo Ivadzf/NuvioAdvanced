@@ -24,6 +24,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.random.Random
 import kotlin.time.Clock
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_no_channels_found
+import nuvio.composeapp.generated.resources.live_tv_playlist_load_failed
+import nuvio.composeapp.generated.resources.live_tv_playlist_repair_kept
+import org.jetbrains.compose.resources.getString
 
 object LiveTvRepository {
     private val log = Logger.withTag("LiveTvRepository")
@@ -39,6 +44,9 @@ object LiveTvRepository {
     private var epgJob: Job? = null
     private var detectedEpgUrls: List<String> = emptyList()
     private var addonChannels: List<LiveTvChannel> = emptyList()
+    // Canais da playlist sem agrupar; uiState.channels e a visao
+    // (agrupada ou nao) publicada por publishChannels().
+    private var playlistChannelsRaw: List<LiveTvChannel> = emptyList()
     private var addonChannelsLoadedAtMs = 0L
     private var addonChannelsJob: Job? = null
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
@@ -62,6 +70,7 @@ object LiveTvRepository {
             isEpgBrFallbackEnabled = LiveTvStorage.loadEpgBrFallbackEnabled() ?: true,
             epgOverrides = decodeEpgOverrides(LiveTvStorage.loadEpgOverridesBlob().orEmpty()),
             isAddonChannelsEnabled = LiveTvStorage.loadAddonChannelsEnabled() ?: true,
+            isGroupDuplicatesEnabled = LiveTvStorage.loadGroupDuplicatesEnabled() ?: true,
         )
         publishNavigationVisibility()
     }
@@ -82,11 +91,9 @@ object LiveTvRepository {
             if (cachedChannels != null && liveTvChannelSourceSignature(_uiState.value) == signature) {
                 detectedEpgUrls = cachedChannels.epgUrls
                 channelsSignature = signature
-                _uiState.value = _uiState.value.copy(
-                    channels = cachedChannels.channels + addonChannels,
-                    isLoading = false,
-                    errorMessage = null,
-                )
+                playlistChannelsRaw = cachedChannels.channels
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = null)
+                publishChannels()
                 refreshEpg(force = false)
                 return@launch
             }
@@ -103,10 +110,11 @@ object LiveTvRepository {
             listOf(createUrlPlaylist(normalized))
         }
         persistPlaylists(playlists)
+        playlistChannelsRaw = emptyList()
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
             playlists = playlists,
-            channels = addonChannels,
+            channels = displayChannels(emptyList(), addonChannels),
             isLoading = false,
             errorMessage = null,
         )
@@ -214,10 +222,11 @@ object LiveTvRepository {
         ensureLoaded()
         val playlists = _uiState.value.playlists.filterNot { it.id == playlistId }
         persistPlaylists(playlists)
+        playlistChannelsRaw = emptyList()
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
             playlists = playlists,
-            channels = addonChannels,
+            channels = displayChannels(emptyList(), addonChannels),
             isLoading = false,
             errorMessage = null,
         )
@@ -240,10 +249,11 @@ object LiveTvRepository {
             }
         }
         persistPlaylists(playlists)
+        playlistChannelsRaw = emptyList()
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
             playlists = playlists,
-            channels = addonChannels,
+            channels = displayChannels(emptyList(), addonChannels),
             isLoading = false,
             errorMessage = null,
         )
@@ -308,14 +318,58 @@ object LiveTvRepository {
             addonChannelsJob?.cancel()
             addonChannels = emptyList()
             addonChannelsLoadedAtMs = 0L
-            _uiState.value = _uiState.value.copy(
-                isAddonChannelsEnabled = false,
-                channels = _uiState.value.channels.filterNot { it.isAddonChannel },
-            )
+            _uiState.value = _uiState.value.copy(isAddonChannelsEnabled = false)
+            scope.launch { publishChannels() }
             publishNavigationVisibility()
             refreshEpg(force = false)
         }
     }
+
+    fun setGroupDuplicatesEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.isGroupDuplicatesEnabled == enabled) return
+        LiveTvStorage.saveGroupDuplicatesEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isGroupDuplicatesEnabled = enabled)
+        scope.launch {
+            publishChannels()
+            refreshEpg(force = false)
+        }
+    }
+
+    // Visao publicada: playlist + addon, agrupada se o interruptor
+    // estiver ligado. Agrupar 63 mil canais roda fora da Main.
+    private suspend fun publishChannels() {
+        val playlist = playlistChannelsRaw
+        val addon = addonChannels
+        val display = if (_uiState.value.isGroupDuplicatesEnabled) {
+            withContext(Dispatchers.Default) { groupLiveTvDuplicates(playlist + addon) }
+        } else {
+            playlist + addon
+        }
+        // Favorito de qualquer copia vale pro item agrupado.
+        val favorites = _uiState.value.favoriteChannelIds
+        val expandedFavorites = if (favorites.isEmpty()) {
+            favorites
+        } else {
+            favorites + display
+                .filter { channel -> channel.alternates.any { it.id in favorites } }
+                .map { it.id }
+        }
+        _uiState.value = _uiState.value.copy(
+            channels = display,
+            favoriteChannelIds = expandedFavorites,
+        )
+    }
+
+    private fun displayChannels(
+        playlist: List<LiveTvChannel>,
+        addon: List<LiveTvChannel>,
+    ): List<LiveTvChannel> =
+        if (_uiState.value.isGroupDuplicatesEnabled) {
+            groupLiveTvDuplicates(playlist + addon)
+        } else {
+            playlist + addon
+        }
 
     fun refreshAddonChannelsIfStale() {
         ensureLoaded()
@@ -345,8 +399,7 @@ object LiveTvRepository {
             if (fetched.isNotEmpty() || liveTvAddonCatalogRefs().isNotEmpty()) {
                 addonChannelsLoadedAtMs = Clock.System.now().toEpochMilliseconds()
             }
-            val playlistChannels = _uiState.value.channels.filterNot { it.isAddonChannel }
-            _uiState.value = _uiState.value.copy(channels = playlistChannels + fetched)
+            publishChannels()
             publishNavigationVisibility()
             refreshEpg(force = false)
         }
@@ -371,10 +424,11 @@ object LiveTvRepository {
         val currentState = _uiState.value
         val playlists = currentState.playlists
         if (!currentState.hasPlaylist) {
+            playlistChannelsRaw = emptyList()
             _uiState.value = _uiState.value.copy(
                 playlistUrl = "",
                 playlists = emptyList(),
-                channels = addonChannels,
+                channels = displayChannels(emptyList(), addonChannels),
                 isLoading = false,
                 errorMessage = null,
             )
@@ -387,10 +441,11 @@ object LiveTvRepository {
         val hasEnabledPortal = (currentState.xtreamSettings.isConfigured && currentState.xtreamSettings.isEnabled) ||
             (currentState.stalkerSettings.isConfigured && currentState.stalkerSettings.isEnabled)
         if (enabledPlaylists.isEmpty() && !hasEnabledPortal) {
+            playlistChannelsRaw = emptyList()
             _uiState.value = _uiState.value.copy(
                 playlistUrl = "",
                 playlists = playlists,
-                channels = addonChannels,
+                channels = displayChannels(emptyList(), addonChannels),
                 isLoading = false,
                 errorMessage = null,
             )
@@ -404,6 +459,7 @@ object LiveTvRepository {
         refreshJob = scope.launch {
             val loadedChannels = mutableListOf<LiveTvChannel>()
             val failedPlaylistNames = mutableListOf<String>()
+            val failedSourceIds = mutableListOf<String>()
             val playlistEpgUrls = mutableListOf<String>()
 
             val playlistResults = enabledPlaylists.map { playlist ->
@@ -439,6 +495,7 @@ object LiveTvRepository {
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         failedPlaylistNames += playlist.name
+                        failedSourceIds += playlist.id
                         log.w(error) { "Failed to load live TV playlist ${playlist.name}" }
                     },
                 )
@@ -449,6 +506,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Xtream"
+                    failedSourceIds += "provider:xtream"
                     log.w(error) { "Failed to load Xtream provider" }
                 },
             )
@@ -457,41 +515,66 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Stalker Portal"
+                    failedSourceIds += "provider:stalker"
                     log.w(error) { "Failed to load Stalker provider" }
                 },
             )
 
-            val fetchedChannels = withContext(Dispatchers.Default) { loadedChannels.distinctBy { it.streamUrl } }
-            val previousChannels = _uiState.value.channels.filterNot { it.isAddonChannel }
-            val keepPrevious = fetchedChannels.isEmpty() &&
-                failedPlaylistNames.isNotEmpty() &&
-                previousChannels.isNotEmpty() &&
-                channelsSignature == signature
-            val channels = (if (keepPrevious) previousChannels else fetchedChannels) + addonChannels
+            // Playlist repair enxuto: fonte que falhou mantem os canais
+            // da ultima lista boa (memoria ou cache em disco), em vez de
+            // sumir do guia. Nada de reescrever URL nem cacar servidor:
+            // a proxima abertura/refresh tenta a mesma fonte de novo.
+            var previousChannels = playlistChannelsRaw
+            if (previousChannels.isEmpty() && failedSourceIds.isNotEmpty()) {
+                previousChannels = withContext(Dispatchers.Default) { LiveTvCacheStore.loadChannels() }
+                    ?.takeIf { it.signature == signature }
+                    ?.channels
+                    .orEmpty()
+            }
+            val keptChannels = if (failedSourceIds.isEmpty()) {
+                emptyList()
+            } else {
+                previousChannels.filter { it.playlistId in failedSourceIds }
+            }
+            val fetchedChannels = withContext(Dispatchers.Default) {
+                (loadedChannels + keptChannels).distinctBy { it.streamUrl }
+            }
+            val keptLastGood = keptChannels.isNotEmpty()
+            playlistChannelsRaw = fetchedChannels
+            val errorMessage = when {
+                fetchedChannels.isEmpty() && addonChannels.isEmpty() &&
+                    failedPlaylistNames.isNotEmpty() ->
+                    getString(Res.string.live_tv_playlist_load_failed)
+                fetchedChannels.isEmpty() && addonChannels.isEmpty() ->
+                    getString(Res.string.live_tv_no_channels_found)
+                failedPlaylistNames.isNotEmpty() && keptLastGood ->
+                    getString(
+                        Res.string.live_tv_playlist_repair_kept,
+                        failedPlaylistNames.joinToString(),
+                    )
+                failedPlaylistNames.isNotEmpty() ->
+                    getString(Res.string.live_tv_playlist_load_failed)
+                else -> null
+            }
             _uiState.value = _uiState.value.copy(
                 playlistUrl = playlists.firstEnabledUrlSource(),
                 playlists = playlists,
-                channels = channels,
                 isLoading = false,
-                errorMessage = when {
-                    channels.isEmpty() && failedPlaylistNames.isNotEmpty() -> "Playlist could not be loaded."
-                    channels.isEmpty() -> "No channels found in these playlists."
-                    failedPlaylistNames.isNotEmpty() -> "Some playlists could not be loaded: ${failedPlaylistNames.joinToString()}"
-                    else -> null
-                },
+                errorMessage = errorMessage,
             )
-            if (!keepPrevious) {
-                val channelsChanged = previousChannels.isNotEmpty() &&
-                    withContext(Dispatchers.Default) { previousChannels != fetchedChannels }
-                if (channelsChanged) restoredEpg = null
+            publishChannels()
+            val channelsChanged = previousChannels.isNotEmpty() &&
+                withContext(Dispatchers.Default) { previousChannels != fetchedChannels }
+            if (channelsChanged) restoredEpg = null
+            if (playlistEpgUrls.isNotEmpty()) {
                 detectedEpgUrls = playlistEpgUrls.distinct()
-                channelsSignature = signature
-                if (fetchedChannels.isNotEmpty()) {
-                    val epgUrls = detectedEpgUrls
-                    val savedAt = Clock.System.now().toEpochMilliseconds()
-                    withContext(Dispatchers.Default) {
-                        LiveTvCacheStore.saveChannels(signature, savedAt, epgUrls, fetchedChannels)
-                    }
+            }
+            channelsSignature = signature
+            if (fetchedChannels.isNotEmpty()) {
+                val epgUrls = detectedEpgUrls
+                val savedAt = Clock.System.now().toEpochMilliseconds()
+                withContext(Dispatchers.Default) {
+                    LiveTvCacheStore.saveChannels(signature, savedAt, epgUrls, fetchedChannels)
                 }
             }
             refreshEpg(force = false)
@@ -599,7 +682,15 @@ object LiveTvRepository {
                 )
             }
             val channels = _uiState.value.channels
-            val overrides = _uiState.value.epgOverrides
+            // Correcao manual feita numa copia vale pro item agrupado.
+            val overrides = _uiState.value.epgOverrides.toMutableMap().also { map ->
+                for (channel in channels) {
+                    if (channel.id !in map) {
+                        channel.alternates.firstNotNullOfOrNull { map[it.id] }
+                            ?.let { map[channel.id] = it }
+                    }
+                }
+            }
             val programs = withContext(Dispatchers.Default) { matchEpgToChannels(channels, guides, overrides) }
             val channelOptions = withContext(Dispatchers.Default) {
                 guides.flatMap { guide ->
@@ -688,13 +779,17 @@ object LiveTvRepository {
 
     fun toggleFavoriteChannel(channelId: String) {
         ensureLoaded()
+        // Item agrupado: favorito vale pra todas as copias, pra seguir
+        // valendo com o agrupamento desligado.
+        val channel = _uiState.value.channels.firstOrNull { it.id == channelId }
+        val copyIds = if (channel == null) {
+            setOf(channelId)
+        } else {
+            setOf(channel.id) + channel.alternates.map { it.id }
+        }
         val favorites = _uiState.value.favoriteChannelIds
             .let { current ->
-                if (channelId in current) {
-                    current - channelId
-                } else {
-                    current + channelId
-                }
+                if (channelId in current) current - copyIds else current + copyIds
             }
         persistFavoriteChannelIds(favorites)
         _uiState.value = _uiState.value.copy(favoriteChannelIds = favorites)

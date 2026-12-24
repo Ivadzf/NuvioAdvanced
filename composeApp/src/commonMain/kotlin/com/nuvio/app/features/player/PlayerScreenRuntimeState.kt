@@ -330,6 +330,14 @@ internal class PlayerScreenRuntime(
     /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */
     var usenetFallbackSession: UsenetFallbackSession? = null
     var usenetFallbackJob: Job? = null
+    // Failover de canal ao vivo: copias reserva ainda nao tentadas e
+    // ids ja tentados nesta sessao de play (cada copia uma vez).
+    var liveAlternateChannels: List<com.nuvio.app.features.livetv.LiveTvChannel> =
+        args.liveAlternateChannels
+    val liveFailoverTriedIds = mutableSetOf<String>().apply {
+        args.videoId?.let { add(it) }
+    }
+    var liveFailoverJob: Job? = null
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)
