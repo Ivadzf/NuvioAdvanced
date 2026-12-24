@@ -33,6 +33,11 @@ data class LiveTvEpgProgram(
     }
 }
 
+data class LiveTvEpgChannelOption(
+    val epgKey: String,
+    val name: String,
+)
+
 data class LiveTvEpgSource(
     val id: String,
     val name: String,
@@ -87,6 +92,9 @@ data class LiveTvUiState(
     val errorMessage: String? = null,
     val epgSources: List<LiveTvEpgSource> = emptyList(),
     val isEpgAutoDetectEnabled: Boolean = true,
+    val isEpgBrFallbackEnabled: Boolean = true,
+    val epgOverrides: Map<String, String> = emptyMap(),
+    val epgChannelOptions: List<LiveTvEpgChannelOption> = emptyList(),
     val epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,

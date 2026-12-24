@@ -56,6 +56,8 @@ object LiveTvRepository {
             isNavigationEnabled = LiveTvStorage.loadNavigationEnabled() ?: true,
             epgSources = decodeEpgSources(LiveTvStorage.loadEpgSourcesBlob().orEmpty()),
             isEpgAutoDetectEnabled = LiveTvStorage.loadEpgAutoDetectEnabled() ?: true,
+            isEpgBrFallbackEnabled = LiveTvStorage.loadEpgBrFallbackEnabled() ?: true,
+            epgOverrides = decodeEpgOverrides(LiveTvStorage.loadEpgOverridesBlob().orEmpty()),
         )
         publishNavigationVisibility()
     }
@@ -465,6 +467,25 @@ object LiveTvRepository {
         refreshEpg(force = false)
     }
 
+    fun setEpgBrFallbackEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.isEpgBrFallbackEnabled == enabled) return
+        LiveTvStorage.saveEpgBrFallbackEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isEpgBrFallbackEnabled = enabled)
+        refreshEpg(force = false)
+    }
+
+    // Correcao manual: canal da lista apontando pra um canal da grade.
+    fun setEpgOverride(channelId: String, epgKey: String?) {
+        ensureLoaded()
+        val current = _uiState.value.epgOverrides
+        val updated = if (epgKey.isNullOrBlank()) current - channelId else current + (channelId to epgKey)
+        if (updated == current) return
+        LiveTvStorage.saveEpgOverridesBlob(encodeEpgOverrides(updated))
+        _uiState.value = _uiState.value.copy(epgOverrides = updated)
+        refreshEpg(force = false)
+    }
+
     fun refreshEpg(force: Boolean = true) {
         ensureLoaded()
         val state = _uiState.value
@@ -513,9 +534,16 @@ object LiveTvRepository {
                 )
             }
             val channels = _uiState.value.channels
-            val programs = withContext(Dispatchers.Default) { matchEpgToChannels(channels, guides) }
+            val overrides = _uiState.value.epgOverrides
+            val programs = withContext(Dispatchers.Default) { matchEpgToChannels(channels, guides, overrides) }
+            val channelOptions = withContext(Dispatchers.Default) {
+                guides.flatMap { guide ->
+                    guide.channelNamesByEpgKey.entries.map { (key, name) -> LiveTvEpgChannelOption(key, name) }
+                }.distinctBy { it.epgKey }.sortedBy { it.name.lowercase() }
+            }
             _uiState.value = _uiState.value.copy(
                 epgPrograms = programs,
+                epgChannelOptions = channelOptions.ifEmpty { _uiState.value.epgChannelOptions },
                 isEpgLoading = false,
                 epgErrorMessage = if (failedGuideNames.isNotEmpty()) {
                     "Some guides could not be loaded: ${failedGuideNames.joinToString()}"
@@ -555,6 +583,14 @@ object LiveTvRepository {
             detectedEpgUrls.forEach { url -> urls.getOrPut(url) { epgSourceNameFromUrl(url) } }
             if (state.xtreamSettings.isConfigured && state.xtreamSettings.isEnabled) {
                 urls.getOrPut(xtreamEpgUrl(state.xtreamSettings)) { "Xtream" }
+            }
+        }
+        // Fallback brasileiro por ultimo: so preenche canal que ficou sem
+        // grade (lista sem url-tvg, url-tvg vazio/quebrado ou match falho).
+        // Download pequeno (~1,2 MB gz) com o cache de 24 h das outras fontes.
+        if (state.isEpgBrFallbackEnabled) {
+            LIVE_TV_EPG_BR_FALLBACK_URLS.forEach { url ->
+                urls.getOrPut(url) { "EPG Brasil (epgshare01)" }
             }
         }
         return buildList {
@@ -667,8 +703,34 @@ private const val LIVE_TV_MAX_RECENT_CHANNELS = 30
 
 private const val LIVE_TV_EPG_CACHE_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
-private fun liveTvEpgSignature(state: LiveTvUiState, requests: List<LiveTvEpgRequest>): String =
-    liveTvChannelSourceSignature(state) + "#" + requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" }
+// Grade brasileira publica (mesma fonte que Nuviofy/Abra embutem).
+private val LIVE_TV_EPG_BR_FALLBACK_URLS = listOf(
+    "https://epgshare01.online/epgshare01/epg_ripper_BR1.xml.gz",
+    "https://epgshare01.online/epgshare01/epg_ripper_BR2.xml.gz",
+)
+
+private fun liveTvEpgSignature(state: LiveTvUiState, requests: List<LiveTvEpgRequest>): String {
+    val overridesPart = state.epgOverrides.entries
+        .sortedBy { it.key }
+        .joinToString("|") { "${it.key}=${it.value}" }
+    return liveTvChannelSourceSignature(state) + "#" +
+        requests.joinToString("|") { it.cacheKey }.let { "${it.length}:${it.hashCode()}" } +
+        "#" + overridesPart.hashCode()
+}
+
+private fun encodeEpgOverrides(overrides: Map<String, String>): String =
+    overrides.entries.joinToString(playlistRecordSeparator) { (channelId, epgKey) ->
+        listOf(channelId, epgKey).joinToString(playlistFieldSeparator) { escapePlaylistField(it) }
+    }
+
+private fun decodeEpgOverrides(blob: String): Map<String, String> =
+    blob.split(playlistRecordSeparator).mapNotNull { record ->
+        if (record.isBlank()) return@mapNotNull null
+        val fields = record.split(playlistFieldSeparator).map(::unescapePlaylistField)
+        val channelId = fields.getOrNull(0)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val epgKey = fields.getOrNull(1)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        channelId to epgKey
+    }.toMap()
 
 internal data class LiveTvCachedEpgGuide(
     val guide: LiveTvEpgGuide,

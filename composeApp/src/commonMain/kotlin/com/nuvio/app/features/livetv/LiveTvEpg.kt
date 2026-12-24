@@ -18,6 +18,7 @@ internal data class LiveTvEpgGuide(
     val programsByEpgKey: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val epgKeysByName: Map<String, String> = emptyMap(),
     val programsByChannelId: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
+    val channelNamesByEpgKey: Map<String, String> = emptyMap(),
 )
 
 internal suspend fun fetchXmltvGuide(url: String, nowMillis: Long): LiveTvEpgGuide {
@@ -56,6 +57,7 @@ internal fun parseXmltvGuide(
 ): LiveTvEpgGuide {
     val keysByName = HashMap<String, String>()
     val idKeysByName = HashMap<String, String>()
+    val channelNames = HashMap<String, String>()
     var index = 0
     while (true) {
         val start = xml.indexOf("<channel", index)
@@ -74,7 +76,8 @@ internal fun parseXmltvGuide(
         val key = liveTvEpgKey(id)
         if (!selfClosing) {
             readXmlElementTexts(xml.substring(tagEnd + 1, close), "display-name").forEach { name ->
-                normalizeEpgChannelName(name).takeIf(String::isNotBlank)?.let { keysByName.getOrPut(it) { key } }
+                channelNames.getOrPut(key) { cleanEpgDisplayName(name) }
+                epgNameCandidates(name).forEach { candidate -> keysByName.getOrPut(candidate) { key } }
             }
         }
         epgIdNameCandidates(id).forEach { candidate -> idKeysByName.getOrPut(candidate) { key } }
@@ -119,6 +122,7 @@ internal fun parseXmltvGuide(
     return LiveTvEpgGuide(
         programsByEpgKey = finalized,
         epgKeysByName = keysByName.filterValues { it in finalized },
+        channelNamesByEpgKey = channelNames.filterKeys { it in finalized },
     )
 }
 
@@ -140,13 +144,19 @@ internal fun finalizeEpgPrograms(
 internal fun matchEpgToChannels(
     channels: List<LiveTvChannel>,
     guides: List<LiveTvEpgGuide>,
+    overrides: Map<String, String> = emptyMap(),
 ): Map<String, List<LiveTvEpgProgram>> {
     if (guides.isEmpty() || channels.isEmpty()) return emptyMap()
     val result = HashMap<String, List<LiveTvEpgProgram>>()
     channels.forEach { channel ->
         val epgKey = channel.epgId?.trim()?.takeIf(String::isNotBlank)?.let(::liveTvEpgKey)
-        val nameKey = normalizeEpgChannelName(channel.name)
-        val programs = guides.firstNotNullOfOrNull { guide ->
+        // Camadas: override manual, id do canal, tvg-id exato, candidatos do
+        // tvg-id e candidatos do nome (normalizado, sem prefixo de cidade,
+        // apelidos e afiliadas). Guias em ordem de prioridade: o fallback BR
+        // entra por último e só preenche o que ficou sem grade.
+        val programs = overrides[channel.id]?.let { key ->
+            guides.firstNotNullOfOrNull { guide -> guide.programsByEpgKey[key] }
+        } ?: guides.firstNotNullOfOrNull { guide ->
             guide.programsByChannelId[channel.id]?.takeIf { it.isNotEmpty() }
         } ?: epgKey?.let { key ->
             guides.firstNotNullOfOrNull { guide -> guide.programsByEpgKey[key] }
@@ -154,8 +164,8 @@ internal fun matchEpgToChannels(
             epgIdNameCandidates(key).firstNotNullOfOrNull { candidate ->
                 guides.firstNotNullOfOrNull { guide -> guide.epgKeysByName[candidate]?.let(guide.programsByEpgKey::get) }
             }
-        } ?: nameKey.takeIf(String::isNotBlank)?.let { name ->
-            guides.firstNotNullOfOrNull { guide -> guide.epgKeysByName[name]?.let(guide.programsByEpgKey::get) }
+        } ?: epgNameCandidates(channel.name).firstNotNullOfOrNull { candidate ->
+            guides.firstNotNullOfOrNull { guide -> guide.epgKeysByName[candidate]?.let(guide.programsByEpgKey::get) }
         }
         if (!programs.isNullOrEmpty()) {
             result[channel.id] = programs
@@ -185,7 +195,7 @@ internal fun normalizeEpgChannelName(value: String): String {
             else -> if (depth == 0) withoutBrackets.append(char)
         }
     }
-    var name = withoutBrackets.toString().trim()
+    var name = foldEpgAccents(withoutBrackets.toString()).trim()
     val prefixSeparator = name.indexOfFirst { it == ':' || it == '|' }
     if (prefixSeparator in 1..5 && prefixSeparator < name.length - 1) {
         name = name.substring(prefixSeparator + 1)
@@ -218,9 +228,129 @@ private fun epgIdNameCandidates(id: String): List<String> {
     } else {
         trimmed
     }
-    return listOf(normalizeEpgChannelName(withoutCountry), normalizeEpgChannelName(trimmed))
-        .filter(String::isNotBlank)
-        .distinct()
+    return (epgNameCandidates(withoutCountry) + epgNameCandidates(trimmed)).distinct()
+}
+
+// Candidatos de casamento de um nome de canal (da lista ou da grade), do mais
+// específico pro mais genérico: nome normalizado, nome sem prefixo de
+// cidade/UF ("Sao Paulo/SP  GNT" -> "gnt"), sem palavras de enchimento e
+// apelidos/afiliadas das redes abertas ("SBT RJ" -> "sbt").
+internal fun epgNameCandidates(value: String): List<String> {
+    val tokens = epgChannelNameTokens(value)
+    if (tokens.isEmpty()) return emptyList()
+    val candidates = linkedSetOf<String>()
+    candidates += tokens.joinToString("")
+    val afterCity = epgTokensAfterCityPrefix(value)
+    if (afterCity.isNotEmpty()) candidates += afterCity.joinToString("")
+    val withoutFiller = tokens.filterNot { it in epgFillerTokens }
+    if (withoutFiller.isNotEmpty()) candidates += withoutFiller.joinToString("")
+    if (afterCity.isNotEmpty()) {
+        val afterCityNoFiller = afterCity.filterNot { it in epgFillerTokens }
+        if (afterCityNoFiller.isNotEmpty()) candidates += afterCityNoFiller.joinToString("")
+    }
+    candidates += epgAliasCandidates(tokens)
+    if (afterCity.isNotEmpty()) candidates += epgAliasCandidates(afterCity)
+    return candidates.filter(String::isNotBlank)
+}
+
+private val epgFillerTokens = setOf("tv", "canal", "rede", "ao", "vivo", "live", "brasilhd")
+
+// "Sao Paulo/SP  GNT" e "Sao.Paulo/SP..GNT.br" -> tokens depois da UF.
+private fun epgTokensAfterCityPrefix(value: String): List<String> {
+    val slash = value.indexOf('/')
+    if (slash < 0) return emptyList()
+    val afterSlash = value.substring(slash + 1)
+    val tokens = epgChannelNameTokens(afterSlash)
+    val withoutUf = if (tokens.firstOrNull()?.length == 2) tokens.drop(1) else tokens
+    return withoutUf.filterNot { it == "br" }
+}
+
+private fun epgAliasCandidates(tokens: List<String>): List<String> {
+    val joined = tokens.joinToString("")
+    val aliases = mutableListOf<String>()
+    epgJoinedAliases[joined]?.let { aliases += it }
+    // Afiliada com cidade no nome: a rede manda, a cidade nao.
+    when {
+        "sbt" in tokens -> aliases += "sbt"
+        "globo" in tokens -> aliases += "globo"
+        "record" in tokens -> { aliases += "record"; aliases += "recordtv" }
+        "band" in tokens -> aliases += "band"
+        "redetv" in tokens || tokens.zipWithNext().any { (a, b) -> a == "rede" && b == "tv" } -> aliases += "redetv"
+    }
+    return aliases
+}
+
+private val epgJoinedAliases = mapOf(
+    "tvglobo" to "globo",
+    "rederecord" to "record",
+    "recordtv" to "record",
+    "tvalterosa" to "sbt",
+    "rpc" to "globo",
+    "rpctv" to "globo",
+    "eptv" to "globo",
+    "nsctv" to "globo",
+    "tvanhanguera" to "globo",
+    "redeamazonica" to "globo",
+    "tvbahia" to "globo",
+    "intertv" to "globo",
+    "tvverdesmares" to "globo",
+    "tvmorena" to "globo",
+    "tvliberal" to "globo",
+)
+
+// Nome limpo pra exibir na escolha manual: tira o prefixo "Cidade/UF".
+internal fun cleanEpgDisplayName(value: String): String {
+    val trimmed = value.trim()
+    val slash = trimmed.indexOf('/')
+    if (slash in 1..40) {
+        val afterSlash = trimmed.substring(slash + 1).trimStart('.', ' ')
+        val uf = afterSlash.takeWhile { it.isLetter() }
+        if (uf.length == 2) {
+            val rest = afterSlash.substring(uf.length).trimStart('.', ' ', '-')
+            if (rest.isNotBlank()) return rest
+        }
+    }
+    return trimmed
+}
+
+internal fun epgChannelNameTokens(value: String): List<String> {
+    val normalized = normalizeEpgChannelName(value)
+    // normalizeEpgChannelName junta os tokens; aqui re-tokeniza do original
+    // com as mesmas regras (sem acento, sem qualidade) pra enxergar a rede.
+    val folded = foldEpgAccents(value.lowercase())
+    val tokens = mutableListOf<String>()
+    val token = StringBuilder()
+    folded.forEach { char ->
+        if (char.isLetterOrDigit()) {
+            token.append(char)
+        } else if (token.isNotEmpty()) {
+            tokens += token.toString()
+            token.clear()
+        }
+    }
+    if (token.isNotEmpty()) tokens += token.toString()
+    val filtered = tokens.filterNot { it in epgQualityTokens }
+    return filtered.ifEmpty { tokens }.ifEmpty { listOf(normalized).filter(String::isNotBlank) }
+}
+
+private fun foldEpgAccents(value: String): String {
+    val builder = StringBuilder(value.length)
+    value.forEach { char ->
+        builder.append(
+            when (char) {
+                'a', 'à', 'á', 'â', 'ã', 'ä', 'å' -> 'a'
+                'e', 'è', 'é', 'ê', 'ë' -> 'e'
+                'i', 'ì', 'í', 'î', 'ï' -> 'i'
+                'o', 'ò', 'ó', 'ô', 'õ', 'ö' -> 'o'
+                'u', 'ù', 'ú', 'û', 'ü' -> 'u'
+                'ç' -> 'c'
+                'ñ' -> 'n'
+                'ý', 'ÿ' -> 'y'
+                else -> char
+            },
+        )
+    }
+    return builder.toString()
 }
 
 internal fun parseXmltvTime(value: String): Long? {

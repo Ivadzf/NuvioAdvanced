@@ -16,6 +16,8 @@ actual object LiveTvStorage {
     private const val xtreamSettingsKey = "xtream_settings"
     private const val epgSourcesBlobKey = "epg_sources_blob"
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
+    private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
+    private const val epgOverridesBlobKey = "epg_overrides_blob"
     private const val nativeNavigationVisibleKey = "NuvioLiveTvNavigationVisible"
     private const val nativeNavigationDidChangeNotification = "NuvioLiveTvNavigationVisibilityDidChange"
 
@@ -120,5 +122,25 @@ actual object LiveTvStorage {
             enabled,
             forKey = ProfileScopedKey.of(epgAutoDetectEnabledKey),
         )
+    }
+
+    actual fun loadEpgBrFallbackEnabled(): Boolean? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(epgBrFallbackEnabledKey)
+        return if (defaults.objectForKey(key) == null) null else defaults.boolForKey(key)
+    }
+
+    actual fun saveEpgBrFallbackEnabled(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(
+            enabled,
+            forKey = ProfileScopedKey.of(epgBrFallbackEnabledKey),
+        )
+    }
+
+    actual fun loadEpgOverridesBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(epgOverridesBlobKey))
+
+    actual fun saveEpgOverridesBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(epgOverridesBlobKey))
     }
 }

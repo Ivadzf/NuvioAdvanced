@@ -17,6 +17,8 @@ actual object LiveTvStorage {
     private const val xtreamSettingsKey = "xtream_settings"
     private const val epgSourcesBlobKey = "epg_sources_blob"
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
+    private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
+    private const val epgOverridesBlobKey = "epg_overrides_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -139,6 +141,29 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(epgAutoDetectEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadEpgBrFallbackEnabled(): Boolean? {
+        val preferences = preferences ?: return null
+        val key = ProfileScopedKey.of(epgBrFallbackEnabledKey)
+        return if (preferences.contains(key)) preferences.getBoolean(key, true) else null
+    }
+
+    actual fun saveEpgBrFallbackEnabled(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(epgBrFallbackEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadEpgOverridesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(epgOverridesBlobKey), null)
+
+    actual fun saveEpgOverridesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(epgOverridesBlobKey), blob)
             ?.apply()
     }
 }
