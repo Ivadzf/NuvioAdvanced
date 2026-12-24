@@ -75,6 +75,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -579,8 +580,20 @@ private fun ExoPlayerSurface(
                 ?: DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory).apply {
                     drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
                 }
-            val videoSource = mediaSourceFactory.createMediaSource(videoMediaItem)
-            val audioSource = mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl))
+            // Lote 5: sem filtrar, o MergingMediaSource expõe vídeo+áudio das DUAS fontes e o
+            // seletor pode pegar o vídeo (1080p) da fonte de áudio e listar os dois áudios
+            // como dual. Vídeo/legenda vêm só da fonte de vídeo; da externa, só o áudio.
+            val videoSource = FilteringMediaSource(
+                mediaSourceFactory.createMediaSource(videoMediaItem),
+                C.TRACK_TYPE_VIDEO,
+                C.TRACK_TYPE_TEXT,
+                C.TRACK_TYPE_METADATA,
+                C.TRACK_TYPE_IMAGE,
+            )
+            val audioSource = FilteringMediaSource(
+                mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl)),
+                C.TRACK_TYPE_AUDIO,
+            )
             val mergedSource = AudioDelayMediaSource(MergingMediaSource(videoSource, audioSource), audioDelayUs::get)
             if (startPositionMs != null) {
                 setMediaSource(mergedSource, startPositionMs.coerceAtLeast(0L))
@@ -2841,18 +2854,29 @@ private class NuvioLibmpvView(
         surfaceReady.await()
         withContext(mpvDispatcher) {
             if (!released.get()) {
-                val sameSource =
+                val sameVideoSource =
                     currentSourceUrl == sourceUrl &&
-                        currentSourceAudioUrl == sourceAudioUrl &&
                         originalRequestHeaders == requestHeaders &&
                         currentClearKeys == clearKeys &&
                         currentExternalSubtitles == externalSubtitles
+                val sameSource = sameVideoSource && currentSourceAudioUrl == sourceAudioUrl
+                // Lote 5: só o áudio mudou e o arquivo já está aberto — trocar a faixa externa
+                // sem loadfile, senão o vídeo recarrega e a variante/qualidade volta pra
+                // automática (4K caía pra 1080p ao trocar o áudio).
+                val audioOnlySwap = sameVideoSource && !sameSource && fileLoaded
                 currentSourceUrl = sourceUrl
                 currentSourceAudioUrl = sourceAudioUrl
                 originalRequestHeaders = requestHeaders
                 currentClearKeys = clearKeys
                 currentExternalSubtitles = externalSubtitles
-                if (!sameSource) {
+                if (audioOnlySwap) {
+                    InAppLogger.info(
+                        "MPV/Android",
+                        "audio-only swap audio=${!sourceAudioUrl.isNullOrBlank()} (video untouched)",
+                    )
+                    swapExternalAudioNow(sourceAudioUrl)
+                    setPausedNow(!playWhenReady)
+                } else if (!sameSource) {
                     InAppLogger.info(
                         "MPV/Android",
                         "loadfile url=${sourceUrl.redactedPlaybackUrlForLogs()} audio=${!sourceAudioUrl.isNullOrBlank()} subtitles=${externalSubtitles.size} playWhenReady=$playWhenReady",
@@ -2935,9 +2959,29 @@ private class NuvioLibmpvView(
             mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
         }
         currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
-            mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
+            mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "select")
         }
         setPausedNow(!playWhenReady)
+    }
+
+    /**
+     * Lote 5: troca/remove o áudio externo sem tocar no vídeo. Remove as faixas de áudio
+     * externas anteriores; com áudio novo, audio-add + select; sem áudio, volta pro aid
+     * automático da fonte de vídeo (estado original).
+     */
+    private fun swapExternalAudioNow(sourceAudioUrl: String?) {
+        val nodes = mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
+        nodes
+            .filter { node ->
+                node.nodeString("type") == "audio" && node.nodeBoolean("external") == true
+            }
+            .mapNotNull { node -> node.nodeInt("id") }
+            .forEach { id -> mpv.command("audio-remove", id.toString()) }
+        if (!sourceAudioUrl.isNullOrBlank()) {
+            mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "select")
+        } else {
+            mpv.setPropertyString("aid", "auto")
+        }
     }
 
     private fun applyDrmNow(sourceUrl: String) {
@@ -3796,6 +3840,13 @@ private class NuvioLibmpvView(
         val nodes = mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
         return nodes
             .filter { node -> node.nodeString("type") == type }
+            // Lote 5: com áudio de outra fonte, as faixas da fonte de vídeo não aparecem
+            // misturadas na lista (parecia dual áudio sem ser).
+            .filter { node ->
+                type != "audio" ||
+                    currentSourceAudioUrl.isNullOrBlank() ||
+                    node.nodeBoolean("external") == true
+            }
             .mapIndexedNotNull { index, node ->
                 val id = node.nodeInt("id") ?: return@mapIndexedNotNull null
                 val codec = node.nodeString("codec")
