@@ -1253,6 +1253,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         },
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
         onSourceStreamSelected = { stream -> switchToSource(stream) },
+        audioSourceUrl = activeSourceAudioUrl,
+        audioSourceLabel = activeAudioStreamLabel,
+        onAudioStreamSelected = { stream -> useStreamAsAudio(stream) },
+        onClearAudioSource = { clearExternalAudioSource() },
         onReloadSources = {
             val vid = activeVideoId
             if (vid != null) {
