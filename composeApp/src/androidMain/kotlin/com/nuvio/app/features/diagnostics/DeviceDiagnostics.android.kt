@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.ConnectivityManager
@@ -338,11 +339,10 @@ private fun readAudioCodecSupport(): List<AudioCodecSupport> {
     }
 }
 
+@Suppress("DEPRECATION")
 private fun readAudioPassthrough(context: Context?): Boolean? {
     if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
     return runCatching {
-        val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            ?: return@runCatching null
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_E_AC3)
             .setSampleRate(48_000)
@@ -352,7 +352,9 @@ private fun readAudioPassthrough(context: Context?): Boolean? {
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
             .build()
-        manager.isDirectPlaybackSupported(format, attributes)
+        // isDirectPlaybackSupported e estatico do AudioTrack (API 29+),
+        // nao do AudioManager.
+        AudioTrack.isDirectPlaybackSupported(format, attributes)
     }.getOrNull()
 }
 
