@@ -429,6 +429,7 @@ internal fun MainAppContent(
     val continueWatchingSettingsTitle = stringResource(Res.string.compose_settings_page_continue_watching)
     val debridSettingsTitle = stringResource(Res.string.compose_settings_page_debrid)
     val trackingSettingsTitle = stringResource(Res.string.compose_settings_page_tracking)
+    val tmdbSettingsTitle = stringResource(Res.string.compose_settings_page_tmdb_enrichment)
     val downloadsTitle = stringResource(Res.string.compose_settings_root_downloads_title)
     val addonsSettingsTitle = stringResource(Res.string.compose_settings_page_addons)
     val pluginsSettingsTitle = stringResource(Res.string.compose_settings_page_plugins)
@@ -1834,6 +1835,20 @@ internal fun MainAppContent(
                                         )
                                     } else {
                                         requestedSettingsPageName = "TraktAuthentication"
+                                        activateTab(AppScreenTab.Settings)
+                                    }
+                                },
+                                onOpenTmdbSettingsClick = {
+                                    if (useNativeNavigation && !isTabletLayout) {
+                                        activateTab(AppScreenTab.Settings)
+                                        navController.navigate(
+                                            SettingsPageRoute(
+                                                pageName = "TmdbEnrichment",
+                                                title = tmdbSettingsTitle,
+                                            )
+                                        )
+                                    } else {
+                                        requestedSettingsPageName = "TmdbEnrichment"
                                         activateTab(AppScreenTab.Settings)
                                     }
                                 },

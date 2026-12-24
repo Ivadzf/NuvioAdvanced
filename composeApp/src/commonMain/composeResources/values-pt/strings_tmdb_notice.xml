@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmdb_key_notice_title">Desbloqueie mais detalhes com o TMDB</string>
+    <string name="tmdb_key_notice_body">Adicione a sua chave de API gratuita do TMDB nas Definições para desbloquear cartazes das temporadas, Mais como este, páginas da emissora e dos atores, e sinopses e arte no seu idioma. A chave é gratuita em themoviedb.org e fica no seu dispositivo.</string>
+    <string name="tmdb_key_notice_dismiss">Agora não</string>
+    <string name="tmdb_key_notice_open_settings">Adicionar a minha chave</string>
+</resources>

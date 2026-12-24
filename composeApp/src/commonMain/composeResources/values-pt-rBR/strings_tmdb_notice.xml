@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmdb_key_notice_title">Destrave mais detalhes com o TMDB</string>
+    <string name="tmdb_key_notice_body">Coloque sua chave de API gratuita do TMDB nas Configurações pra destravar pôsteres das temporadas, Mais como este, páginas da emissora e dos atores, e sinopse e arte em português. A chave é gratuita no themoviedb.org e fica só no seu aparelho.</string>
+    <string name="tmdb_key_notice_dismiss">Agora não</string>
+    <string name="tmdb_key_notice_open_settings">Colocar minha chave</string>
+</resources>

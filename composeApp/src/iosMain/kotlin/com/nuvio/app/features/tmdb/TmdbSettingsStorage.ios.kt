@@ -14,6 +14,7 @@ actual object TmdbSettingsStorage {
     private const val enabledKey = "tmdb_enabled"
     private const val apiKeyKey = "tmdb_api_key"
     private const val imdbIdCacheKey = "tmdb_imdb_id_cache"
+    private const val keyNoticeSeenKey = "tmdb_key_notice_seen"
     private const val languageKey = "tmdb_language"
     private const val titleLanguageKey = "tmdb_title_language"
     private const val useTrailersKey = "tmdb_use_trailers"
@@ -49,6 +50,12 @@ actual object TmdbSettingsStorage {
 
     actual fun saveEnabled(enabled: Boolean) {
         saveBoolean(enabledKey, enabled)
+    }
+
+    actual fun loadKeyNoticeSeen(): Boolean? = loadBoolean(keyNoticeSeenKey)
+
+    actual fun saveKeyNoticeSeen(seen: Boolean) {
+        saveBoolean(keyNoticeSeenKey, seen)
     }
 
     actual fun loadImdbIdCache(): String? =

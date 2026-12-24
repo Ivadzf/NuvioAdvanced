@@ -29,6 +29,7 @@ object TmdbSettingsRepository {
     private var useMoreLikeThis = true
     private var useCollections = true
     private var titleLanguage = TmdbTitleLanguage.APP
+    private var keyNoticeSeen = false
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -46,6 +47,23 @@ object TmdbSettingsRepository {
 
     fun effectiveApiKey(): String = snapshot().apiKey.ifBlank { TmdbConfig.API_KEY }
 
+    /**
+     * Aviso de primeira vez da chave TMDB: só p/ quem ainda não viu e não tem
+     * chave nenhuma (nem pessoal, nem do build). Dispensar ou ir pras
+     * configurações marca como visto p/ sempre (por perfil).
+     */
+    fun shouldShowKeyNotice(): Boolean {
+        ensureLoaded()
+        return !keyNoticeSeen && effectiveApiKey().isBlank()
+    }
+
+    fun markKeyNoticeSeen() {
+        ensureLoaded()
+        if (keyNoticeSeen) return
+        keyNoticeSeen = true
+        TmdbSettingsStorage.saveKeyNoticeSeen(true)
+    }
+
     fun setEnabled(value: Boolean) {
         ensureLoaded()
         if (enabled == value) return
@@ -57,10 +75,16 @@ object TmdbSettingsRepository {
     fun setApiKey(value: String) {
         ensureLoaded()
         val normalized = value.trim()
-        if (apiKey == normalized) return
+        // Chave colocada = enriquecimento acende, sem segundo interruptor
+        // escondido. Desligar depois no interruptor continua valendo até a
+        // chave ser salva de novo.
+        val shouldEnable = normalized.isNotBlank() && !enabled
+        if (apiKey == normalized && !shouldEnable) return
         apiKey = normalized
+        if (shouldEnable) enabled = true
         publish()
         TmdbSettingsStorage.saveApiKey(normalized)
+        if (shouldEnable) TmdbSettingsStorage.saveEnabled(true)
         invalidateMetadata()
     }
 
@@ -187,8 +211,12 @@ object TmdbSettingsRepository {
         val previousApiKey = apiKey
         val previousUseEpisodeRatings = useEpisodeRatings
         hasLoaded = true
-        enabled = TmdbSettingsStorage.loadEnabled() ?: false
         apiKey = TmdbSettingsStorage.loadApiKey()?.trim().orEmpty()
+        // Sem escolha salva, quem já tem chave (pessoal ou do build) nasce
+        // com o enriquecimento ligado; desligar explicitamente é respeitado.
+        enabled = TmdbSettingsStorage.loadEnabled()
+            ?: apiKey.ifBlank { TmdbConfig.API_KEY }.isNotBlank()
+        keyNoticeSeen = TmdbSettingsStorage.loadKeyNoticeSeen() ?: false
         val storedLanguage = TmdbSettingsStorage.loadLanguage()
         language = if (storedLanguage == null) "en" else normalizeLanguage(storedLanguage)
         useTrailers = TmdbSettingsStorage.loadUseTrailers() ?: true

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tmdb_key_notice_title">Unlock more details with TMDB</string>
+    <string name="tmdb_key_notice_body">Add your own free TMDB API key in Settings to unlock season posters, More like this, network and actor pages, and synopses and artwork in your language. The key is free from themoviedb.org and stays on your device.</string>
+    <string name="tmdb_key_notice_dismiss">Not now</string>
+    <string name="tmdb_key_notice_open_settings">Add my key</string>
+</resources>

@@ -55,7 +55,8 @@ class TmdbSettingsRepositoryTest {
 
         assertEquals("personal-key", TmdbSettingsRepository.snapshot().apiKey)
         assertEquals("personal-key", TmdbSettingsRepository.effectiveApiKey())
-        assertFalse(TmdbSettingsRepository.snapshot().enabled)
+        // Chave colocada acende o enriquecimento sem segundo interruptor.
+        assertTrue(TmdbSettingsRepository.snapshot().enabled)
         assertNull(TmdbSettingsStorage.exportToSyncPayload()["tmdb_api_key"])
     }
 
@@ -124,5 +125,33 @@ class TmdbSettingsRepositoryTest {
         TmdbSettingsRepository.onProfileChanged()
 
         assertEquals("local-key", TmdbSettingsRepository.effectiveApiKey())
+    }
+
+    @Test
+    fun keyNoticeShowsOnceUntilDismissed() {
+        // Sem chave nenhuma (build sem TMDB_API_KEY): aviso aparece.
+        if (TmdbConfig.API_KEY.isNotBlank()) return
+        assertTrue(TmdbSettingsRepository.shouldShowKeyNotice())
+
+        TmdbSettingsRepository.markKeyNoticeSeen()
+        assertFalse(TmdbSettingsRepository.shouldShowKeyNotice())
+
+        TmdbSettingsRepository.onProfileChanged()
+        assertFalse(TmdbSettingsRepository.shouldShowKeyNotice())
+    }
+
+    @Test
+    fun keyNoticeNeverShowsWithAKeyConfigured() {
+        TmdbSettingsRepository.setApiKey("personal-key")
+        assertFalse(TmdbSettingsRepository.shouldShowKeyNotice())
+    }
+
+    @Test
+    fun explicitDisableSurvivesReloadWithKey() {
+        TmdbSettingsRepository.setApiKey("personal-key")
+        TmdbSettingsRepository.setEnabled(false)
+        TmdbSettingsRepository.onProfileChanged()
+
+        assertFalse(TmdbSettingsRepository.snapshot().enabled)
     }
 }

@@ -66,6 +66,7 @@ import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomP
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.tracking.RewatchRunPosition
+import com.nuvio.app.features.tmdb.TmdbKeyNoticeHost
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watched.WatchedItem
@@ -140,7 +141,9 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onInitialContentRendered: (() -> Unit)? = null,
+    onOpenTmdbSettings: (() -> Unit)? = null,
 ) {
+    TmdbKeyNoticeHost(onOpenTmdbSettings = onOpenTmdbSettings)
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
         CollectionRepository.initialize()
