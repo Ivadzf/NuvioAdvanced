@@ -88,6 +88,9 @@ internal object StreamQualityProbe {
         return url in _pending.value
     }
 
+    /** Fonte direta sondável (selo de melhor só se firma com prova dela). */
+    fun isProbeable(stream: StreamItem): Boolean = probeableUrl(stream) != null
+
     private fun probeableUrl(stream: StreamItem): String? {
         val url = stream.playableDirectUrl ?: return null
         if (!url.startsWith("http://") && !url.startsWith("https://")) return null
@@ -162,7 +165,10 @@ internal object StreamQualityProbe {
                 failureMarks.remove(url)
             } else {
                 val reason = (outcome as? ProbeOutcome.Failed)?.reason ?: "sem-prova"
-                batchFailures[reason] = (batchFailures[reason] ?: 0) + 1
+                // Por addon+motivo: dá pra ver se um addon inteiro (ex.:
+                // King Cine) está falhando e por quê, sem expor URL/token.
+                val key = "${stream.addonName}|$reason"
+                batchFailures[key] = (batchFailures[key] ?: 0) + 1
                 failureMarks[url] = TimeSource.Monotonic.markNow()
             }
             if (inFlight.isEmpty() && batchDispatched > 0) {
@@ -239,6 +245,13 @@ internal object StreamQualityProbe {
                 in 200..299 -> {
                     val bytes = readBounded(response, MAX_BODY_BYTES)
                     parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
+                    // Playlist sem RESOLUTION (variante única do King Cine,
+                    // master só com BANDWIDTH): a prova está no segmento.
+                    if (looksLikePlaylist(bytes)) {
+                        probePlaylistSegment(client, stream, url, bytes, depth = 0)
+                            ?.let { return ProbeOutcome.Proved(it) }
+                        return ProbeOutcome.Failed("playlist-sem-resolucao")
+                    }
                     // MP4 sem faststart: moov/tkhd no fim do arquivo.
                     val total = totalSize(response)
                     if (total != null && total > MAX_BODY_BYTES && !looksLikePlaylist(bytes)) {
@@ -320,17 +333,235 @@ internal object StreamQualityProbe {
 
     private val resolutionPattern = Regex("""RESOLUTION=(\d+)x(\d+)""", RegexOption.IGNORE_CASE)
 
+    /**
+     * Classe de qualidade por largura E altura: 3840x1600 é 4K (o Lote 4
+     * lia só a altura e marcava "1080p real" no Aventurina), 1920x800 é
+     * 1080p, 1280x536 é 720p. Sem cap de aparelho.
+     */
+    internal fun qualityClass(width: Int, height: Int): Int? {
+        if (width !in 144..7680 || height !in 144..4320) return null
+        return when {
+            width >= 3800 || height >= 2000 -> 2160
+            width >= 2500 || height >= 1400 -> 1440
+            width >= 1800 || height >= 1000 -> 1080
+            width >= 1200 || height >= 700 -> 720
+            width >= 800 || height >= 470 -> 480
+            else -> height
+        }
+    }
+
     /** Linhas reais a partir dos primeiros bytes: master HLS ou tkhd de MP4. */
     internal fun parseProbedLines(bytes: ByteArray): Int? {
         if (bytes.isEmpty()) return null
         if (looksLikePlaylist(bytes)) {
             val text = asciiText(bytes, bytes.size)
+            // Maior variante da master (por área), sem cap.
             return resolutionPattern.findAll(text)
-                .mapNotNull { it.groupValues[2].toIntOrNull() }
-                .filter { it in 144..4320 }
-                .maxOrNull()
+                .mapNotNull { match ->
+                    val w = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                    val h = match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+                    qualityClass(w, h)?.let { cls -> (w.toLong() * h) to cls }
+                }
+                .maxByOrNull { it.first }?.second
         }
         return parseMp4TkhdHeight(bytes)
+    }
+
+    /**
+     * Playlist sem RESOLUTION: segue a maior variante (master só com
+     * BANDWIDTH) ou lê o primeiro segmento/init (variante única) e prova a
+     * resolução no tkhd (fMP4) ou no SPS H.264 (TS/Annex B).
+     */
+    private suspend fun probePlaylistSegment(
+        client: HttpClient,
+        stream: StreamItem,
+        playlistUrl: String,
+        playlistBytes: ByteArray,
+        depth: Int,
+    ): Int? {
+        if (depth > 1) return null
+        val lines = asciiText(playlistBytes, playlistBytes.size).lines().map { it.trim() }
+        // Master: variante de maior BANDWIDTH.
+        var bestVariant: String? = null
+        var bestBandwidth = -1L
+        lines.forEachIndexed { index, line ->
+            if (line.startsWith("#EXT-X-STREAM-INF")) {
+                val bandwidth = Regex("""BANDWIDTH=(\d+)""").find(line)
+                    ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                val uri = lines.drop(index + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+                if (uri != null && bandwidth >= bestBandwidth) {
+                    bestBandwidth = bandwidth
+                    bestVariant = uri
+                }
+            }
+        }
+        if (bestVariant != null) {
+            val variantUrl = resolveRedirect(playlistUrl, bestVariant!!) ?: return null
+            val variantBytes = fetchBytes(client, stream, variantUrl, MAX_BODY_BYTES) ?: return null
+            parseProbedLines(variantBytes)?.let { return it }
+            if (!looksLikePlaylist(variantBytes)) return null
+            return probePlaylistSegment(client, stream, variantUrl, variantBytes, depth + 1)
+        }
+        // Variante única: init segment (fMP4) ou primeiro segmento.
+        val mapUri = lines.firstOrNull { it.startsWith("#EXT-X-MAP") }
+            ?.let { Regex("""URI="([^"]+)"""").find(it)?.groupValues?.get(1) }
+        val segmentUri = mapUri
+            ?: lines.firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+            ?: return null
+        val segmentUrl = resolveRedirect(playlistUrl, segmentUri) ?: return null
+        val segmentBytes = fetchBytes(client, stream, segmentUrl, TAIL_BYTES) ?: return null
+        return parseMp4TkhdHeight(segmentBytes) ?: parseH264SpsLines(segmentBytes)
+    }
+
+    /** GET limitado com headers da stream e redirects manuais (segmento). */
+    private suspend fun fetchBytes(
+        client: HttpClient,
+        stream: StreamItem,
+        startUrl: String,
+        limit: Int,
+    ): ByteArray? {
+        var url = startUrl.substringBefore('#')
+        repeat(MAX_REDIRECTS + 1) {
+            val response = client.get(url) {
+                stream.behaviorHints.proxyHeaders?.request?.forEach { (name, value) ->
+                    header(name, value)
+                }
+                header(HttpHeaders.Range, "bytes=0-${limit - 1}")
+            }
+            when (response.status.value) {
+                in 300..399 -> {
+                    val location = response.headers[HttpHeaders.Location] ?: return null
+                    url = resolveRedirect(url, location) ?: return null
+                }
+                in 200..299 -> return readBounded(response, limit)
+                else -> return null
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolução pelo SPS H.264 (NAL tipo 7) dentro de TS ou Annex B puro —
+     * é a prova que sobra pra playlist de variante única sem RESOLUTION.
+     */
+    internal fun parseH264SpsLines(bytes: ByteArray): Int? {
+        var index = 0
+        while (index + 4 < bytes.size) {
+            val startCode = when {
+                bytes[index] == 0.toByte() && bytes[index + 1] == 0.toByte() &&
+                    bytes[index + 2] == 1.toByte() -> 3
+                bytes[index] == 0.toByte() && bytes[index + 1] == 0.toByte() &&
+                    bytes[index + 2] == 0.toByte() && bytes[index + 3] == 1.toByte() -> 4
+                else -> 0
+            }
+            if (startCode == 0) {
+                index++
+                continue
+            }
+            val nalStart = index + startCode
+            if (nalStart < bytes.size && (bytes[nalStart].toInt() and 0x1F) == 7) {
+                parseSpsNal(bytes, nalStart)?.let { return it }
+            }
+            index = nalStart + 1
+        }
+        return null
+    }
+
+    private fun parseSpsNal(bytes: ByteArray, nalStart: Int): Int? {
+        // RBSP: remove emulation prevention (00 00 03 -> 00 00), teto 256 B.
+        val rbsp = mutableListOf<Byte>()
+        var i = nalStart + 1
+        val end = minOf(bytes.size, nalStart + 257)
+        while (i < end) {
+            if (i + 2 < end && bytes[i] == 0.toByte() && bytes[i + 1] == 0.toByte() &&
+                bytes[i + 2] == 3.toByte()
+            ) {
+                rbsp += 0.toByte(); rbsp += 0.toByte(); i += 3
+            } else {
+                rbsp += bytes[i]; i++
+            }
+        }
+        val reader = BitReader(rbsp.toByteArray())
+        val profileIdc = reader.u(8)
+        reader.u(8); reader.u(8) // constraint flags + level
+        reader.ue() // sps id
+        var chromaFormatIdc = 1
+        if (profileIdc in intArrayOf(100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135)) {
+            chromaFormatIdc = reader.ue()
+            if (chromaFormatIdc == 3) reader.u(1)
+            reader.ue(); reader.ue() // bit depths
+            reader.u(1) // qpprime
+            if (reader.u(1) == 1) return null // scaling matrices: não prova
+        }
+        reader.ue() // log2_max_frame_num
+        when (reader.ue()) { // pic_order_cnt_type
+            0 -> reader.ue()
+            1 -> {
+                reader.u(1); reader.se(); reader.se()
+                repeat(reader.ue()) { reader.se() }
+            }
+        }
+        reader.ue() // max_num_ref_frames
+        reader.u(1) // gaps
+        val widthMbs = reader.ue() + 1
+        val heightMapUnits = reader.ue() + 1
+        val frameMbsOnly = reader.u(1)
+        if (frameMbsOnly == 0) reader.u(1) // mb_adaptive
+        reader.u(1) // direct_8x8
+        var cropLeft = 0; var cropRight = 0; var cropTop = 0; var cropBottom = 0
+        if (reader.u(1) == 1) {
+            cropLeft = reader.ue(); cropRight = reader.ue()
+            cropTop = reader.ue(); cropBottom = reader.ue()
+        }
+        if (reader.failed) return null
+        val subWidthC = if (chromaFormatIdc == 1 || chromaFormatIdc == 2) 2 else 1
+        val subHeightC = if (chromaFormatIdc == 1) 2 else 1
+        val cropUnitX = if (chromaFormatIdc == 0) 1 else subWidthC
+        val cropUnitY = if (chromaFormatIdc == 0) 2 - frameMbsOnly
+            else subHeightC * (2 - frameMbsOnly)
+        val width = widthMbs * 16 - (cropLeft + cropRight) * cropUnitX
+        val height = (2 - frameMbsOnly) * heightMapUnits * 16 -
+            (cropTop + cropBottom) * cropUnitY
+        return qualityClass(width, height)
+    }
+
+    private class BitReader(private val data: ByteArray) {
+        private var bitPos = 0
+        var failed = false
+            private set
+
+        fun u(bits: Int): Int {
+            var value = 0
+            repeat(bits) {
+                val byteIndex = bitPos / 8
+                if (byteIndex >= data.size) {
+                    failed = true
+                    return 0
+                }
+                val bit = (data[byteIndex].toInt() shr (7 - bitPos % 8)) and 1
+                value = (value shl 1) or bit
+                bitPos++
+            }
+            return value
+        }
+
+        fun ue(): Int {
+            var zeros = 0
+            while (true) {
+                if (failed || zeros > 31) {
+                    failed = true
+                    return 0
+                }
+                if (u(1) == 1) break
+                zeros++
+            }
+            return (1 shl zeros) - 1 + if (zeros == 0) 0 else u(zeros)
+        }
+
+        fun se(): Int {
+            val codeNum = ue()
+            return if (codeNum % 2 == 0) -(codeNum / 2) else (codeNum + 1) / 2
+        }
     }
 
     /**
@@ -353,9 +584,10 @@ internal object StreamQualityProbe {
                 if (boxSize in 32..4096 && boxStart + boxSize <= bytes.size) {
                     val width = readUInt32(bytes, boxStart + boxSize - 8) ushr 16
                     val height = readUInt32(bytes, boxStart + boxSize - 4) ushr 16
-                    if (width in 144..7680 && height in 144..4320) {
+                    val cls = qualityClass(width, height)
+                    if (cls != null) {
                         val currentBest = best
-                        if (currentBest == null || height > currentBest) best = height
+                        if (currentBest == null || cls > currentBest) best = cls
                     }
                 }
             }

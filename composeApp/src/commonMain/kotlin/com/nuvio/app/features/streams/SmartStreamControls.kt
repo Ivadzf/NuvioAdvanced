@@ -1068,7 +1068,11 @@ internal fun LazyListScope.smartSortedStreamSection(
             isCurrent = stream == bestStream,
             currentLabel = when {
                 stream != bestStream -> null
-                stream.playableDirectUrl in pendingUrls ->
+                // Selo definitivo só com o topo sondado e provado: pendente
+                // ou falha de sondagem mantém "verificando…" (Lote 5 — o
+                // Opala ganhava "Melhor correspondência" sem prova nenhuma).
+                StreamQualityProbe.isProbeable(stream) &&
+                    StreamQualityProbe.verifiedLines(stream) == null ->
                     stringResource(Res.string.smart_streams_verifying_quality)
                 else -> stringResource(Res.string.smart_streams_best_match)
             },

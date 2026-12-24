@@ -276,6 +276,7 @@ internal object SmartStreamQuality {
 /** Rótulo da qualidade real provada: 360 vira "360p", não "SD". */
 internal fun verifiedLinesLabel(lines: Int): String = when {
     lines >= 2160 -> "4K"
+    lines >= 1440 -> "1440p"
     lines >= 1080 -> "1080p"
     lines >= 720 -> "720p"
     else -> "${lines}p"
