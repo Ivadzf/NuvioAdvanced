@@ -9,7 +9,9 @@ import com.nuvio.app.features.diagnostics.VideoCodecSupport
 import com.nuvio.app.features.livetv.LiveTvChannel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerMultiviewTest {
 
@@ -109,6 +111,49 @@ class PlayerMultiviewTest {
         assertEquals(0f, multiviewVolumeFor(1, focusedIndex = 0, audibleLevel = 1f))
         assertEquals(0f, multiviewVolumeFor(0, focusedIndex = 2, audibleLevel = 1f))
         assertEquals(0.8f, multiviewVolumeFor(2, focusedIndex = 2, audibleLevel = 0.8f))
+    }
+
+    @Test
+    fun sameChannelByCopyNameOrUrlIsDuplicate() {
+        // Principal aberto por uma copia (addon) e painel entregando o
+        // representante de outra fonte: id e URL diferentes, mesmo canal.
+        val mainKeys = multiviewMainIdentityKeys(
+            mainId = "addon:king|tv|band",
+            mainName = "Band",
+            mainUrl = "https://a.example/band.m3u8",
+        )
+        val playlistCopy = LiveTvChannel(
+            id = "live:123:4",
+            name = "BR: Band [FHD]",
+            streamUrl = "https://b.example/band.m3u8",
+        )
+        assertTrue(multiviewIsSameChannel(playlistCopy, listOf(mainKeys)))
+
+        // Copia reserva com o id do principal tambem e o mesmo canal.
+        val grouped = LiveTvChannel(
+            id = "live:999:1",
+            name = "Outro nome",
+            streamUrl = "https://c.example/x.m3u8",
+            alternates = listOf(
+                LiveTvChannel(id = "addon:king|tv|band", name = "Band", streamUrl = "https://a.example/band.m3u8"),
+            ),
+        )
+        assertTrue(multiviewIsSameChannel(grouped, listOf(mainKeys)))
+
+        // Canal diferente de verdade entra.
+        val other = LiveTvChannel(
+            id = "live:555:2",
+            name = "Record",
+            streamUrl = "https://b.example/record.m3u8",
+        )
+        assertFalse(multiviewIsSameChannel(other, listOf(mainKeys)))
+        // Afiliada com cidade no nome nao e o mesmo canal.
+        val affiliate = LiveTvChannel(
+            id = "live:556:3",
+            name = "Band SP",
+            streamUrl = "https://b.example/bandsp.m3u8",
+        )
+        assertFalse(multiviewIsSameChannel(affiliate, listOf(mainKeys)))
     }
 
     @Test

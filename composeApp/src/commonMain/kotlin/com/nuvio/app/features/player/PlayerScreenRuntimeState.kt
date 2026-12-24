@@ -358,6 +358,7 @@ internal class PlayerScreenRuntime(
     var multiviewWindows by mutableStateOf<List<MultiviewWindowState>>(emptyList())
     var multiviewFocusedIndex by mutableStateOf(0)
     var multiviewPickingChannel by mutableStateOf(false)
+    var multiviewReplacingWindowId by mutableStateOf<String?>(null)
     var multiviewCapacityCache: MultiviewCapacity? = null
     var multiviewMainSavedVolume: Float? = null
     val multiviewControllers = mutableMapOf<String, PlayerEngineController>()

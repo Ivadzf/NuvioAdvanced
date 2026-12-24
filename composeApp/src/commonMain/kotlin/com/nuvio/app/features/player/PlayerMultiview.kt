@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import com.nuvio.app.features.diagnostics.ThermalState
 import com.nuvio.app.features.diagnostics.readDeviceDiagnostics
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.normalizeEpgChannelName
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_multiview_add_channel
@@ -57,6 +59,7 @@ import nuvio.composeapp.generated.resources.live_tv_multiview_close_window
 import nuvio.composeapp.generated.resources.live_tv_multiview_exit
 import nuvio.composeapp.generated.resources.live_tv_multiview_limit_reached
 import nuvio.composeapp.generated.resources.live_tv_multiview_max_windows
+import nuvio.composeapp.generated.resources.live_tv_multiview_swap_channel
 import nuvio.composeapp.generated.resources.live_tv_multiview_tap_for_audio
 import nuvio.composeapp.generated.resources.live_tv_multiview_window_failed
 import nuvio.composeapp.generated.resources.player_error_unsupported_protocol
@@ -213,6 +216,49 @@ internal fun multiviewVolumeFor(
 internal fun multiviewNextAlternate(window: MultiviewWindowState): LiveTvChannel? =
     window.channel.alternates.firstOrNull { it.id !in window.triedIds }
 
+/**
+ * Identidade de um canal p/ a grade: id, nome normalizado (o mesmo
+ * criterio do agrupamento de duplicados) e URL, do canal e das copias
+ * reserva. So o id nao basta: o principal pode ter aberto por uma copia
+ * (addon) e o painel entrega o representante agrupado de outra fonte
+ * (playlist) com id diferente — era assim que o mesmo canal (ex.: Band)
+ * entrava na janela secundaria e as duas tocavam a mesma programacao,
+ * com rotulo certo e video igual ao principal.
+ */
+internal fun multiviewChannelIdentityKeys(channel: LiveTvChannel): Set<String> {
+    val keys = mutableSetOf<String>()
+    fun add(copy: LiveTvChannel) {
+        keys += "id:${copy.id}"
+        normalizeEpgChannelName(copy.name).takeIf(String::isNotBlank)?.let { keys += "name:$it" }
+        copy.streamUrl.takeIf(String::isNotBlank)?.let { keys += "url:$it" }
+    }
+    add(channel)
+    channel.alternates.forEach(::add)
+    return keys
+}
+
+/** Identidade do canal principal, que nao e um [LiveTvChannel] no runtime. */
+internal fun multiviewMainIdentityKeys(
+    mainId: String?,
+    mainName: String?,
+    mainUrl: String?,
+): Set<String> {
+    val keys = mutableSetOf<String>()
+    mainId?.takeIf(String::isNotBlank)?.let { keys += "id:$it" }
+    mainName?.let(::normalizeEpgChannelName)?.takeIf(String::isNotBlank)?.let { keys += "name:$it" }
+    mainUrl?.takeIf(String::isNotBlank)?.let { keys += "url:$it" }
+    return keys
+}
+
+/** True se [candidate] e o mesmo canal de alguma identidade em [others]. */
+internal fun multiviewIsSameChannel(
+    candidate: LiveTvChannel,
+    others: Collection<Set<String>>,
+): Boolean {
+    val keys = multiviewChannelIdentityKeys(candidate)
+    return others.any { it.intersect(keys).isNotEmpty() }
+}
+
 // ---------------------------------------------------------------------
 // Acoes do runtime
 // ---------------------------------------------------------------------
@@ -241,11 +287,15 @@ internal fun PlayerScreenRuntime.multiviewCapacityMeasured(): MultiviewCapacity 
     return capacity
 }
 
-/** Entrada pelo player ao vivo: abre o painel de canais em modo grade. */
-internal fun PlayerScreenRuntime.openMultiviewPicker() {
+/**
+ * Entrada pelo player ao vivo: abre o painel de canais em modo grade.
+ * Com [replaceWindowId], a selecao troca o canal daquela janela em vez
+ * de adicionar outra (vale mesmo na grade cheia).
+ */
+internal fun PlayerScreenRuntime.openMultiviewPicker(replaceWindowId: String? = null) {
     if (!isLiveTvPlayback) return
     val capacity = multiviewCapacityMeasured()
-    if (multiviewWindows.size + 1 >= capacity.maxWindows) {
+    if (replaceWindowId == null && multiviewWindows.size + 1 >= capacity.maxWindows) {
         scope.launch {
             NuvioToastController.show(getString(Res.string.live_tv_multiview_limit_reached))
         }
@@ -256,11 +306,13 @@ internal fun PlayerScreenRuntime.openMultiviewPicker() {
         return
     }
     multiviewPickingChannel = true
+    multiviewReplacingWindowId = replaceWindowId
     showLiveChannelsPanel = true
     controlsVisible = true
     InAppLogger.info(
         "Player/Multiview",
-        "picker opened windows=${multiviewWindows.size + 1} max=${capacity.maxWindows}",
+        "picker opened windows=${multiviewWindows.size + 1} max=${capacity.maxWindows} " +
+            "replace=$replaceWindowId",
     )
 }
 
@@ -273,25 +325,40 @@ internal fun PlayerScreenRuntime.onLiveChannelSelectedFromPanel(channel: LiveTvC
     if (multiviewPickingChannel) {
         multiviewPickingChannel = false
         showLiveChannelsPanel = false
-        addMultiviewChannel(channel)
+        val replaceWindowId = multiviewReplacingWindowId
+        multiviewReplacingWindowId = null
+        addMultiviewChannel(channel, replaceWindowId)
         return
     }
-    if (multiviewWindows.any { it.id == channel.id }) {
-        closeMultiviewWindow(channel.id)
-    }
+    multiviewWindows
+        .firstOrNull { multiviewIsSameChannel(channel, listOf(multiviewChannelIdentityKeys(it.channel))) }
+        ?.let { closeMultiviewWindow(it.id) }
     switchToLiveChannel(channel)
 }
 
-internal fun PlayerScreenRuntime.addMultiviewChannel(channel: LiveTvChannel) {
+internal fun PlayerScreenRuntime.addMultiviewChannel(
+    channel: LiveTvChannel,
+    replaceWindowId: String? = null,
+) {
     val capacity = multiviewCapacityMeasured()
-    if (channel.id == activeVideoId || multiviewWindows.any { it.id == channel.id }) {
+    // Mesmo canal do principal ou de outra janela nao entra de novo, nem
+    // por copia de outra fonte (id diferente, mesmo nome/URL/copia).
+    val mainKeys = multiviewMainIdentityKeys(activeVideoId, activeStreamTitle, activeSourceUrl)
+    val otherWindowKeys = multiviewWindows
+        .filter { it.id != replaceWindowId }
+        .map { multiviewChannelIdentityKeys(it.channel) }
+    if (multiviewIsSameChannel(channel, listOf(mainKeys) + otherWindowKeys)) {
         scope.launch {
             NuvioToastController.show(getString(Res.string.live_tv_multiview_already_in_grid))
         }
-        InAppLogger.info("Player/Multiview", "add skipped duplicate channel=${channel.id}")
+        InAppLogger.info(
+            "Player/Multiview",
+            "add skipped duplicate channel=${channel.id} name=${channel.name} " +
+                "mainId=$activeVideoId mainName=$activeStreamTitle replace=$replaceWindowId",
+        )
         return
     }
-    if (multiviewWindows.size + 1 >= capacity.maxWindows) {
+    if (replaceWindowId == null && multiviewWindows.size + 1 >= capacity.maxWindows) {
         scope.launch {
             NuvioToastController.show(getString(Res.string.live_tv_multiview_limit_reached))
         }
@@ -300,8 +367,28 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(channel: LiveTvChannel) {
     scope.launch {
         // Mesmo caminho de resolucao do canal principal: addon, playlist
         // e Stalker resolvem pelo repositorio, com DRM registrado.
-        val playable = runCatching { LiveTvRepository.prepareForPlayback(channel) }
+        var playable = runCatching { LiveTvRepository.prepareForPlayback(channel) }
             .getOrDefault(channel)
+        // Resolucao que devolve a mesma URL do principal (copia do mesmo
+        // canal por outra fonte) nao vira janela: tenta as copias reserva
+        // do canal escolhido e, sem copia diferente, avisa em vez de
+        // mostrar o principal duas vezes.
+        if (playable.streamUrl.isNotBlank() && playable.streamUrl == activeSourceUrl) {
+            val alternate = channel.alternates.firstOrNull { it.streamUrl != activeSourceUrl }
+            val alternatePlayable = alternate?.let { copy ->
+                runCatching { LiveTvRepository.prepareForPlayback(copy) }.getOrDefault(copy)
+            }
+            if (alternatePlayable == null || alternatePlayable.streamUrl == activeSourceUrl) {
+                InAppLogger.error(
+                    "Player/Multiview",
+                    "window blocked same stream as main channel=${channel.id} name=${channel.name} " +
+                        "mainId=$activeVideoId url=${InAppLogger.redactUrl(playable.streamUrl)}",
+                )
+                NuvioToastController.show(getString(Res.string.live_tv_multiview_already_in_grid))
+                return@launch
+            }
+            playable = alternatePlayable
+        }
         // Janela secundaria e ExoPlayer forcado: protocolo que so o
         // libmpv abre (rtmp/udp/mms) ou placeholder nao resolvido nao
         // entra na grade — erro honesto nomeando o protocolo.
@@ -317,17 +404,26 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(channel: LiveTvChannel) {
             )
             return@launch
         }
-        if (multiviewWindows.any { it.id == channel.id }) return@launch
-        multiviewWindows = multiviewWindows + MultiviewWindowState(
-            channel = channel,
-            playable = playable,
-        )
+        val window = MultiviewWindowState(channel = channel, playable = playable)
+        if (replaceWindowId != null && multiviewWindows.any { it.id == replaceWindowId }) {
+            // Troca so a janela alvo, na mesma posicao: principal e foco
+            // nao mexem, o video da janela passa a ser o do canal novo.
+            multiviewWindows = multiviewWindows.map {
+                if (it.id == replaceWindowId) window else it
+            }
+            multiviewControllers.remove(replaceWindowId)
+        } else {
+            if (multiviewWindows.any { it.id == channel.id }) return@launch
+            if (multiviewWindows.size + 1 > capacity.maxWindows) return@launch
+            multiviewWindows = multiviewWindows + window
+        }
         controlsVisible = true
         InAppLogger.info(
             "Player/Multiview",
             "window added channel=${channel.id} name=${channel.name} " +
                 "addon=${channel.isAddonChannel} alternates=${channel.alternates.size} " +
                 "windows=${multiviewWindows.size + 1} max=${capacity.maxWindows} " +
+                "replace=$replaceWindowId mainId=$activeVideoId " +
                 "url=${InAppLogger.redactUrl(playable.streamUrl)} " +
                 "headers=${InAppLogger.headerKeys(playable.headers)}",
         )
@@ -339,6 +435,7 @@ internal fun PlayerScreenRuntime.closeMultiviewWindow(channelId: String) {
     if (index < 0) return
     multiviewWindows = multiviewWindows.filterNot { it.id == channelId }
     multiviewControllers.remove(channelId)
+    if (multiviewReplacingWindowId == channelId) multiviewReplacingWindowId = null
     // Foco apontava p/ janela removida ou depois dela: recua p/ principal
     // ou mantem o indice (que agora e a proxima janela).
     if (multiviewFocusedIndex == index + 1) {
@@ -367,6 +464,7 @@ internal fun PlayerScreenRuntime.exitMultiview() {
     multiviewControllers.clear()
     multiviewFocusedIndex = 0
     multiviewPickingChannel = false
+    multiviewReplacingWindowId = null
     restoreMultiviewMainVolume()
     controlsVisible = true
     InAppLogger.info("Player/Multiview", "exited, main back to fullscreen")
@@ -479,7 +577,7 @@ internal fun PlayerScreenRuntime.MultiviewOverlay(modifier: Modifier = Modifier)
 
         windows.forEachIndexed { index, window ->
             val rect = rects[index + 1]
-            key(window.id) {
+            key(window.id, window.playable.id, window.playable.streamUrl) {
                 MultiviewSecondaryTile(
                     window = window,
                     focused = multiviewFocusedIndex == index + 1,
@@ -502,6 +600,10 @@ internal fun PlayerScreenRuntime.MultiviewOverlay(modifier: Modifier = Modifier)
             totalWindows = total,
             maxWindows = capacity.maxWindows,
             onAddChannel = { openMultiviewPicker() },
+            onSwapChannel = {
+                val target = windows.getOrNull(multiviewFocusedIndex - 1) ?: windows.firstOrNull()
+                target?.let { openMultiviewPicker(replaceWindowId = it.id) }
+            },
             onExit = { exitMultiview() },
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -536,7 +638,7 @@ private fun MultiviewSecondaryTile(
             .clickable(onClick = onTap),
     ) {
         if (!window.failed) {
-            key(window.playable.streamUrl) {
+            key(window.playable.id, window.playable.streamUrl) {
                 PlatformPlayerSurface(
                     sourceUrl = window.playable.streamUrl,
                     sourceHeaders = window.playable.headers,
@@ -627,6 +729,7 @@ private fun MultiviewBar(
     totalWindows: Int,
     maxWindows: Int,
     onAddChannel: () -> Unit,
+    onSwapChannel: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -649,6 +752,14 @@ private fun MultiviewBar(
                 icon = Icons.Rounded.Add,
                 label = stringResource(Res.string.live_tv_multiview_add_channel),
                 onClick = onAddChannel,
+            )
+        } else {
+            // Grade cheia: trocar o canal da janela em vez de fechar e
+            // reabrir a grade inteira.
+            MultiviewBarButton(
+                icon = Icons.Rounded.SwapHoriz,
+                label = stringResource(Res.string.live_tv_multiview_swap_channel),
+                onClick = onSwapChannel,
             )
         }
         MultiviewBarButton(

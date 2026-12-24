@@ -1438,6 +1438,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         onLiveChannelsPanelDismissed = {
             showLiveChannelsPanel = false
             multiviewPickingChannel = false
+            multiviewReplacingWindowId = null
             controlsVisible = true
         },
         isSeries = isSeries,
