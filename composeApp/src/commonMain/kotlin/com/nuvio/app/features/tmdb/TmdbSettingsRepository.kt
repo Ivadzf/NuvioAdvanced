@@ -1,7 +1,10 @@
 package com.nuvio.app.features.tmdb
 
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.player.DeviceLanguagePreferences
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.AppLanguage
+import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,10 +94,12 @@ object TmdbSettingsRepository {
     fun setLanguage(value: String) {
         ensureLoaded()
         val normalized = normalizeLanguage(value)
+        // Salvar mesmo quando igual ao padrão atual: a escolha manual fica
+        // persistida e não é sobrescrita se o idioma do app mudar depois.
+        TmdbSettingsStorage.saveLanguage(normalized)
         if (language == normalized) return
         language = normalized
         publish()
-        TmdbSettingsStorage.saveLanguage(normalized)
     }
 
     fun setUseTrailers(value: Boolean) = setBoolean(
@@ -217,8 +222,19 @@ object TmdbSettingsRepository {
         enabled = TmdbSettingsStorage.loadEnabled()
             ?: apiKey.ifBlank { TmdbConfig.API_KEY }.isNotBlank()
         keyNoticeSeen = TmdbSettingsStorage.loadKeyNoticeSeen() ?: false
+        // Sem escolha salva (loadLanguage null — o padrão antigo "en" nunca
+        // era persistido), o idioma do TMDB segue o idioma do app/perfil e
+        // é recalculado a cada carga, sem gravar nada. Escolha manual salva
+        // continua mandando.
         val storedLanguage = TmdbSettingsStorage.loadLanguage()
-        language = if (storedLanguage == null) "en" else normalizeLanguage(storedLanguage)
+        language = if (storedLanguage == null) {
+            defaultTmdbLanguage(
+                appLanguage = AppLanguage.fromCode(ThemeSettingsStorage.loadSelectedAppLanguage()),
+                deviceLanguageCodes = DeviceLanguagePreferences.preferredLanguageCodes(),
+            )
+        } else {
+            normalizeLanguage(storedLanguage)
+        }
         useTrailers = TmdbSettingsStorage.loadUseTrailers() ?: true
         useArtwork = TmdbSettingsStorage.loadUseArtwork() ?: true
         useBasicInfo = TmdbSettingsStorage.loadUseBasicInfo() ?: true
@@ -275,4 +291,52 @@ object TmdbSettingsRepository {
 internal fun normalizeLanguage(value: String?): String {
     val trimmed = value?.trim()?.replace('_', '-') ?: return ""
     return trimmed.takeIf { it.isNotBlank() } ?: ""
+}
+
+/**
+ * Idioma padrão do TMDB quando a pessoa nunca escolheu um: segue o idioma
+ * do app (opção "aparelho" resolve pelo locale do aparelho), mapeado p/
+ * código que o TMDB aceita. Idioma sem mapa cai em inglês.
+ */
+internal fun defaultTmdbLanguage(
+    appLanguage: AppLanguage,
+    deviceLanguageCodes: List<String>,
+): String {
+    if (appLanguage != AppLanguage.DEVICE) {
+        return tmdbLanguageCode(appLanguage.code) ?: "en"
+    }
+    return deviceLanguageCodes.firstNotNullOfOrNull(::tmdbLanguageCode) ?: "en"
+}
+
+private val tmdbSupportedLanguages = setOf(
+    "ar", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "et",
+    "fa", "fi", "fil", "fr", "he", "hi", "hr", "hu", "id", "it", "ja",
+    "ko", "lt", "lv", "ms", "nb", "nl", "pl", "pt", "ro", "ru", "sk",
+    "sl", "sr", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh",
+)
+
+internal fun tmdbLanguageCode(tag: String): String? {
+    val parts = tag.trim().replace('_', '-').split('-').filter { it.isNotBlank() }
+    if (parts.isEmpty()) return null
+    // Códigos legados do Android/Java p/ os atuais que o TMDB usa.
+    val language = when (val raw = parts[0].lowercase()) {
+        "iw" -> "he"
+        "in" -> "id"
+        "no", "nn" -> "nb"
+        else -> raw
+    }
+    if (language !in tmdbSupportedLanguages) return null
+    val script = parts.getOrNull(1)?.takeIf { it.length == 4 }
+        ?.lowercase()?.replaceFirstChar { it.uppercase() }
+    val region = parts.firstOrNull { it.length == 2 && it != parts[0] }?.uppercase()
+    return when {
+        // TMDB não aceita zh-Hant/zh solto: tradicional vira zh-TW e o
+        // restante zh-CN.
+        language == "zh" && (script == "Hant" || region in setOf("TW", "HK", "MO")) -> "zh-TW"
+        language == "zh" -> "zh-CN"
+        // Região só onde muda o metadado de verdade (pt-BR ≠ pt-PT);
+        // o resto vai só o idioma, como já era com "en".
+        language == "pt" && region == "BR" -> "pt-BR"
+        else -> language
+    }
 }

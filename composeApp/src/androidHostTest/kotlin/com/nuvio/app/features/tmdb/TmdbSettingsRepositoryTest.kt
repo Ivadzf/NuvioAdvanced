@@ -5,6 +5,7 @@ import android.content.Context
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.core.sync.encodeSyncBoolean
 import com.nuvio.app.core.sync.encodeSyncString
+import com.nuvio.app.features.settings.AppLanguage
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -144,6 +145,38 @@ class TmdbSettingsRepositoryTest {
     fun keyNoticeNeverShowsWithAKeyConfigured() {
         TmdbSettingsRepository.setApiKey("personal-key")
         assertFalse(TmdbSettingsRepository.shouldShowKeyNotice())
+    }
+
+    @Test
+    fun defaultLanguageFollowsAppLanguage() {
+        assertEquals(
+            "pt-BR",
+            defaultTmdbLanguage(AppLanguage.PORTUGUESE_BRAZIL, listOf("en-US", "en")),
+        )
+        assertEquals("pt", defaultTmdbLanguage(AppLanguage.PORTUGUESE, listOf("pt-BR")))
+        assertEquals("es", defaultTmdbLanguage(AppLanguage.SPANISH, emptyList()))
+        assertEquals("zh-TW", defaultTmdbLanguage(AppLanguage.CHINESE_TRADITIONAL, emptyList()))
+        assertEquals("zh-CN", defaultTmdbLanguage(AppLanguage.CHINESE, emptyList()))
+    }
+
+    @Test
+    fun defaultLanguageFollowsDeviceWhenAppUsesDeviceLanguage() {
+        assertEquals(
+            "pt-BR",
+            defaultTmdbLanguage(AppLanguage.DEVICE, listOf("pt-BR", "pt", "en")),
+        )
+        assertEquals("en", defaultTmdbLanguage(AppLanguage.DEVICE, listOf("en-US", "en")))
+        // Idioma do aparelho sem mapa no TMDB cai em inglês.
+        assertEquals("en", defaultTmdbLanguage(AppLanguage.DEVICE, listOf("xx-YY")))
+        assertEquals("en", defaultTmdbLanguage(AppLanguage.DEVICE, emptyList()))
+    }
+
+    @Test
+    fun manualLanguageChoicePersistsAndWinsOverDefault() {
+        TmdbSettingsRepository.setLanguage("es")
+        TmdbSettingsRepository.onProfileChanged()
+
+        assertEquals("es", TmdbSettingsRepository.snapshot().language)
     }
 
     @Test
