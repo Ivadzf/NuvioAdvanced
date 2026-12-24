@@ -352,6 +352,16 @@ internal class PlayerScreenRuntime(
     var livePreviousChannelId: String? = null
     var liveZapOsdChannelName by mutableStateOf<String?>(null)
     var liveZapOsdTick by mutableStateOf(0)
+    // Multiview: janelas secundarias da grade (o principal e a superficie
+    // normal, so encolhida), janela com audio (0 = principal), painel de
+    // canais em modo "adicionar a grade" e capacidade medida do aparelho.
+    var multiviewWindows by mutableStateOf<List<MultiviewWindowState>>(emptyList())
+    var multiviewFocusedIndex by mutableStateOf(0)
+    var multiviewPickingChannel by mutableStateOf(false)
+    var multiviewCapacityCache: MultiviewCapacity? = null
+    var multiviewMainSavedVolume: Float? = null
+    val multiviewControllers = mutableMapOf<String, PlayerEngineController>()
+    val isMultiviewActive: Boolean get() = multiviewWindows.isNotEmpty()
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)

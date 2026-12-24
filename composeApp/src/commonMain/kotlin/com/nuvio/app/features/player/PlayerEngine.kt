@@ -136,6 +136,15 @@ expect fun PlatformPlayerSurface(
     /** A Live TV channel: an endless stream that gets live-specific buffering and recovery. */
     liveStream: Boolean = false,
     controlsVisible: Boolean = false,
+    /** Multiview secondary window: cap video height so a small tile never pulls 4K. */
+    maxVideoHeightPx: Int? = null,
+    /** Start silent (multiview tile); audio follows the tapped window. */
+    startMuted: Boolean = false,
+    /**
+     * Multiview secondary window: no Cast, no audio-focus request (it would
+     * pause the main window), no Now Playing, hardware-decoder engine.
+     */
+    secondaryWindow: Boolean = false,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,

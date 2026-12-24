@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.livetv.LiveTvChannel
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_multiview_title
 import nuvio.composeapp.generated.resources.live_tv_zap_last_channel
 import nuvio.composeapp.generated.resources.live_tv_zap_next_channel
 import nuvio.composeapp.generated.resources.live_tv_zap_previous_channel
@@ -87,6 +89,7 @@ internal fun LiveZapControls(
     onPreviousInList: () -> Unit,
     onLastChannel: () -> Unit,
     modifier: Modifier = Modifier,
+    onMultiviewClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -111,6 +114,13 @@ internal fun LiveZapControls(
             contentDescription = stringResource(Res.string.live_tv_zap_previous_channel),
             onClick = onPreviousInList,
         )
+        if (onMultiviewClick != null) {
+            LiveZapButton(
+                icon = Icons.Rounded.GridView,
+                contentDescription = stringResource(Res.string.live_tv_multiview_title),
+                onClick = onMultiviewClick,
+            )
+        }
     }
 }
 

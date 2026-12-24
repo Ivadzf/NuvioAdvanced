@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_multiview_title">Multiview</string>
+    <string name="live_tv_multiview_add_channel">Adicionar canal</string>
+    <string name="live_tv_multiview_pick_channel">Escolha um canal para a grade</string>
+    <string name="live_tv_multiview_exit">Sair do multiview</string>
+    <string name="live_tv_multiview_close_window">Fechar janela</string>
+    <string name="live_tv_multiview_audio_here">Áudio neste canal</string>
+    <string name="live_tv_multiview_tap_for_audio">Toque numa janela para ouvir</string>
+    <string name="live_tv_multiview_window_failed">Esta janela não conseguiu tocar o canal</string>
+    <string name="live_tv_multiview_limit_reached">Limite de janelas deste aparelho atingido</string>
+    <string name="live_tv_multiview_max_windows">Até %1$d janelas neste aparelho</string>
+    <string name="live_tv_multiview_already_in_grid">O canal já está na grade</string>
+</resources>

@@ -72,6 +72,11 @@ actual fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     controlsVisible: Boolean,
+    // Multiview: teto de altura ainda nao aplicado no mpv iOS (grade fica
+    // em 2 janelas la, sem medida de diagnostico); mudo inicial aplicado.
+    maxVideoHeightPx: Int?,
+    startMuted: Boolean,
+    secondaryWindow: Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -106,6 +111,7 @@ actual fun PlatformPlayerSurface(
     }
 
     bridge.setExperimentalSinglePrimaryPictureInPictureEnabled(experimentalSinglePrimaryPictureInPictureEnabled)
+    if (startMuted) bridge.setMuted(true)
 
     val latestAnimeContent = rememberUpdatedState(animeContent)
 

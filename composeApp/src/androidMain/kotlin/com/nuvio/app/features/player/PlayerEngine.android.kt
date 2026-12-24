@@ -171,6 +171,9 @@ actual fun PlatformPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     controlsVisible: Boolean,
+    maxVideoHeightPx: Int?,
+    startMuted: Boolean,
+    secondaryWindow: Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -191,30 +194,16 @@ actual fun PlatformPlayerSurface(
         clearKeys.orEmpty(),
     )
 
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback)
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && !secondaryWindow)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
                 source = PlayerCastSource(
                     url = sourceUrl,
                     audioUrl = sourceAudioUrl,
-                    // The receiver fetches the media itself and cannot send
-                    // these; their presence blocks the cast with a clear
-                    // message instead of a silent failure on the TV.
-                    requestHeaders = sanitizePlaybackHeaders(sourceHeaders),
                     responseHeaders = sanitizePlaybackResponseHeaders(sourceResponseHeaders),
                     streamType = streamType,
                     initialPositionMs = initialPositionMs,
-                    liveStream = liveStream,
-                    clearKeysPresent = !clearKeys.isNullOrBlank(),
-                    externalSubtitles = externalSubtitles.map { subtitle ->
-                        PlayerCastSubtitle(
-                            url = subtitle.url,
-                            language = subtitle.language,
-                            name = subtitle.name,
-                            hasHeaders = subtitle.headers?.values?.any { it.isNotBlank() } == true,
-                        )
-                    },
                 ),
                 snapshotSink = onSnapshot,
                 controllerSink = onControllerReady,
@@ -235,7 +224,7 @@ actual fun PlatformPlayerSurface(
         playbackMediaItemFromUrl(sourceUrl, sanitizePlaybackResponseHeaders(sourceResponseHeaders), normalizeStreamType(streamType))
             .localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
     }
-    val requestedEngine = if (clearKeysNeedExoPlayer) {
+    val requestedEngine = if (clearKeysNeedExoPlayer || secondaryWindow) {
         AndroidPlaybackEngine.ExoPlayer
     } else {
         playbackEngine ?: playerSettings.androidPlaybackEngine
@@ -274,6 +263,9 @@ actual fun PlatformPlayerSurface(
             discPlaybackEnabled = discPlaybackEnabled,
             liveStream = liveStream,
             controlsVisible = controlsVisible,
+            maxVideoHeightPx = maxVideoHeightPx,
+            startMuted = startMuted,
+            secondaryWindow = secondaryWindow,
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = surfaceOnControllerReady,
             onSnapshot = surfaceOnSnapshot,
@@ -351,6 +343,9 @@ private fun ExoPlayerSurface(
     discPlaybackEnabled: Boolean,
     liveStream: Boolean,
     controlsVisible: Boolean,
+    maxVideoHeightPx: Int?,
+    startMuted: Boolean,
+    secondaryWindow: Boolean,
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
@@ -471,6 +466,7 @@ private fun ExoPlayerSurface(
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
     val volumeBoostAudioProcessor = remember(playerSourceKey) {
         PlayerOutputAudioProcessor(stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled)
+            .apply { if (startMuted) level = 0f }
     }
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -740,6 +736,13 @@ private fun ExoPlayerSurface(
                     parameters.build().ignoredTextSelectionFlags or C.SELECTION_FLAG_FORCED
                 )
             }
+            if (maxVideoHeightPx != null) {
+                // Multiview: janela pequena nao puxa variante grande —
+                // teto de altura (e viewport) p/ poupar decoder e Wi-Fi.
+                parameters = parameters
+                    .setMaxVideoSize(Int.MAX_VALUE, maxVideoHeightPx)
+                    .setViewportSize(Int.MAX_VALUE, maxVideoHeightPx, true)
+            }
             if (!liveStream) {
                 // Lote 5 fix3/fix5: VOD toca na maior variante suportada —
                 // sem teto de tamanho/viewport e forcando o maior bitrate
@@ -933,7 +936,7 @@ private fun ExoPlayerSurface(
                 }
             }.withFractionResumeHold(fractionResume)
         latestOnSnapshot.value(snapshot)
-        nowPlayingController.syncPlayback(snapshot)
+        if (!secondaryWindow) nowPlayingController.syncPlayback(snapshot)
     }
 
     LaunchedEffect(exoPlayer, playerSourceKey) {
@@ -1341,7 +1344,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (playWhenReady) audioFocus.request()
+                if (playWhenReady && !secondaryWindow) audioFocus.request()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {

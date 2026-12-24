@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
+import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
@@ -172,7 +174,28 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     }
     val isInPip = rememberIsInPictureInPicture()
     val fold = LocalFold.current?.takeIf { !isInPip }
-    val videoModifier = if (fold != null) Modifier.fillMaxWidth().height(fold.top) else Modifier.fillMaxSize()
+    // Multiview: o principal encolhe p/ o primeiro retangulo da grade sem
+    // sair do lugar na arvore (mesma key = mesmo player, sem reiniciar);
+    // as janelas secundarias desenham por cima nos outros retangulos.
+    val multiviewMainRect = if (isLiveTvPlayback && isMultiviewActive && fold == null && !isInPip) {
+        multiviewRects(
+            totalWindows = multiviewWindows.size + 1,
+            landscape = layoutSize.width >= layoutSize.height,
+        ).first()
+    } else {
+        null
+    }
+    val videoModifier = when {
+        fold != null -> Modifier.fillMaxWidth().height(fold.top)
+        multiviewMainRect != null -> Modifier
+            .fillMaxWidth(multiviewMainRect.width)
+            .fillMaxHeight(multiviewMainRect.height)
+        else -> Modifier.fillMaxSize()
+    }
+    // Voltar sai da grade antes de sair do player.
+    PlatformBackHandler(enabled = isMultiviewActive && !isMiniPresentation) {
+        exitMultiview()
+    }
     val panelModifier = if (fold != null) Modifier.fillMaxSize().padding(top = fold.bottom) else Modifier.fillMaxSize()
     val playbackGesturesEnabled = initialLoadCompleted && errorMessage == null
 
@@ -454,6 +477,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             }
         }
 
+        if (!isMiniPresentation && isLiveTvPlayback && isMultiviewActive && fold == null && !isInPip) {
+            MultiviewOverlay(modifier = Modifier.fillMaxSize())
+        }
+
         if (!isMiniPresentation) {
         AnimatedVisibility(
             visible = playerSettingsUiState.pauseOverlayEnabled && pausedOverlayVisible && !controlsVisible && !playerControlsLocked && fold == null,
@@ -538,7 +565,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     )
                 }
                 AnimatedVisibility(
-                    visible = controlsVisible && !playerControlsLocked && !isPanelOpen && !isInPip,
+                    visible = controlsVisible && !playerControlsLocked && !isPanelOpen && !isInPip &&
+                        !isMultiviewActive,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
@@ -549,6 +577,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         onNextChannel = { zapLiveChannel(1) },
                         onPreviousInList = { zapLiveChannel(-1) },
                         onLastChannel = { zapToPreviousLiveChannel() },
+                        onMultiviewClick = { openMultiviewPicker() },
                     )
                 }
             }
@@ -1377,9 +1406,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
         showLiveChannelsPanel = showLiveChannelsPanel,
         liveTvChannels = liveTvUiState.channels,
         activeLiveChannelId = activeVideoId,
-        onLiveChannelSelected = { channel -> switchToLiveChannel(channel) },
+        onLiveChannelSelected = { channel -> onLiveChannelSelectedFromPanel(channel) },
         onLiveChannelsPanelDismissed = {
             showLiveChannelsPanel = false
+            multiviewPickingChannel = false
             controlsVisible = true
         },
         isSeries = isSeries,
