@@ -34,6 +34,9 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          MDBLIST_CLIENT_ID: ${{ secrets.MDBLIST_CLIENT_ID }}
         run: |
           keystore_path="${RUNNER_TEMP}/nuvio-advanced-release.jks"
           printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
@@ -44,6 +47,9 @@ jobs:
             printf 'NUVIO_RELEASE_STORE_PASSWORD=%s\n' "${RELEASE_STORE_PASSWORD}"
             printf 'NUVIO_RELEASE_KEY_ALIAS=nuvioadvanced\n'
             printf 'NUVIO_RELEASE_KEY_PASSWORD=%s\n' "${RELEASE_KEY_PASSWORD}"
+          printf 'TRAKT_CLIENT_ID=%s\n' "${TRAKT_CLIENT_ID}"
+          printf 'SIMKL_CLIENT_ID=%s\n' "${SIMKL_CLIENT_ID}"
+          printf 'MDBLIST_CLIENT_ID=%s\n' "${MDBLIST_CLIENT_ID}"
           } >> local.properties
 
       - name: Apply Nuvio Advanced branding
