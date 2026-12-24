@@ -127,6 +127,24 @@ internal fun PlayerStreamList(
                 scrolledToCurrent = true
                 listState.scrollToItem(currentStreamIndex)
             }
+            // Lista do som agrupada por addon, sem fonte inutil p/ audio
+            // (ideia adaptada do JOTV 1.0.35, Apache-2.0): so fonte direta
+            // fornece audio; torrent/debrid nao resolvido some da lista em
+            // vez de aparecer morto. Calculado aqui fora da LazyColumn
+            // porque displayAddonName() e @Composable.
+            val audioGroups: List<Pair<String, List<StreamItem>>> = if (audioMode) {
+                val grouped = streams
+                    .filter { it.playableDirectUrl != null }
+                    .groupBy { it.addonId }
+                    .values
+                val result = mutableListOf<Pair<String, List<StreamItem>>>()
+                for (group in grouped) {
+                    result += group.first().displayAddonName() to group
+                }
+                result
+            } else {
+                emptyList()
+            }
             val formatStreamSize = rememberStreamSizeLabelFormat()
             CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
             LazyColumn(
@@ -151,15 +169,6 @@ internal fun PlayerStreamList(
                     }
                 }
                 if (audioMode) {
-                    // Lista do som agrupada por addon, sem fonte inutil p/ audio
-                    // (ideia adaptada do JOTV 1.0.35, Apache-2.0): so fonte
-                    // direta fornece audio; torrent/debrid nao resolvido some
-                    // da lista em vez de aparecer morto.
-                    val audioGroups = streams
-                        .filter { it.playableDirectUrl != null }
-                        .groupBy { it.addonId }
-                        .values
-                        .map { group -> group.first().displayAddonName() to group }
                     if (audioGroups.isEmpty() && !streamsUiState.isAnyLoading) {
                         item(key = "audio_none") {
                             Text(
