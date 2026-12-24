@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_catchup_section">Reposição</string>
+    <string name="live_tv_catchup_replay">Ver reposição</string>
+    <string name="live_tv_catchup_watch_from_start">Ver desde o início</string>
+    <string name="live_tv_catchup_unavailable">Esta reposição não está disponível no seu fornecedor</string>
+</resources>

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.core.ui.NuvioToastController
+import nuvio.composeapp.generated.resources.live_tv_catchup_unavailable
 import nuvio.composeapp.generated.resources.live_tv_refresh_channels_done
 import nuvio.composeapp.generated.resources.live_tv_refresh_done
 import nuvio.composeapp.generated.resources.live_tv_refresh_failed
@@ -333,6 +334,19 @@ fun LiveTvScreen(
     }
     val playFromAllChannels: (LiveTvChannel) -> Unit = { channel ->
         playChannel(channel, uiState.channels)
+    }
+
+    // Reprise (catch-up): programa passado/do início pelo caminho VOD.
+    val catchupScope = rememberCoroutineScope()
+    val playCatchup: (LiveTvChannel, LiveTvEpgProgram) -> Unit = { channel, program ->
+        catchupScope.launch {
+            val playback = LiveTvRepository.catchupPlayback(channel, program)
+            if (playback != null) {
+                onVodClick(playback)
+            } else {
+                NuvioToastController.show(getString(Res.string.live_tv_catchup_unavailable))
+            }
+        }
     }
 
     // Lembretes de programa -------------------------------------------------
@@ -907,10 +921,12 @@ fun LiveTvScreen(
                         nowMillis = epgNowMillis,
                         onChannelClick = { channel -> playChannel(channel, guideChannels) },
                         onProgramClick = { channel, program ->
-                            if (program.isAiringAt(epgNowMillis)) {
-                                playChannel(channel, guideChannels)
-                            } else {
-                                guideChannelId = channel.id
+                            when {
+                                program.isAiringAt(epgNowMillis) ->
+                                    playChannel(channel, guideChannels)
+                                channel.isCatchupAvailable(program, epgNowMillis) ->
+                                    playCatchup(channel, program)
+                                else -> guideChannelId = channel.id
                             }
                         },
                     )
@@ -1121,6 +1137,10 @@ fun LiveTvScreen(
                 },
                 hasReminder = { program -> hasReminder(guideChannel, program) },
                 onReminderClick = { program -> toggleReminder(guideChannel, program) },
+                onCatchupClick = { program ->
+                    guideChannelId = null
+                    playCatchup(guideChannel, program)
+                },
                 onDismiss = { guideChannelId = null },
             )
         }

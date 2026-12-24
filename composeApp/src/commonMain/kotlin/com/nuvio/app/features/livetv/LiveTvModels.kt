@@ -21,8 +21,30 @@ data class LiveTvChannel(
     val addonMetaId: String? = null,
     // Cópias do mesmo canal (duplicados agrupados): fila do failover.
     val alternates: List<LiveTvChannel> = emptyList(),
+    // Arquivo/catch-up declarado pela própria fonte; null = sem reprise.
+    val catchup: LiveTvCatchup? = null,
 ) {
     val isAddonChannel: Boolean get() = addonManifestUrl != null && addonMetaId != null
+}
+
+/**
+ * Arquivo (catch-up) declarado pela fonte do canal. [type] é o formato
+ * declarado: "xc"/"xtream", "default"/"append" (template em [source]),
+ * "shift"/"timeshift", "flussonic" ou "stalker". [days] é a janela de
+ * arquivo em dias; [correctionHours] é o catchup-correction da playlist;
+ * [serverTimezone] é o fuso do servidor Xtream quando o painel informa.
+ */
+data class LiveTvCatchup(
+    val type: String,
+    val source: String? = null,
+    val days: Int = 1,
+    val correctionHours: Double = 0.0,
+    val serverTimezone: String? = null,
+) {
+    companion object {
+        const val TYPE_STALKER = "stalker"
+        const val TYPE_XTREAM = "xc"
+    }
 }
 
 data class LiveTvEpgProgram(
@@ -31,6 +53,9 @@ data class LiveTvEpgProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    // Stalker: id do programa no arquivo do portal, só quando o portal
+    // marcou o programa como arquivado (mark_archive). Sem isso, sem reprise.
+    val archiveProgramId: String? = null,
 ) {
     fun isAiringAt(timeMillis: Long): Boolean = timeMillis in startMillis until endMillis
 

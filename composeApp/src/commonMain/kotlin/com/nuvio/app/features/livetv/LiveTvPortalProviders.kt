@@ -27,7 +27,7 @@ internal suspend fun fetchXtreamChannels(settings: LiveTvXtreamSettings): List<L
         val id = item.string("category_id") ?: item.string("id") ?: return@mapNotNull null
         id to (item.string("category_name") ?: item.string("name") ?: id)
     }.toMap()
-    val extension = xtreamLiveExtension(normalized)
+    val (extension, serverTimezone) = xtreamLiveFormat(normalized)
     return xtreamRequest(normalized, "get_live_streams").arrayOrEmpty().mapIndexedNotNull { index, element ->
         val item = element as? JsonObject ?: return@mapIndexedNotNull null
         val name = item.string("name") ?: return@mapIndexedNotNull null
@@ -46,29 +46,51 @@ internal suspend fun fetchXtreamChannels(settings: LiveTvXtreamSettings): List<L
             headers = streamRequestHeaders,
             streamType = extension,
             epgId = item.string("epg_channel_id"),
+            catchup = item.xtreamCatchup(serverTimezone),
         )
     }.distinctBy { it.streamUrl }
 }
 
 /**
- * The live format the account may play: MPEG-TS unless the panel only allows HLS. A panel serves
- * a format the account is not allowed as an error or an endless wait, whatever the stream's own
- * `container_extension` says.
+ * The live format the account may play (MPEG-TS unless the panel only allows
+ * HLS) and the server time zone, from the same login call. A panel serves a
+ * format the account is not allowed as an error or an endless wait, whatever
+ * the stream's own `container_extension` says. The time zone matters for
+ * catch-up: the /timeshift/ stamp is written in server time.
  */
-private suspend fun xtreamLiveExtension(settings: LiveTvXtreamSettings): String {
-    val formats = try {
-        val url = "${settings.serverUrl}/player_api.php?username=${settings.username.encodeURLParameter()}&password=${settings.password.encodeURLParameter()}"
-        val login = portalJson.parseToJsonElement(httpGetTextWithHeaders(url, playlistRequestHeaders)) as? JsonObject
-        ((login?.get("user_info") as? JsonObject)?.get("allowed_output_formats") as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() }
-            .orEmpty()
+private suspend fun xtreamLiveFormat(settings: LiveTvXtreamSettings): Pair<String, String?> {
+    val login = try {
+        val url = "${settings.serverUrl}/player_api.php?username=${settings.username.encodeURLParameter()}" +
+            "&password=${settings.password.encodeURLParameter()}"
+        portalJson.parseToJsonElement(httpGetTextWithHeaders(url, playlistRequestHeaders)) as? JsonObject
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {
-        emptyList()
+        null
     }
-    return if (formats.isEmpty() || "ts" in formats || "m3u8" !in formats) "ts" else "m3u8"
+    val formats = ((login?.get("user_info") as? JsonObject)?.get("allowed_output_formats") as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() }
+        .orEmpty()
+    val extension = if (formats.isEmpty() || "ts" in formats || "m3u8" !in formats) "ts" else "m3u8"
+    val timezone = (login?.get("server_info") as? JsonObject)?.string("timezone")
+        ?: (login?.get("user_info") as? JsonObject)?.string("timezone")
+    return extension to timezone
 }
+
+/** Catch-up só onde o painel declara arquivo: tv_archive ligado e janela > 0 dias. */
+private fun JsonObject.xtreamCatchup(serverTimezone: String?): LiveTvCatchup? {
+    val days = string("tv_archive_duration")?.toIntOrNull() ?: return null
+    if (!flag("tv_archive") || days <= 0) return null
+    return LiveTvCatchup(
+        type = LiveTvCatchup.TYPE_XTREAM,
+        days = days,
+        serverTimezone = serverTimezone,
+    )
+}
+
+/** Flag de painel: "1"/"true"/"yes" (número ou booleano no JSON também). */
+private fun JsonObject.flag(key: String): Boolean =
+    string(key)?.lowercase() in setOf("1", "true", "yes")
 
 internal fun xtreamEpgUrl(settings: LiveTvXtreamSettings): String {
     val normalized = settings.normalized()
@@ -117,6 +139,7 @@ internal suspend fun fetchStalkerChannels(settings: LiveTvStalkerSettings): List
                 headers = stalkerHeaders(session.settings, session.token),
                 stalkerCommand = command,
                 epgId = item.string("xmltv_id"),
+                catchup = item.stalkerCatchup(),
             ).also(channels::add)
         }
     }
@@ -143,6 +166,7 @@ internal suspend fun fetchStalkerEpgGuide(
                 endMillis = stop,
                 description = item.string("descr"),
                 category = item.string("category"),
+                archiveProgramId = item.archiveProgramId(),
             )
         }.orEmpty()
             .filter { it.endMillis >= windowStartMillis && it.startMillis <= windowEndMillis }
@@ -161,6 +185,57 @@ internal suspend fun preparePortalChannelForPlayback(channel: LiveTvChannel, set
         streamUrl = url?.takeIf(String::isNotBlank) ?: channel.streamUrl,
         headers = channel.headers + stalkerHeaders(session.settings, session.token),
     )
+}
+
+/** Catch-up só onde o portal declara arquivo no canal: tv_archive + janela > 0 dias. */
+private fun JsonObject.stalkerCatchup(): LiveTvCatchup? {
+    val days = (string("tv_archive_duration") ?: string("archive_duration"))?.toIntOrNull() ?: return null
+    val enabled = flag("tv_archive") || flag("allow_tv_archive") || flag("archive")
+    if (!enabled || days <= 0) return null
+    return LiveTvCatchup(type = LiveTvCatchup.TYPE_STALKER, days = days)
+}
+
+/**
+ * Id do programa no arquivo, só quando o portal marcou o programa como
+ * arquivado (mark_archive/is_archive/archive). Sem marca, sem reprise —
+ * mesmo em canal com arquivo.
+ */
+private fun JsonObject.archiveProgramId(): String? {
+    val marked = flag("mark_archive") || flag("is_archive") || flag("archive")
+    if (!marked) return null
+    return (string("id") ?: string("program_id"))
+        ?.takeIf { id -> id.length <= 256 && id.all { it.isLetterOrDigit() && it.code < 128 || it == '_' || it == '-' } }
+}
+
+/**
+ * Resolve a reprise de um programa arquivado no portal: create_link do
+ * tv_archive com o comando do arquivo (auto /media/<id>.mpg), como os
+ * clientes Stalker fazem. Devolve URL + headers da sessão; a URL nunca
+ * vai pro log.
+ */
+internal suspend fun prepareStalkerArchiveForPlayback(
+    archiveProgramId: String,
+    settings: LiveTvStalkerSettings,
+): Pair<String, Map<String, String>>? {
+    val session = stalkerSession(settings.normalized())
+    val result = stalkerRequest(
+        session.settings,
+        session.token,
+        "tv_archive",
+        "create_link",
+        mapOf(
+            "cmd" to "auto /media/$archiveProgramId.mpg",
+            "series" to "",
+            "forced_storage" to "",
+            "disable_ad" to "0",
+            "download" to "0",
+        ),
+    ).js()
+    val url = (result.string("cmd") ?: result.string("url") ?: result.string("stream_url"))
+        ?.playableUrl()
+        ?.takeIf(String::isNotBlank)
+        ?: return null
+    return url to stalkerHeaders(session.settings, session.token)
 }
 
 private suspend fun stalkerSession(settings: LiveTvStalkerSettings): StalkerSession {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_catchup_section">Reprise</string>
+    <string name="live_tv_catchup_replay">Assistir reprise</string>
+    <string name="live_tv_catchup_watch_from_start">Assistir do início</string>
+    <string name="live_tv_catchup_unavailable">Essa reprise não está disponível na sua lista</string>
+</resources>

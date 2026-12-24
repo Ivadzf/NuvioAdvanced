@@ -444,6 +444,55 @@ object LiveTvRepository {
         return playable
     }
 
+    /**
+     * Reprise de um programa passado (ou do início do que está no ar), pelo
+     * caminho VOD existente — posição e seek dentro do programa, com os
+     * headers da fonte. Null quando a fonte não declara arquivo, o programa
+     * está fora da janela ou a URL não monta/resolve. A URL montada nunca
+     * vai pro log (no Xtream ela carrega a credencial).
+     */
+    suspend fun catchupPlayback(channel: LiveTvChannel, program: LiveTvEpgProgram): LiveTvVodPlayback? {
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        logCatchupRequest(channel, program, nowMillis)
+        val copy = channel.catchupCopy()
+        if (copy == null || !channel.isCatchupAvailable(program, nowMillis)) {
+            logCatchupFailure(copy?.catchup?.type, null)
+            return null
+        }
+        return try {
+            val (streamUrl, headers) = if (copy.catchup?.type == LiveTvCatchup.TYPE_STALKER) {
+                val archiveId = program.archiveProgramId ?: return null
+                prepareStalkerArchiveForPlayback(archiveId, _uiState.value.stalkerSettings)
+                    ?: run {
+                        logCatchupFailure(LiveTvCatchup.TYPE_STALKER, null)
+                        return null
+                    }
+            } else {
+                val url = buildLiveTvCatchupUrl(copy, program, nowMillis) ?: run {
+                    logCatchupFailure(copy.catchup?.type, null)
+                    return null
+                }
+                url to copy.headers
+            }
+            PlaybackDrmRegistry.register(streamUrl, copy.drm)
+            LiveTvVodPlayback(
+                id = "catchup:${copy.id}:${program.startMillis}",
+                title = copy.name,
+                streamUrl = streamUrl,
+                headers = headers,
+                streamType = streamUrl.substringBefore('?').substringAfterLast('.', "")
+                    .takeIf(String::isNotBlank),
+                posterUrl = copy.logoUrl,
+                episodeTitle = program.title,
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Throwable) {
+            logCatchupFailure(copy.catchup?.type, error)
+            null
+        }
+    }
+
     fun refresh() {
         ensureLoaded()
         val currentState = _uiState.value
@@ -952,6 +1001,12 @@ internal fun parseM3uPlaylist(
     playlist: LiveTvPlaylist? = null,
 ): List<LiveTvChannel> {
     val channels = mutableListOf<LiveTvChannel>()
+    // Declaração no cabeçalho #EXTM3U vale pros canais sem declaração própria.
+    val headerCatchup = payload.lineSequence()
+        .map(String::trim)
+        .firstOrNull(String::isNotBlank)
+        ?.takeIf { it.startsWith("#EXTM3U", ignoreCase = true) }
+        ?.let(::parseM3uCatchup)
     var pendingInfo: M3uInfo? = null
     val pendingHeaders = LinkedHashMap<String, String>()
     var pendingStreamType: String? = null
@@ -1000,6 +1055,7 @@ internal fun parseM3uPlaylist(
                         streamType = pendingStreamType,
                         epgId = info?.epgId?.takeIf(String::isNotBlank),
                         drm = pendingDrm.build(),
+                        catchup = if (info?.catchupOff == true) null else info?.catchup ?: headerCatchup,
                     )
                     pendingInfo = null
                     pendingHeaders.clear()
@@ -1018,6 +1074,9 @@ private data class M3uInfo(
     val group: String?,
     val epgId: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    val catchup: LiveTvCatchup? = null,
+    // catchup="0"/"false" explicito: vence o padrao do cabecalho.
+    val catchupOff: Boolean = false,
 )
 
 private fun parseExtInf(line: String): M3uInfo {
@@ -1042,7 +1101,56 @@ private fun parseExtInf(line: String): M3uInfo {
         group = readM3uAttribute(line, "group-title"),
         epgId = readM3uAttribute(line, "tvg-id"),
         headers = headers,
+        catchup = parseM3uCatchup(line),
+        catchupOff = isM3uCatchupOff(line),
     )
+}
+
+private val M3U_CATCHUP_OFF = setOf("0", "false", "none", "no", "off")
+
+/**
+ * Catch-up declarado no M3U (#EXTINF ou cabeçalho #EXTM3U): catchup /
+ * catchup-type (default, append, shift, flussonic, xc...), catchup-days,
+ * catchup-source (template), catchup-correction e a forma timeshift
+ * (timeshift="7" = 7 dias). Sem declaração — ou desligado
+ * (0/false/none) — null: nenhuma promessa de reprise na tela.
+ */
+internal fun isM3uCatchupOff(line: String): Boolean {
+    val type = (readM3uAttributeValue(line, "catchup") ?: readM3uAttributeValue(line, "catchup-type"))
+        ?.trim()?.lowercase()
+    return type in M3U_CATCHUP_OFF
+}
+
+internal fun parseM3uCatchup(line: String): LiveTvCatchup? {
+    val source = readM3uAttribute(line, "catchup-source")?.takeIf(String::isNotBlank)
+    val timeshift = readM3uAttributeValue(line, "timeshift")
+    var type = (readM3uAttributeValue(line, "catchup") ?: readM3uAttributeValue(line, "catchup-type"))
+        ?.trim()?.lowercase()?.takeIf(String::isNotBlank)
+    if (type in M3U_CATCHUP_OFF) return null
+    if (type == null && timeshift != null) type = "shift"
+    if (type == null && source != null) type = "default"
+    if (type == null) return null
+    // catchup="1" declara sem dizer o formato: com template é default,
+    // sem template o shift/Xtream resolve pela URL.
+    if (type in setOf("1", "true", "yes")) type = if (source != null) "default" else "shift"
+    val days = readM3uAttributeValue(line, "catchup-days")?.toIntOrNull()
+        ?: readM3uAttributeValue(line, "timeshift-days")?.toIntOrNull()
+        ?: timeshift?.toIntOrNull()?.takeIf { it > 0 }
+        ?: 1
+    if (days <= 0) return null
+    return LiveTvCatchup(
+        type = type,
+        source = source,
+        days = days,
+        correctionHours = readM3uAttributeValue(line, "catchup-correction")?.toDoubleOrNull() ?: 0.0,
+    )
+}
+
+/** Atributo M3U com ou sem aspas (catchup=7 aparece sem aspas em lista real). */
+private fun readM3uAttributeValue(line: String, key: String): String? {
+    readM3uAttribute(line, key)?.let { return it }
+    val regex = Regex("""(?i)(?:^|[\s,])""" + Regex.escape(key) + """=([^\s,"]+)""")
+    return regex.find(line)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotBlank)
 }
 
 private fun extInfNameDelimiterIndex(line: String): Int {

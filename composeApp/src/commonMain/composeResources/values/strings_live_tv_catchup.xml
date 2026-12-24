@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_catchup_section">Replay</string>
+    <string name="live_tv_catchup_replay">Watch replay</string>
+    <string name="live_tv_catchup_watch_from_start">Watch from the start</string>
+    <string name="live_tv_catchup_unavailable">This replay is not available from your provider</string>
+</resources>

@@ -29,6 +29,16 @@ private data class CachedLiveTvChannel(
     val stalkerCommand: String? = null,
     val epgId: String? = null,
     val drm: CachedPlaybackDrm? = null,
+    val catchup: CachedLiveTvCatchup? = null,
+)
+
+@Serializable
+private data class CachedLiveTvCatchup(
+    val type: String,
+    val source: String? = null,
+    val days: Int = 1,
+    val correctionHours: Double = 0.0,
+    val serverTimezone: String? = null,
 )
 
 @Serializable
@@ -71,6 +81,7 @@ private data class CachedLiveTvProgram(
     val endMillis: Long,
     val description: String? = null,
     val category: String? = null,
+    val archiveProgramId: String? = null,
 )
 
 @Serializable
@@ -115,6 +126,15 @@ internal object LiveTvCacheStore {
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
                     drm = channel.drm?.toPlaybackDrm(),
+                    catchup = channel.catchup?.let { cached ->
+                        LiveTvCatchup(
+                            type = cached.type,
+                            source = cached.source,
+                            days = cached.days,
+                            correctionHours = cached.correctionHours,
+                            serverTimezone = cached.serverTimezone,
+                        )
+                    },
                 )
             },
         )
@@ -140,6 +160,15 @@ internal object LiveTvCacheStore {
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
                         drm = channel.drm?.toCached(),
+                        catchup = channel.catchup?.let { catchup ->
+                            CachedLiveTvCatchup(
+                                type = catchup.type,
+                                source = catchup.source,
+                                days = catchup.days,
+                                correctionHours = catchup.correctionHours,
+                                serverTimezone = catchup.serverTimezone,
+                            )
+                        },
                     )
                 },
             )
@@ -161,6 +190,7 @@ internal object LiveTvCacheStore {
                         endMillis = program.endMillis,
                         description = program.description,
                         category = program.category,
+                        archiveProgramId = program.archiveProgramId,
                     )
                 }
             },
@@ -180,6 +210,7 @@ internal object LiveTvCacheStore {
                             endMillis = program.endMillis,
                             description = program.description,
                             category = program.category,
+                            archiveProgramId = program.archiveProgramId,
                         )
                     }
                 },
@@ -191,9 +222,10 @@ internal object LiveTvCacheStore {
 
 /**
  * Bumped when the channel list is read differently, so lists saved by an older version are
- * loaded again (3: VLC's user agent by default, Xtream panel links in the account's format).
+ * loaded again (3: VLC's user agent by default, Xtream panel links in the account's format;
+ * 5: catch-up declaration per channel).
  */
-private const val ChannelsCacheFormat = 4
+private const val ChannelsCacheFormat = 5
 
 internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildString {
     append("v").append(ChannelsCacheFormat).append(';')

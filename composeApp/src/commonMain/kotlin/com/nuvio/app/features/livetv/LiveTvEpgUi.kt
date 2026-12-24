@@ -58,6 +58,9 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_button_play
+import nuvio.composeapp.generated.resources.live_tv_catchup_replay
+import nuvio.composeapp.generated.resources.live_tv_catchup_section
+import nuvio.composeapp.generated.resources.live_tv_catchup_watch_from_start
 import nuvio.composeapp.generated.resources.live_tv_epg_guide_title
 import nuvio.composeapp.generated.resources.live_tv_epg_minutes_left
 import nuvio.composeapp.generated.resources.live_tv_epg_next
@@ -203,11 +206,19 @@ fun LiveTvEpgGuideSheet(
     onDismiss: () -> Unit,
     hasReminder: (LiveTvEpgProgram) -> Boolean = { false },
     onReminderClick: (LiveTvEpgProgram) -> Unit = {},
+    onCatchupClick: (LiveTvEpgProgram) -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
     val upcoming = remember(programs, nowMillis) { programs.upcomingPrograms(nowMillis) }
+    // Reprise: programas passados que a fonte arquiva, mais recente primeiro.
+    // Canal sem arquivo declarado não mostra seção nem botão nenhum.
+    val replayablePast = remember(channel, programs, nowMillis) {
+        programs
+            .filter { it.endMillis <= nowMillis && channel.isCatchupAvailable(it, nowMillis) }
+            .sortedByDescending { it.startMillis }
+    }
     val dismiss: () -> Unit = {
         coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
     }
@@ -293,7 +304,7 @@ fun LiveTvEpgGuideSheet(
             }
         }
         NuvioBottomSheetDivider()
-        if (upcoming.isEmpty()) {
+        if (upcoming.isEmpty() && replayablePast.isEmpty()) {
             Text(
                 text = stringResource(Res.string.live_tv_epg_no_programs),
                 style = MaterialTheme.typography.bodyMedium,
@@ -313,6 +324,28 @@ fun LiveTvEpgGuideSheet(
                     bottom = 28.dp,
                 ),
             ) {
+                if (replayablePast.isNotEmpty()) {
+                    item(key = "catchup-section") {
+                        Text(
+                            text = stringResource(Res.string.live_tv_catchup_section),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.colors.textMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                    items(
+                        items = replayablePast,
+                        key = { program -> "catchup:${program.startMillis}:${program.title}" },
+                    ) { program ->
+                        LiveTvEpgProgramRow(
+                            program = program,
+                            nowMillis = nowMillis,
+                            catchupLabel = stringResource(Res.string.live_tv_catchup_replay),
+                            onCatchupClick = { onCatchupClick(program) },
+                        )
+                    }
+                }
                 items(
                     items = upcoming,
                     key = { program -> "${program.startMillis}:${program.title}" },
@@ -322,6 +355,16 @@ fun LiveTvEpgGuideSheet(
                         nowMillis = nowMillis,
                         hasReminder = hasReminder(program),
                         onReminderClick = { onReminderClick(program) },
+                        // No ar com arquivo: assistir do início.
+                        catchupLabel = if (
+                            program.isAiringAt(nowMillis) &&
+                            channel.isCatchupAvailable(program, nowMillis)
+                        ) {
+                            stringResource(Res.string.live_tv_catchup_watch_from_start)
+                        } else {
+                            null
+                        },
+                        onCatchupClick = { onCatchupClick(program) },
                     )
                 }
             }
@@ -335,6 +378,8 @@ private fun LiveTvEpgProgramRow(
     nowMillis: Long,
     hasReminder: Boolean = false,
     onReminderClick: () -> Unit = {},
+    catchupLabel: String? = null,
+    onCatchupClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val isLive = program.isAiringAt(nowMillis)
@@ -359,7 +404,11 @@ private fun LiveTvEpgProgramRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = liveTvEpgTimeRange(program),
+                    text = if (program.endMillis <= nowMillis) {
+                        "${formatLiveTvEpgDayTime(program.startMillis, nowMillis)} – ${formatLiveTvEpgTime(program.endMillis)}"
+                    } else {
+                        liveTvEpgTimeRange(program)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isLive) tokens.colors.accent else tokens.colors.textMuted,
                     fontWeight = FontWeight.SemiBold,
@@ -453,6 +502,32 @@ private fun LiveTvEpgProgramRow(
                     color = tokens.colors.textMuted,
                     maxLines = 1,
                 )
+            }
+            if (catchupLabel != null) {
+                Surface(
+                    onClick = onCatchupClick,
+                    color = tokens.colors.overlaySelected,
+                    shape = tokens.shapes.chip,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = tokens.colors.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = catchupLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tokens.colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
             if (hasDescription) {
                 Text(
