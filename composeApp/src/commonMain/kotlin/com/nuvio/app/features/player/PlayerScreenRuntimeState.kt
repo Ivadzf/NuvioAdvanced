@@ -133,6 +133,8 @@ internal class PlayerScreenRuntime(
     var activeSourceUrl by mutableStateOf(sourceUrl)
     var selectedPlayerQualityId by mutableStateOf<String?>(null)
     var activeSourceAudioUrl by mutableStateOf(sourceAudioUrl)
+    // Lote 4: nome da fonte que fornece o áudio externo (só exibido com activeSourceAudioUrl).
+    var activeAudioStreamLabel by mutableStateOf<String?>(null)
 
     var activePlaybackSourceUrl by mutableStateOf<String?>(
         if (shouldResolveInitialPlayerQuality) null else sourceUrl,

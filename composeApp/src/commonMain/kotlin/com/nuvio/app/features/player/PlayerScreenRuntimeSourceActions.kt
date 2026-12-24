@@ -302,6 +302,7 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = emptyMap()
     activeSourceResponseHeaders = emptyMap()
     activeStreamType = null
@@ -368,6 +369,7 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     // A torrent is never an auto-selected source here, so the episode has nothing to fall back from.
     restartSourceFallback(activeSourceUrl, autoSelection = null)
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = emptyMap()
     activeSourceResponseHeaders = emptyMap()
     activeStreamType = null
@@ -412,6 +414,7 @@ private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChann
     activeSourceUrl = channel.streamUrl
     activePlaybackSourceUrl = channel.streamUrl
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = sanitizePlaybackHeaders(channel.headers)
     activeSourceResponseHeaders = emptyMap()
     activeStreamTitle = channel.name
@@ -511,6 +514,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
@@ -539,6 +543,47 @@ internal fun PlayerScreenRuntime.switchToSource(
             "requestHeaders=${InAppLogger.headerKeys(activeSourceHeaders)} " +
             "responseOverrides=${InAppLogger.headerKeys(activeSourceResponseHeaders)}",
     )
+}
+
+/**
+ * Lote 4 — áudio de outra fonte: mantém o vídeo atual e usa só o áudio de [stream]
+ * (sourceAudioUrl: Exo mescla as fontes, mpv faz audio-add), retomando na posição atual.
+ * Só fonte direta serve; torrent/debrid não resolvido não tem URL pra entregar ao motor.
+ * Trocar a fonte de vídeo ou de episódio limpa o áudio externo (switchToSource e afins).
+ */
+internal fun PlayerScreenRuntime.useStreamAsAudio(stream: StreamItem) {
+    val url = stream.playableDirectUrl ?: return
+    if (url == activeSourceAudioUrl) {
+        showSourcesPanel = false
+        controlsVisible = true
+        return
+    }
+    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    activeInitialProgressFraction = null
+    activeSourceAudioUrl = url
+    activeAudioStreamLabel = listOf(stream.addonName, stream.streamLabel)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" · ")
+    showSourcesPanel = false
+    controlsVisible = true
+    InAppLogger.info(
+        "Player/Source",
+        "audio source addon=${stream.addonName} addonId=${stream.addonId} stream=${stream.streamLabel} " +
+            "url=${InAppLogger.redactUrl(url)} positionMs=$activeInitialPositionMs",
+    )
+}
+
+/** Volta ao áudio original da fonte de vídeo, retomando na posição atual. */
+internal fun PlayerScreenRuntime.clearExternalAudioSource() {
+    if (activeSourceAudioUrl == null) return
+    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    activeInitialProgressFraction = null
+    activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
+    showSourcesPanel = false
+    controlsVisible = true
+    InAppLogger.info("Player/Source", "audio source cleared positionMs=$activeInitialPositionMs")
 }
 
 /**
@@ -621,6 +666,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     activeSourceUrl = url
     restartSourceFallback(url, autoSelection)
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
@@ -672,6 +718,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(
     activeSourceUrl = localFileUri
     restartSourceFallback(activeSourceUrl, autoSelection = null)
     activeSourceAudioUrl = null
+    activeAudioStreamLabel = null
     activeSourceHeaders = emptyMap()
     activeSourceResponseHeaders = emptyMap()
     activeStreamType = null
