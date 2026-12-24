@@ -32,7 +32,8 @@ internal fun groupLiveTvDuplicates(channels: List<LiveTvChannel>): List<LiveTvCh
     // estavam: percorre a lista e emite o grupo na primeira cópia.
     val emitted = HashSet<String>()
     val result = ArrayList<LiveTvChannel>(groups.size + singles)
-    channels.forEachIndexed { index, channel ->
+    for (index in channels.indices) {
+        val channel = channels[index]
         val key = keys[index]
         if (key.isBlank()) {
             result += channel

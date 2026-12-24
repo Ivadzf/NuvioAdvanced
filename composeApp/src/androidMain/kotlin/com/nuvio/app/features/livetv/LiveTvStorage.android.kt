@@ -19,7 +19,7 @@ actual object LiveTvStorage {
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
     private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
     private const val epgOverridesBlobKey = "epg_overrides_blob"
-    private const val groupDuplicatesEnabledKey = "addon_channels_enabled"
+    private const val addonChannelsEnabledKey = "addon_channels_enabled"
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
 
     private var preferences: SharedPreferences? = null
