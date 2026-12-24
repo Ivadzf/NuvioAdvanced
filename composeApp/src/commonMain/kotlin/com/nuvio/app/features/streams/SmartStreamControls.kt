@@ -118,20 +118,18 @@ internal fun rememberSmartStreams(
     val result = computed?.takeIf { it.first == listState.selectedFilter }?.second
     // Sonda o topo da lista ordenada pelo declarado: é quem pode estar
     // mentindo na qualidade. Cache por URL faz isso terminar sozinho.
-    var probedGroupsKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(result, settings.verifyRealQuality) {
-        if (!settings.verifyRealQuality || result == null) return@LaunchedEffect
-        // Um lote por conjunto de grupos: recomputar após a sondagem não
-        // dispara o próximo lote; grupo novo chegando, sim.
-        val groupsKey = allState.groups.joinToString("|") { "${it.addonId}:${it.streams.size}" }
-        if (probedGroupsKey == groupsKey) return@LaunchedEffect
-        probedGroupsKey = groupsKey
-        val top = buildList {
-            result.best?.stream?.let { add(it) }
-            addAll(result.sortedStreams.orEmpty())
-            if (isEmpty()) addAll(allState.groups.flatMap { it.streams })
+    // Lote 4: enfileirar é barato e deduplica dentro do probe, que roda em
+    // escopo próprio — recompute não cancela mais a sondagem (era o bug do
+    // Lote 3: o lote morria no primeiro recompute e nunca redisparava).
+    // Topo ordenado primeiro, depois o resto da lista inteira.
+    LaunchedEffect(result, allState, settings.verifyRealQuality) {
+        if (!settings.verifyRealQuality) return@LaunchedEffect
+        val ordered = buildList {
+            result?.best?.stream?.let { add(it) }
+            addAll(result?.sortedStreams.orEmpty())
+            addAll(allState.groups.flatMap { it.streams })
         }
-        StreamQualityProbe.probeTop(top)
+        StreamQualityProbe.enqueue(ordered)
     }
     return SmartStreamsState(result, settings, device)
 }
@@ -1054,6 +1052,7 @@ internal fun LazyListScope.smartSortedStreamSection(
             streamCardRenderKey(sectionKey = "smart", sourceIndex = 0, itemIndex = index, stream = stream)
         },
     ) { _, stream ->
+        val pendingUrls by StreamQualityProbe.pending.collectAsStateWithLifecycle()
         val isSelectable = stream.isSelectableForPlayback(debridEnabled)
         val isUnsupportedTorrentStream =
             stream.needsLocalDebridResolve &&
@@ -1067,7 +1066,12 @@ internal fun LazyListScope.smartSortedStreamSection(
             showAddonLogo = showAddonLogo,
             badgePlacement = badgePlacement,
             isCurrent = stream == bestStream,
-            currentLabel = if (stream == bestStream) stringResource(Res.string.smart_streams_best_match) else null,
+            currentLabel = when {
+                stream != bestStream -> null
+                stream.playableDirectUrl in pendingUrls ->
+                    stringResource(Res.string.smart_streams_verifying_quality)
+                else -> stringResource(Res.string.smart_streams_best_match)
+            },
             showLastUsedWhenCurrent = true,
             onClick = {
                 if (isSelectable) {

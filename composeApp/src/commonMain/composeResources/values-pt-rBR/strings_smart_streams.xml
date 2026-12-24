@@ -87,6 +87,7 @@
     <string name="smart_streams_reason_language">Áudio em %1$s, seu idioma preferido</string>
     <string name="settings_smart_sorting_title">Ordenação inteligente</string>
     <string name="settings_smart_sorting_description">Mostra a ordenação, os filtros e o Reproduzir a melhor para este aparelho do Smart Streams na tela de fontes. Quando desligado, as fontes mantêm a ordem dos addons. A reprodução automática inteligente continua funcionando.</string>
+    <string name="smart_streams_verifying_quality">Verificando qualidade…</string>
     <string name="smart_streams_verify_quality">Verificar qualidade real</string>
     <string name="smart_streams_verify_quality_description">Sonda as primeiras fontes e ordena pela resolução real, não pela declarada. Fonte que declara 1080p mas transmite 360p cai pra posição real.</string>
     <string name="streams_real_quality">%1$s real</string>
