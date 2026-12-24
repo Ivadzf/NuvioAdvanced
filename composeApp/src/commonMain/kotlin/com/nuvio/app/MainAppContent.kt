@@ -150,6 +150,7 @@ import com.nuvio.app.features.library.toggleLibraryWithFeedback
 import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.LiveTvSportsSectionRequest
 import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
@@ -1030,6 +1031,15 @@ internal fun MainAppContent(
                             )
                             navController.navigate(PlayerRoute(launchId = launchId))
                         }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    AppDeepLink.LiveTvSports -> {
+                        // Lembrete de jogo sem canal casado: abre a aba
+                        // de esportes do LiveTV.
+                        InAppLogger.info("App/DeepLink", "live tv sports")
+                        activateTab(AppScreenTab.LiveTv)
+                        LiveTvSportsSectionRequest.request()
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 

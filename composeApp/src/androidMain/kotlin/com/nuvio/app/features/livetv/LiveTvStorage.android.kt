@@ -22,6 +22,7 @@ actual object LiveTvStorage {
     private const val addonChannelsEnabledKey = "addon_channels_enabled"
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val programRemindersBlobKey = "program_reminders_blob"
+    private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -193,6 +194,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(programRemindersBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadSportsFollowedTeamsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(sportsFollowedTeamsBlobKey), null)
+
+    actual fun saveSportsFollowedTeamsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(sportsFollowedTeamsBlobKey), blob)
             ?.apply()
     }
 

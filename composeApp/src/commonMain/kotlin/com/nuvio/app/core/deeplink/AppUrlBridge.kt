@@ -31,6 +31,9 @@ internal sealed interface AppDeepLink {
     data class LiveTvChannel(
         val channelId: String,
     ) : AppDeepLink
+
+    /** Lembrete de jogo sem canal casado: abre a aba de esportes. */
+    data object LiveTvSports : AppDeepLink
 }
 
 internal object AppDeepLinkRepository {
@@ -77,6 +80,8 @@ fun buildLiveTvChannelDeepLinkUrl(channelId: String): String = buildString {
     append(channelId.trim().encodeURLParameter())
 }
 
+fun buildLiveTvSportsDeepLinkUrl(): String = "nuvio://live-tv?section=sports"
+
 internal fun parseAppDeepLink(url: String): AppDeepLink? {
     val parsedUrl = runCatching { Url(url) }.getOrNull() ?: return null
     val scheme = parsedUrl.protocol.name.lowercase()
@@ -115,6 +120,11 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "live-tv", "livetv" -> firstParameter(parsedUrl, "channelId", "channel_id", "id")
             ?.takeIf(String::isNotBlank)
             ?.let(AppDeepLink::LiveTvChannel)
+            ?: if (firstParameter(parsedUrl, "section")?.lowercase() == "sports") {
+                AppDeepLink.LiveTvSports
+            } else {
+                null
+            }
 
         "party" -> partyDeepLink(pathSegments.firstOrNull() ?: firstParameter(parsedUrl, "code"))
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_sports_my_teams">My teams</string>
+    <string name="live_tv_sports_follow_team">Follow %1$s</string>
+    <string name="live_tv_sports_unfollow_team">Unfollow %1$s</string>
+    <string name="live_tv_sports_team_followed">Following %1$s</string>
+    <string name="live_tv_sports_team_unfollowed">Unfollowed %1$s</string>
+    <string name="live_tv_sports_epg_match">from the guide</string>
+</resources>

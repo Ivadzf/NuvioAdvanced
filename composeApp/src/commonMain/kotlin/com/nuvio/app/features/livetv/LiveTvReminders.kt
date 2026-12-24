@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.deeplink.buildLiveTvChannelDeepLinkUrl
+import com.nuvio.app.core.deeplink.buildLiveTvSportsDeepLinkUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,11 @@ internal data class LiveTvProgramReminder(
     val programTitle: String,
     val startMillis: Long,
     val endMillis: Long,
+    /**
+     * Destino do toque quando nao e simplesmente o canal (lembrete de
+     * jogo: canal casado ou aba de esportes). Nulo = canal, como antes.
+     */
+    val deepLinkUrl: String? = null,
 ) {
     val id: String get() = liveTvReminderId(channelId, startMillis, programTitle)
 
@@ -105,10 +111,53 @@ internal object LiveTvRemindersRepository {
     suspend fun toggle(
         channel: LiveTvChannel,
         program: LiveTvEpgProgram,
+    ): LiveTvReminderToggleResult = toggleReminder(
+        LiveTvProgramReminder(
+            channelId = channel.id,
+            channelName = channel.name,
+            programTitle = program.title,
+            startMillis = program.startMillis,
+            endMillis = program.endMillis,
+        ),
+    )
+
+    /**
+     * Lembrete de jogo no mesmo sistema do lembrete de programa (aviso
+     * 5 min antes). Com canal casado, o toque abre o canal; sem canal,
+     * abre a aba de esportes. A chave e estavel por jogo, entao ligar/
+     * desligar nao depende de o casamento mudar depois.
+     */
+    suspend fun toggleGame(
+        event: LiveTvSportsEvent,
+        matchedChannel: LiveTvChannel?,
+    ): LiveTvReminderToggleResult = toggleReminder(
+        LiveTvProgramReminder(
+            channelId = "sports:${liveTvSportsEventKey(event)}",
+            channelName = matchedChannel?.name ?: event.league.label,
+            programTitle = liveTvSportsGameTitle(event),
+            startMillis = event.startMillis,
+            endMillis = event.startMillis + 3L * 60L * 60L * 1000L,
+            deepLinkUrl = matchedChannel?.let { buildLiveTvChannelDeepLinkUrl(it.id) }
+                ?: buildLiveTvSportsDeepLinkUrl(),
+        ),
+    )
+
+    fun hasGameReminder(event: LiveTvSportsEvent): Boolean {
+        ensureLoaded()
+        val id = liveTvReminderId(
+            "sports:${liveTvSportsEventKey(event)}",
+            event.startMillis,
+            liveTvSportsGameTitle(event),
+        )
+        return _reminders.value.any { it.id == id }
+    }
+
+    private suspend fun toggleReminder(
+        reminder: LiveTvProgramReminder,
     ): LiveTvReminderToggleResult = mutex.withLock {
         ensureLoaded()
         val nowMillis = Clock.System.now().toEpochMilliseconds()
-        val existing = reminderFor(channel.id, program)
+        val existing = _reminders.value.firstOrNull { it.id == reminder.id }
         if (existing != null) {
             val updated = _reminders.value.filterNot { it.id == existing.id }
             _reminders.value = updated
@@ -116,7 +165,7 @@ internal object LiveTvRemindersRepository {
             schedule(updated, nowMillis)
             return@withLock LiveTvReminderToggleResult.Removed
         }
-        if (program.startMillis <= nowMillis) {
+        if (reminder.startMillis <= nowMillis) {
             return@withLock LiveTvReminderToggleResult.AlreadyStarted
         }
         if (!LiveTvReminderPlatform.notificationsAuthorized() &&
@@ -124,13 +173,6 @@ internal object LiveTvRemindersRepository {
         ) {
             return@withLock LiveTvReminderToggleResult.PermissionDenied
         }
-        val reminder = LiveTvProgramReminder(
-            channelId = channel.id,
-            channelName = channel.name,
-            programTitle = program.title,
-            startMillis = program.startMillis,
-            endMillis = program.endMillis,
-        )
         val updated = (_reminders.value.filter { it.endMillis > nowMillis } + reminder)
             .distinctBy { it.id }
             .sortedBy { it.startMillis }
@@ -160,7 +202,7 @@ internal object LiveTvRemindersRepository {
                         formatLiveTvEpgTime(reminder.startMillis),
                     ),
                     triggerMillis = reminder.triggerMillis(nowMillis),
-                    deepLinkUrl = buildLiveTvChannelDeepLinkUrl(reminder.channelId),
+                    deepLinkUrl = reminder.deepLinkUrl ?: buildLiveTvChannelDeepLinkUrl(reminder.channelId),
                 )
             }
         runCatching { LiveTvReminderPlatform.scheduleReminders(requests) }
@@ -177,6 +219,7 @@ internal fun encodeLiveTvReminders(reminders: List<LiveTvProgramReminder>): Stri
             reminder.programTitle,
             reminder.startMillis.toString(),
             reminder.endMillis.toString(),
+            reminder.deepLinkUrl.orEmpty(),
         ).joinToString("\u001F") { escapeLiveTvReminderField(it) }
     }
 
@@ -195,6 +238,7 @@ internal fun decodeLiveTvReminders(blob: String): List<LiveTvProgramReminder> =
                 programTitle = fields.getOrNull(2).orEmpty(),
                 startMillis = startMillis,
                 endMillis = endMillis,
+                deepLinkUrl = fields.getOrNull(5)?.takeIf(String::isNotBlank),
             )
         }
         .distinctBy { it.id }
@@ -234,3 +278,11 @@ private fun unescapeLiveTvReminderField(value: String): String {
     }
     return builder.toString()
 }
+
+/** "Flamengo x Palmeiras" (ou o nome do evento, ex.: UFC 335). */
+internal fun liveTvSportsGameTitle(event: LiveTvSportsEvent): String =
+    if (event.competitors.size >= 2) {
+        event.competitors.joinToString(" x ") { it.name }
+    } else {
+        event.name
+    }

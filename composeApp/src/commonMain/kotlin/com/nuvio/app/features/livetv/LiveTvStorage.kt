@@ -34,4 +34,6 @@ internal expect object LiveTvStorage {
     fun saveGroupDuplicatesEnabled(enabled: Boolean)
     fun loadProgramRemindersBlob(): String?
     fun saveProgramRemindersBlob(blob: String)
+    fun loadSportsFollowedTeamsBlob(): String?
+    fun saveSportsFollowedTeamsBlob(blob: String)
 }

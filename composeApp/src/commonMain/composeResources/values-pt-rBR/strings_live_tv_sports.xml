@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_sports_my_teams">Meus times</string>
+    <string name="live_tv_sports_follow_team">Seguir %1$s</string>
+    <string name="live_tv_sports_unfollow_team">Deixar de seguir %1$s</string>
+    <string name="live_tv_sports_team_followed">Seguindo %1$s</string>
+    <string name="live_tv_sports_team_unfollowed">Você deixou de seguir %1$s</string>
+    <string name="live_tv_sports_epg_match">pela grade</string>
+    <string name="live_tv_sports_filter_live">Ao vivo</string>
+    <string name="live_tv_sports_live_badge">AO VIVO</string>
+    <string name="live_tv_sports_broadcast">TV: %1$s</string>
+    <string name="live_tv_sports_no_channels">Canal não identificado na sua lista</string>
+    <string name="live_tv_sports_empty_title">Sem eventos</string>
+    <string name="live_tv_sports_empty_message">Não há eventos ao vivo nem próximos agora.</string>
+    <string name="live_tv_sports_load_failed">Não deu pra carregar os esportes</string>
+</resources>

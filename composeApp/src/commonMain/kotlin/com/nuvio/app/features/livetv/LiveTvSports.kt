@@ -18,8 +18,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,7 +67,13 @@ import kotlinx.serialization.json.contentOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
+import nuvio.composeapp.generated.resources.live_tv_reminder_action
+import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
+import nuvio.composeapp.generated.resources.live_tv_sports_epg_match
+import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
+import nuvio.composeapp.generated.resources.live_tv_sports_my_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
+import nuvio.composeapp.generated.resources.live_tv_sports_unfollow_team
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -78,7 +89,21 @@ data class LiveTvSportsLeague(
     val path: String,
 )
 
+// Esportes enxuto (jogo x canais da lista + seguir time + lembrete):
+// ideia adaptada das forks IPTV analisadas (NuvioPlusIPTV/One-M/Lucid,
+// GPL-3.0), reimplementada sobre a aba Sports/ESPN que ja existia.
+// Cobertura provada ao vivo em 2026-12-24 na ESPN publica (sem chave):
+// Brasileirao Serie A (bra.1) com a ultima rodada de 02/12/2026 e a
+// proxima temporada ja tabelada p/ 27/01/2027, Copa do Brasil e
+// Libertadores respondendo, UFC (mma/ufc) com evento em 12/12/2026 e
+// proximo em 23/01/2027. A ESPN nao declara emissora brasileira
+// (broadcasts vazio no bra.1; no UFC vem a emissora dos EUA), entao o
+// casamento com canal e por nome dos times/emissora declarada e, como
+// apoio rotulado, pela grade (EPG) -- nunca canal inventado.
 internal val liveTvSportsLeagues = listOf(
+    LiveTvSportsLeague("bra.1", "Brasileirão Série A", "soccer/bra.1"),
+    LiveTvSportsLeague("bra.copa_do_brazil", "Copa do Brasil", "soccer/bra.copa_do_brazil"),
+    LiveTvSportsLeague("conmebol.libertadores", "Libertadores", "soccer/conmebol.libertadores"),
     LiveTvSportsLeague("eng.1", "Premier League", "soccer/eng.1"),
     LiveTvSportsLeague("esp.1", "LaLiga", "soccer/esp.1"),
     LiveTvSportsLeague("ita.1", "Serie A", "soccer/ita.1"),
@@ -97,6 +122,8 @@ internal val liveTvSportsLeagues = listOf(
 enum class LiveTvSportsState { Upcoming, Live, Finished }
 
 data class LiveTvSportsCompetitor(
+    /** Id ESPN do time/lutador (chave do seguir time); vazio se a fonte nao der. */
+    val id: String = "",
     val name: String,
     val shortName: String,
     val logoUrl: String?,
@@ -177,7 +204,7 @@ object LiveTvSportsRepository {
                 .filter { event ->
                     when (event.state) {
                         LiveTvSportsState.Live -> true
-                        LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 48 * HOUR_MILLIS
+                        LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 7 * 24 * HOUR_MILLIS
                         LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 18 * HOUR_MILLIS
                     }
                 }
@@ -220,12 +247,13 @@ object LiveTvSportsRepository {
             null
         }
 
-        attempt("$base?dates=${dates.range}&limit=1000")?.takeIf { it.isNotEmpty() }?.let { return it }
-
+        // Sem tentativa de range: dates=AAAAMMDD-AAAAMMDD devolve 400 no
+        // soccer da ESPN (provado ao vivo em 2026-12-24, inclusive eng.1);
+        // por dia e o caminho que responde, p/ todas as ligas.
         val perDay = mutableListOf<LiveTvSportsEvent>()
         var anyDaySucceeded = false
         for (day in dates.days) {
-            attempt("$base?dates=$day")?.let { events ->
+            attempt("$base?dates=$day&limit=1000")?.let { events ->
                 anyDaySucceeded = true
                 perDay += events
             }
@@ -273,6 +301,7 @@ object LiveTvSportsRepository {
             val athlete = item.obj("athlete")
             val name = team?.str("displayName") ?: athlete?.str("displayName") ?: return@mapNotNull null
             LiveTvSportsCompetitor(
+                id = team?.str("id") ?: athlete?.str("id") ?: "",
                 name = name,
                 shortName = team?.str("shortDisplayName") ?: athlete?.str("shortName") ?: name,
                 logoUrl = team?.str("logo") ?: athlete?.obj("flag")?.str("href"),
@@ -328,8 +357,9 @@ private val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->
 internal class LiveTvSportsDates(val range: String, val days: List<String>)
 
 /**
- * ESPN scoreboards are keyed by US Eastern calendar days. Covers yesterday through the day after
- * tomorrow, in Eastern time (fixed UTC-5; the one-hour DST error only shifts the window edges).
+ * ESPN scoreboards are keyed by US Eastern calendar days. Covers yesterday through a week ahead
+ * (hoje/amanhã/semana), in Eastern time (fixed UTC-5; the one-hour DST error only shifts the
+ * window edges). One request per day per league, leagues in parallel.
  */
 private fun espnDates(nowMillis: Long): LiveTvSportsDates {
     val easternOffsetMillis = -5 * HOUR_MILLIS
@@ -337,7 +367,7 @@ private fun espnDates(nowMillis: Long): LiveTvSportsDates {
         val date = Instant.fromEpochMilliseconds(millis + easternOffsetMillis).toLocalDateTime(TimeZone.UTC).date
         return "${date.year}${date.monthNumber.toString().padStart(2, '0')}${date.dayOfMonth.toString().padStart(2, '0')}"
     }
-    val days = (-1..2).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
+    val days = (-1..7).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
     return LiveTvSportsDates(range = "${days.first()}-${days.last()}", days = days)
 }
 
@@ -377,41 +407,118 @@ private val channelNoiseTokens = setOf(
 )
 
 internal fun normalizeSportsName(value: String): String =
-    value.lowercase()
+    foldSportsAccents(value.lowercase())
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .split(' ')
         .filter { it.isNotBlank() && it !in channelNoiseTokens }
         .joinToString(" ")
 
+/** "São Paulo" da ESPN casa com "SAO PAULO" da lista (e vice-versa). */
+private fun foldSportsAccents(value: String): String = buildString(value.length) {
+    value.forEach { char ->
+        append(
+            when (char) {
+                'á', 'à', 'â', 'ã', 'ä' -> 'a'
+                'é', 'è', 'ê', 'ë' -> 'e'
+                'í', 'ì', 'î', 'ï' -> 'i'
+                'ó', 'ò', 'ô', 'õ', 'ö' -> 'o'
+                'ú', 'ù', 'û', 'ü' -> 'u'
+                'ç' -> 'c'
+                'ñ' -> 'n'
+                else -> char
+            },
+        )
+    }
+}
+
+/** Canal casado com o jogo; [viaEpg] = achado pela grade, nao pela emissora. */
+internal data class LiveTvSportsChannelMatch(
+    val channel: LiveTvChannel,
+    val viaEpg: Boolean = false,
+)
+
 /**
- * Finds playlist channels that probably carry [event]: channels named after both teams (event
- * channels many providers create per match) rank first, then channels whose name matches one of
- * ESPN's broadcaster names as a whole-word sequence.
+ * Indice de canais p/ o casamento jogo x canal: com ~63 mil canais na
+ * lista, varrer tudo por jogo nao escala. Monta uma vez (fora da thread
+ * principal) nome normalizado -> canais e palavra -> canais; a consulta
+ * so olha candidatos que compartilham palavra com time/emissora.
  */
-internal fun matchSportsChannels(
+internal class LiveTvSportsChannelIndex(channels: List<LiveTvChannel>) {
+    private val normalizedNames: Map<String, String> =
+        channels.associate { it.id to normalizeSportsName(it.name) }
+    private val byId: Map<String, LiveTvChannel> = channels.associateBy { it.id }
+    private val byWord: Map<String, List<String>> = buildMap<String, MutableList<String>> {
+        channels.forEach { channel ->
+            normalizedNames[channel.id].orEmpty().split(' ').filter(String::isNotBlank)
+                .distinct().forEach { word -> getOrPut(word) { mutableListOf() }.add(channel.id) }
+        }
+    }
+
+    /**
+     * Canais que provavelmente passam [event]: canal com o nome dos dois
+     * times (canal de jogo que provedor cria) primeiro, depois canal cujo
+     * nome casa com a emissora declarada pela fonte como sequencia de
+     * palavras inteiras. Sem emissora declarada e sem canal de jogo,
+     * devolve vazio -- a UI diz que nao identificou, nao inventa.
+     */
+    fun match(event: LiveTvSportsEvent, limit: Int = 8): List<LiveTvSportsChannelMatch> {
+        val teamKeys = event.competitors
+            .map { normalizeSportsName(it.shortName).ifBlank { normalizeSportsName(it.name) } }
+            .filter { it.length >= 3 }
+        val broadcastKeys = event.broadcasts.map(::normalizeSportsName).filter { it.length >= 3 }
+        if (teamKeys.size < 2 && broadcastKeys.isEmpty()) return emptyList()
+        val candidateIds = (teamKeys + broadcastKeys)
+            .flatMap { key -> key.split(' ').flatMap { word -> byWord[word].orEmpty() } }
+            .toSet()
+        return candidateIds.asSequence()
+            .mapNotNull { id ->
+                val channel = byId[id] ?: return@mapNotNull null
+                val normalized = normalizedNames[id].orEmpty()
+                val padded = " $normalized "
+                val score = when {
+                    teamKeys.size >= 2 && teamKeys.all { padded.contains(" $it ") } -> 3
+                    broadcastKeys.any { it == normalized } -> 2
+                    broadcastKeys.any { padded.contains(" $it ") } -> 1
+                    else -> 0
+                }
+                if (score > 0) channel to score else null
+            }
+            .sortedWith(compareByDescending<Pair<LiveTvChannel, Int>> { it.second }.thenBy { it.first.name.length })
+            .take(limit)
+            .map { LiveTvSportsChannelMatch(it.first) }
+            .toList()
+    }
+}
+
+/**
+ * Apoio pela grade: programa do EPG no horario do jogo cujo titulo cita
+ * os dois times. So entra quando o casamento por emissora/nome nao achou
+ * nada, e a UI rotula como "pela grade" -- e pista, nao certeza.
+ */
+internal fun matchSportsEpgChannels(
     event: LiveTvSportsEvent,
-    channels: List<Pair<LiveTvChannel, String>>,
-    limit: Int = 8,
-): List<LiveTvChannel> {
+    channelsById: Map<String, LiveTvChannel>,
+    epgPrograms: Map<String, List<LiveTvEpgProgram>>,
+    limit: Int = 4,
+): List<LiveTvSportsChannelMatch> {
     val teamKeys = event.competitors
         .map { normalizeSportsName(it.shortName).ifBlank { normalizeSportsName(it.name) } }
         .filter { it.length >= 3 }
-    val broadcastKeys = event.broadcasts.map(::normalizeSportsName).filter { it.length >= 3 }
-    if (teamKeys.size < 2 && broadcastKeys.isEmpty()) return emptyList()
-    return channels.asSequence()
-        .mapNotNull { (channel, normalized) ->
-            val padded = " $normalized "
-            val score = when {
-                teamKeys.size >= 2 && teamKeys.all { padded.contains(" $it ") } -> 3
-                broadcastKeys.any { it == normalized } -> 2
-                broadcastKeys.any { padded.contains(" $it ") } -> 1
-                else -> 0
+    if (teamKeys.size < 2) return emptyList()
+    val windowStart = event.startMillis - 30L * 60L * 1000L
+    val windowEnd = event.startMillis + 3L * 60L * 60L * 1000L
+    return epgPrograms.asSequence()
+        .mapNotNull { (channelId, programs) ->
+            val channel = channelsById[channelId] ?: return@mapNotNull null
+            val hit = programs.any { program ->
+                program.endMillis > windowStart && program.startMillis < windowEnd &&
+                    normalizeSportsName(program.title).let { title ->
+                        teamKeys.all { key -> " $title ".contains(" $key ") || title.contains(key) }
+                    }
             }
-            if (score > 0) channel to score else null
+            if (hit) LiveTvSportsChannelMatch(channel, viaEpg = true) else null
         }
-        .sortedWith(compareByDescending<Pair<LiveTvChannel, Int>> { it.second }.thenBy { it.first.name.length })
         .take(limit)
-        .map { it.first }
         .toList()
 }
 
@@ -425,6 +532,8 @@ internal fun LiveTvSportsControls(
     liveLabel: String,
     leagues: List<LiveTvSportsLeague>,
     hasLive: Boolean,
+    hasFollowedTeams: Boolean = false,
+    followedCount: Int = 0,
     selectedFilter: String,
     counts: Map<String, Int>,
     onFilterSelected: (String) -> Unit,
@@ -448,6 +557,14 @@ internal fun LiveTvSportsControls(
                 onClick = { onFilterSelected(LIVE_TV_SPORTS_FILTER_ALL) },
                 count = counts[LIVE_TV_SPORTS_FILTER_ALL],
             )
+            if (hasFollowedTeams) {
+                LiveTvPanelFilterChip(
+                    label = stringResource(Res.string.live_tv_sports_my_teams),
+                    selected = selectedFilter == LIVE_TV_SPORTS_FILTER_MY_TEAMS,
+                    onClick = { onFilterSelected(LIVE_TV_SPORTS_FILTER_MY_TEAMS) },
+                    count = followedCount,
+                )
+            }
             if (hasLive) {
                 LiveTvPanelFilterChip(
                     label = liveLabel,
@@ -470,14 +587,19 @@ internal fun LiveTvSportsControls(
 
 internal const val LIVE_TV_SPORTS_FILTER_ALL = "all"
 internal const val LIVE_TV_SPORTS_FILTER_LIVE = "live"
+internal const val LIVE_TV_SPORTS_FILTER_MY_TEAMS = "my-teams"
 
 internal fun LazyListScope.liveTvSportsList(
     events: List<LiveTvSportsEvent>,
-    matchedChannels: Map<String, List<LiveTvChannel>>,
+    matchedChannels: Map<String, List<LiveTvSportsChannelMatch>>,
     matchedAddonEvents: Map<String, List<LiveTvSportsAddonEvent>>,
     nowMillis: Long,
+    followedTeamKeys: Set<String> = emptySet(),
+    reminderEventKeys: Set<String> = emptySet(),
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
+    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit = {},
+    onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit = { _, _ -> },
 ) {
     items(events, key = { "sports:${it.league.id}:${it.id}" }) { event ->
         LiveTvSportsEventCard(
@@ -485,26 +607,37 @@ internal fun LazyListScope.liveTvSportsList(
             channels = matchedChannels["${event.league.id}:${event.id}"].orEmpty(),
             addonEvents = matchedAddonEvents["${event.league.id}:${event.id}"].orEmpty(),
             nowMillis = nowMillis,
+            followedTeamKeys = followedTeamKeys,
+            hasReminder = liveTvSportsEventKey(event) in reminderEventKeys,
             onChannelClick = onChannelClick,
             onAddonEventClick = onAddonEventClick,
+            onToggleFollowTeam = onToggleFollowTeam,
+            onToggleReminder = onToggleReminder,
         )
     }
 }
 
+internal fun liveTvSportsEventKey(event: LiveTvSportsEvent): String =
+    "${event.league.id}:${event.id}"
+
 @Composable
 private fun LiveTvSportsEventCard(
     event: LiveTvSportsEvent,
-    channels: List<LiveTvChannel>,
+    channels: List<LiveTvSportsChannelMatch>,
     addonEvents: List<LiveTvSportsAddonEvent>,
     nowMillis: Long,
+    followedTeamKeys: Set<String>,
+    hasReminder: Boolean,
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
+    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
+    onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
         modifier = Modifier.fillMaxWidth(),
         onClick = {
-            channels.firstOrNull()?.let(onChannelClick)
+            channels.firstOrNull()?.channel?.let(onChannelClick)
                 ?: addonEvents.firstOrNull()?.let(onAddonEventClick)
         },
         enabled = channels.isNotEmpty() || addonEvents.isNotEmpty(),
@@ -525,6 +658,29 @@ private fun LiveTvSportsEventCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 LiveTvSportsStatus(event = event, nowMillis = nowMillis)
+                if (event.state == LiveTvSportsState.Upcoming) {
+                    IconButton(
+                        onClick = { onToggleReminder(event, channels.firstOrNull()?.channel) },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (hasReminder) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.NotificationsNone
+                            },
+                            contentDescription = stringResource(
+                                if (hasReminder) {
+                                    Res.string.live_tv_reminder_action_remove
+                                } else {
+                                    Res.string.live_tv_reminder_action
+                                },
+                            ),
+                            tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
             if (event.competitors.size >= 2) {
                 event.competitors.forEach { competitor ->
@@ -533,6 +689,8 @@ private fun LiveTvSportsEventCard(
                         showScore = event.state != LiveTvSportsState.Upcoming,
                         dimmed = event.state == LiveTvSportsState.Finished &&
                             event.competitors.any { it.isWinner } && !competitor.isWinner,
+                        isFollowed = liveTvSportsTeamKey(competitor) in followedTeamKeys,
+                        onToggleFollow = { onToggleFollowTeam(competitor) },
                     )
                 }
             } else {
@@ -562,8 +720,8 @@ private fun LiveTvSportsEventCard(
                     addonEvents.forEach { addonEvent ->
                         LiveTvSportsAddonChip(addonEvent = addonEvent, onClick = { onAddonEventClick(addonEvent) })
                     }
-                    channels.forEach { channel ->
-                        LiveTvSportsChannelChip(channel = channel, onClick = { onChannelClick(channel) })
+                    channels.forEach { match ->
+                        LiveTvSportsChannelChip(match = match, onClick = { onChannelClick(match.channel) })
                     }
                 }
             } else if (event.state != LiveTvSportsState.Finished) {
@@ -637,6 +795,8 @@ private fun LiveTvSportsCompetitorRow(
     competitor: LiveTvSportsCompetitor,
     showScore: Boolean,
     dimmed: Boolean,
+    isFollowed: Boolean = false,
+    onToggleFollow: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val textColor = if (dimmed) tokens.colors.textMuted else tokens.colors.textPrimary
@@ -681,14 +841,30 @@ private fun LiveTvSportsCompetitorRow(
                 fontWeight = FontWeight.Bold,
             )
         }
+        IconButton(onClick = onToggleFollow, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = if (isFollowed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = stringResource(
+                    if (isFollowed) {
+                        Res.string.live_tv_sports_unfollow_team
+                    } else {
+                        Res.string.live_tv_sports_follow_team
+                    },
+                    competitor.name,
+                ),
+                tint = if (isFollowed) tokens.colors.accent else tokens.colors.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun LiveTvSportsChannelChip(
-    channel: LiveTvChannel,
+    match: LiveTvSportsChannelMatch,
     onClick: () -> Unit,
 ) {
+    val channel = match.channel
     val tokens = MaterialTheme.nuvio
     Row(
         modifier = Modifier
@@ -731,6 +907,14 @@ private fun LiveTvSportsChannelChip(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
+        if (match.viaEpg) {
+            Text(
+                text = stringResource(Res.string.live_tv_sports_epg_match),
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.colors.textMuted,
+                maxLines = 1,
+            )
+        }
     }
 }
 
