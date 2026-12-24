@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_cast">Transmitir</string>
+    <string name="player_cast_casting_to">A transmitir para %1$s</string>
+    <string name="player_cast_stream_unsupported">Não é possível transmitir este stream; a reprodução continua neste dispositivo.</string>
+    <string name="player_cast_playback_failed">O dispositivo Cast não conseguiu reproduzir este stream. A reprodução continua neste dispositivo.</string>
+    <string name="player_cast_header_required">Esta fonte exige um cabeçalho de pedido (como Referer ou User-Agent), por isso não toca na TV. A reprodução continua neste dispositivo — tente outra fonte para transmitir.</string>
+    <string name="player_cast_separate_audio">Esta fonte reproduz o áudio de outro stream, por isso não pode ser transmitida. A reprodução continua neste dispositivo — tente outra fonte para transmitir.</string>
+    <string name="player_cast_subtitle_not_sent">A legenda externa não pode ser enviada para a TV (só WebVTT/TTML sem cabeçalhos), por isso a transmissão continua sem ela.</string>
+    <string name="player_cast_connect_failed">Não foi possível ligar ao dispositivo Cast. A reprodução continua neste dispositivo.</string>
+</resources>

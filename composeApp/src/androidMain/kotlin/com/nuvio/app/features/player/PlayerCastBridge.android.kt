@@ -38,6 +38,7 @@ import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaSeekOptions
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
@@ -48,6 +49,7 @@ import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.images.WebImage
+import com.nuvio.app.core.logging.InAppLogger
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -58,13 +60,82 @@ private const val CAST_PROGRESS_INTERVAL_MS = 500L
 private const val CAST_METADATA_GRACE_MS = 1_500L
 private const val CAST_STOP_DELAY_MS = 1_200L
 
+internal data class PlayerCastSubtitle(
+    val url: String,
+    val language: String,
+    val name: String?,
+    val hasHeaders: Boolean,
+)
+
 internal data class PlayerCastSource(
     val url: String,
     val audioUrl: String?,
+    /** Request headers the source declares it needs (Referer/User-Agent/Cookie/...). */
+    val requestHeaders: Map<String, String> = emptyMap(),
     val responseHeaders: Map<String, String>,
     val streamType: String?,
     val initialPositionMs: Long?,
+    val liveStream: Boolean = false,
+    /** ClearKey pairs exist for this stream (the values never reach the bridge). */
+    val clearKeysPresent: Boolean = false,
+    val externalSubtitles: List<PlayerCastSubtitle> = emptyList(),
 )
+
+/**
+ * Why a source cannot go to the receiver. The receiver fetches the media
+ * directly from the source — never through the phone or a server proxy — so
+ * anything that only works with the phone in the middle stays on the phone,
+ * with a clear message instead of a silent failure on the TV.
+ */
+internal enum class PlayerCastBlockReason {
+    /** Source needs a request header (Referer/User-Agent/Cookie/...); the receiver cannot send it. */
+    HEADER_REQUIRED,
+
+    /** Audio comes from a second stream (audio from another source); one URL only reaches the TV. */
+    SEPARATE_AUDIO,
+
+    /** ClearKey-encrypted stream; the default receiver has no license for it. */
+    DRM,
+
+    /** Not a plain http(s) URL the receiver can fetch (file, localhost, torrent/P2P, ...). */
+    UNSUPPORTED_URL,
+}
+
+internal fun playerCastBlockReason(source: PlayerCastSource): PlayerCastBlockReason? {
+    if (source.requestHeaders.values.any { it.isNotBlank() }) {
+        return PlayerCastBlockReason.HEADER_REQUIRED
+    }
+    if (!source.audioUrl.isNullOrBlank()) return PlayerCastBlockReason.SEPARATE_AUDIO
+    if (source.clearKeysPresent) return PlayerCastBlockReason.DRM
+    val scheme = source.url.substringBefore("://", missingDelimiterValue = "").lowercase()
+    if (scheme != "http" && scheme != "https") return PlayerCastBlockReason.UNSUPPORTED_URL
+    val authority = source.url.substringAfter("://")
+        .substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringAfterLast('@')
+    val host = if (authority.startsWith("[")) {
+        authority.substringBefore(']').removePrefix("[")
+    } else {
+        authority.substringBefore(':')
+    }.lowercase()
+    return when (host) {
+        "", "localhost", "127.0.0.1", "0.0.0.0", "::1" -> PlayerCastBlockReason.UNSUPPORTED_URL
+        else -> null
+    }
+}
+
+/**
+ * Subtitle format the default Cast receiver accepts as a text track, or null.
+ * SRT/ASS have no clean path without converting/serving from the phone, so
+ * they are left behind and the limit is shown on screen instead.
+ */
+internal fun playerCastSubtitleContentType(url: String): String? {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return when {
+        path.endsWith(".vtt") -> "text/vtt"
+        path.endsWith(".ttml") || path.endsWith(".dfxp") -> "application/ttml+xml"
+        else -> null
+    }
+}
 
 internal class PlayerCastBridge(private val hostContext: Context) {
 
@@ -87,6 +158,10 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         private set
 
     var deviceName by mutableStateOf<String?>(null)
+        private set
+
+    /** External subtitles exist but none can go to the TV; the overlay says so. */
+    var externalSubtitleDropped by mutableStateOf(false)
         private set
 
     private var castState: Int = castContext?.castState ?: CastState.NO_DEVICES_AVAILABLE
@@ -125,7 +200,10 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private val sessionListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) = Unit
         override fun onSessionStarted(session: CastSession, sessionId: String) = onSessionAvailable(session)
-        override fun onSessionStartFailed(session: CastSession, error: Int) = Unit
+        override fun onSessionStartFailed(session: CastSession, error: Int) {
+            InAppLogger.warn("Player/Cast", "session start failed error=$error")
+            showMessage(Res.string.player_cast_connect_failed)
+        }
         override fun onSessionEnding(session: CastSession) = Unit
         override fun onSessionEnded(session: CastSession, error: Int) = onSessionGone(session)
         override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
@@ -183,7 +261,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         snapshotSink: (PlayerPlaybackSnapshot) -> Unit,
         controllerSink: (PlayerEngineController) -> Unit,
     ) {
-        val changed = this.source?.url != source.url
+        val changed = this.source != source
         this.source = source
         this.snapshotSink = snapshotSink
         this.controllerSink = controllerSink
@@ -244,6 +322,9 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun seekTo(positionMs: Long): Boolean {
         if (!isCasting) return false
+        // Live TV has no position to seek to on the receiver; swallow the
+        // seek instead of moving the paused local player behind the cast.
+        if (source?.liveStream == true) return true
         val target = positionMs.coerceAtLeast(0L)
         client?.takeIf { loadedUrl != null }?.seek(
             MediaSeekOptions.Builder().setPosition(target).build(),
@@ -260,6 +341,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun setSpeed(speed: Float): Boolean {
         if (!isCasting) return false
+        if (source?.liveStream == true) return true
         client?.takeIf { loadedUrl != null }?.setPlaybackRate(speed.toDouble().coerceIn(0.5, 2.0))
         return true
     }
@@ -296,6 +378,8 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         detachClient()
         session = newSession
         deviceName = newSession.castDevice?.friendlyName
+        // Receiver name/IP stay off the log; the overlay shows the name on screen only.
+        InAppLogger.info("Player/Cast", "receiver connected live=${source?.liveStream == true}")
         val remote = newSession.remoteMediaClient
         client = remote
         remote?.registerCallback(remoteCallback)
@@ -318,9 +402,20 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         isCasting = false
         deviceName = null
         if (wasCasting && hadMedia && !ended) {
-            delegate?.seekTo(resumeAt)
-            if (resumePlaying) delegate?.play()
+            if (source?.liveStream == true) {
+                // Back to the phone at the live edge, not at the receiver's clock.
+                InAppLogger.info("Player/Cast", "cast stopped; live playback back on phone")
+                delegate?.play()
+            } else {
+                InAppLogger.info(
+                    "Player/Cast",
+                    "cast stopped; back on phone at positionMs=$resumeAt playing=$resumePlaying",
+                )
+                delegate?.seekTo(resumeAt)
+                if (resumePlaying) delegate?.play()
+            }
         }
+        externalSubtitleDropped = false
         emitLocal()
     }
 
@@ -333,18 +428,36 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private fun refreshMode() {
         val src = source
         val connected = session?.isConnected == true && client != null
-        val castable = src != null && src.isCastable()
+        val blockReason = src?.let(::playerCastBlockReason)
+        val castable = src != null && blockReason == null
         val shouldCast = connected && castable
-        if (connected && src != null && !castable && warnedUrl != src.url) {
+        if (connected && src != null && blockReason != null && warnedUrl != src.url) {
             warnedUrl = src.url
-            showMessage(Res.string.player_cast_stream_unsupported)
+            InAppLogger.warn(
+                "Player/Cast",
+                "source not castable reason=$blockReason live=${src.liveStream} " +
+                    "requestHeaders=${InAppLogger.headerKeys(src.requestHeaders)} " +
+                    "url=${InAppLogger.redactUrl(src.url)}",
+            )
+            showMessage(
+                when (blockReason) {
+                    PlayerCastBlockReason.HEADER_REQUIRED -> Res.string.player_cast_header_required
+                    PlayerCastBlockReason.SEPARATE_AUDIO -> Res.string.player_cast_separate_audio
+                    PlayerCastBlockReason.DRM,
+                    PlayerCastBlockReason.UNSUPPORTED_URL -> Res.string.player_cast_stream_unsupported
+                },
+            )
         }
         if (shouldCast && !isCasting) {
             isCasting = true
             delegate?.pause()
         } else if (!shouldCast && isCasting) {
+            // Source changed to one the receiver cannot play: stop the old
+            // media on the TV instead of leaving it playing behind the phone.
+            if (loadedUrl != null) runCatching { client?.stop() }
             isCasting = false
             loadedUrl = null
+            externalSubtitleDropped = false
             emitLocal()
             return
         }
@@ -371,26 +484,75 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             }
             return
         }
-        val startMs = latestLocal.positionMs.takeIf { it > 0L }
-            ?: src.initialPositionMs
-            ?: 0L
+        // Live starts at the live edge; VOD resumes where the phone is.
+        val startMs = if (src.liveStream) {
+            0L
+        } else {
+            latestLocal.positionMs.takeIf { it > 0L }
+                ?: src.initialPositionMs
+                ?: 0L
+        }
         pendingStartMs = startMs
         loadedUrl = src.url
         lastRemoteEnded = false
+        val subtitleTracks = castableSubtitleTracks(src)
+        externalSubtitleDropped =
+            src.externalSubtitles.isNotEmpty() && subtitleTracks.isEmpty()
+        InAppLogger.info(
+            "Player/Cast",
+            "loading on receiver live=${src.liveStream} startMs=$startMs " +
+                "streamType=${src.streamType ?: "unknown"} " +
+                "subtitleTracks=${subtitleTracks.size}/${src.externalSubtitles.size} " +
+                "url=${InAppLogger.redactUrl(src.url)}",
+        )
         val request = MediaLoadRequestData.Builder()
-            .setMediaInfo(buildMediaInfo(src))
+            .setMediaInfo(buildMediaInfo(src, subtitleTracks))
             .setAutoplay(true)
             .setCurrentTime(startMs)
+            .apply {
+                // Portuguese first, like the rest of the player; the receiver
+                // has no track picker of its own in the default UI.
+                val activeTrack = subtitleTracks.firstOrNull {
+                    it.language?.lowercase()?.startsWith("pt") == true
+                } ?: subtitleTracks.firstOrNull()
+                if (activeTrack != null) setActiveTrackIds(longArrayOf(activeTrack.id))
+            }
             .build()
         remote.load(request).setResultCallback { result ->
             if (loadedUrl != src.url) return@setResultCallback
-            if (!result.status.isSuccess) onRemoteFailure()
+            if (!result.status.isSuccess) {
+                InAppLogger.warn(
+                    "Player/Cast",
+                    "receiver load failed status=${result.status.statusCode} live=${src.liveStream}",
+                )
+                onRemoteFailure()
+            }
         }
         emitRemote()
     }
 
-    private fun buildMediaInfo(src: PlayerCastSource): MediaInfo {
-        val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE)
+    /** External subtitles the receiver can fetch itself: WebVTT/TTML, http(s), no headers. */
+    private fun castableSubtitleTracks(src: PlayerCastSource): List<MediaTrack> =
+        src.externalSubtitles.mapNotNull { subtitle ->
+            val contentType = playerCastSubtitleContentType(subtitle.url) ?: return@mapNotNull null
+            if (subtitle.hasHeaders) return@mapNotNull null
+            val scheme = subtitle.url.substringBefore("://", missingDelimiterValue = "").lowercase()
+            if (scheme != "http" && scheme != "https") return@mapNotNull null
+            subtitle to contentType
+        }.mapIndexed { index, (subtitle, contentType) ->
+            MediaTrack.Builder(index + 1L, MediaTrack.TYPE_TEXT)
+                .setName(subtitle.name?.takeIf { it.isNotBlank() } ?: subtitle.language)
+                .setSubtype(MediaTrack.SUBTYPE_SUBTITLES)
+                .setContentId(subtitle.url)
+                .setContentType(contentType)
+                .setLanguage(subtitle.language)
+                .build()
+        }
+
+    private fun buildMediaInfo(src: PlayerCastSource, subtitleTracks: List<MediaTrack>): MediaInfo {
+        val metadata = MediaMetadata(
+            if (src.liveStream) MediaMetadata.MEDIA_TYPE_GENERIC else MediaMetadata.MEDIA_TYPE_MOVIE,
+        )
         nowPlaying?.let { info ->
             metadata.putString(MediaMetadata.KEY_TITLE, info.title)
             info.subtitle?.takeIf { it.isNotBlank() }
@@ -405,9 +567,12 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         ).localConfiguration?.mimeType ?: "video/mp4"
         return MediaInfo.Builder(src.url)
             .setContentUrl(src.url)
-            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setStreamType(
+                if (src.liveStream) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED,
+            )
             .setContentType(mimeType)
             .setMetadata(metadata)
+            .apply { if (subtitleTracks.isNotEmpty()) setMediaTracks(subtitleTracks) }
             .build()
     }
 
@@ -426,6 +591,10 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     private fun onRemoteFailure() {
+        InAppLogger.warn(
+            "Player/Cast",
+            "receiver playback failed live=${source?.liveStream == true}; back on phone",
+        )
         showMessage(Res.string.player_cast_playback_failed)
         runCatching { castContext?.sessionManager?.endCurrentSession(true) }
     }
@@ -476,17 +645,6 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private fun showMessage(resource: StringResource) {
         val text = runBlocking { getString(resource) }
         Toast.makeText(appContext, text, Toast.LENGTH_LONG).show()
-    }
-
-    private fun PlayerCastSource.isCastable(): Boolean {
-        if (!audioUrl.isNullOrBlank()) return false
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
-        val scheme = parsed.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return false
-        return when (parsed.host?.lowercase()) {
-            null, "", "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]" -> false
-            else -> true
-        }
     }
 
     private companion object {
@@ -593,6 +751,14 @@ internal fun PlayerCastOverlay(bridge: PlayerCastBridge, modifier: Modifier = Mo
                 fontSize = 16.sp,
                 textAlign = TextAlign.Center,
             )
+            if (bridge.externalSubtitleDropped) {
+                Text(
+                    text = stringResource(Res.string.player_cast_subtitle_not_sent),
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

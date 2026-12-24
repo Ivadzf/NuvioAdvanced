@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_cast_header_required">Esta fonte exige cabeçalho (como Referer ou User-Agent) e não toca na TV. A reprodução continua no celular — tente outra fonte para transmitir.</string>
+    <string name="player_cast_separate_audio">Esta fonte toca o áudio de outro stream, então não dá para transmitir. A reprodução continua no celular — tente outra fonte para transmitir.</string>
+    <string name="player_cast_subtitle_not_sent">A legenda externa não vai para a TV (só WebVTT/TTML sem cabeçalho), então a transmissão continua sem ela.</string>
+    <string name="player_cast_connect_failed">Não deu para conectar no dispositivo Cast. A reprodução continua no celular.</string>
+</resources>
