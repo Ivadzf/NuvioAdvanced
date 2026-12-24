@@ -121,6 +121,7 @@ internal fun AppGate(
 
     LaunchedEffect(Unit) {
         if (!ownsAppRuntime) return@LaunchedEffect
+        InAppLogger.initializeSession()
         InAppLogger.info("App", "Application started")
         AuthRepository.initialize()
     }

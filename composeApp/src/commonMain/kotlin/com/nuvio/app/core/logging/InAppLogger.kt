@@ -1,5 +1,10 @@
 package com.nuvio.app.core.logging
 
+import co.touchlab.kermit.LogWriter
+import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import co.touchlab.kermit.platformLogWriter
+import com.nuvio.app.core.build.AppVersionConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -7,8 +12,27 @@ import kotlinx.coroutines.flow.update
 
 private const val DEFAULT_MAX_LOG_LINES = 3_000
 private const val MAX_LOG_MESSAGE_CHARS = 2_000
+private const val MAX_LOG_STACK_CHARS = 12_000
 
 internal expect fun currentInAppLogTimestamp(): String
+
+/** Rotulo curto da plataforma/aparelho p/ cabecalho do log (sem IP/conta). */
+internal expect fun inAppLogPlatformLabel(): String
+
+/**
+ * Arquivo do log no aparelho. Implementacao por plataforma com teto e
+ * rotacao; [append] com flush=true grava na hora (warn/error/crash), o
+ * resto pode agrupar. Nada sobe sozinho: o arquivo so sai se a pessoa
+ * copiar/compartilhar.
+ */
+internal expect object InAppLogPersistence {
+    fun loadPreviousLines(): List<String>
+    fun append(line: String, flush: Boolean)
+    fun clear()
+}
+
+/** Handler de crash nao tratado (Android/desktop); iOS sem handler proprio. */
+internal expect fun installInAppCrashHandler()
 
 enum class InAppLogLevel(val label: String) {
     Debug("Debug"),
@@ -27,10 +51,17 @@ data class InAppLogEntry(
 )
 
 /**
- * In-memory app log buffer shown from Settings -> Advanced -> Debugging.
+ * Log do app mostrado em Configuracoes -> Avancado -> Depuracao.
  *
- * This is intentionally process-local and non-persistent so playback URLs,
- * headers, or account state are not written to disk.
+ * Completo o bastante p/ diagnosticar pelo relato: carimbo com data e
+ * milissegundo, nivel, area, stack trace em warn/error com throwable,
+ * ponte do Kermit (os Logger.withTag do app inteiro caem aqui, nao so
+ * no logcat), sessao anterior carregada do arquivo e crash gravado com
+ * stack antes do processo morrer.
+ *
+ * Privacidade: todo texto passa por [InAppLogRedaction] antes de ir pra
+ * memoria ou pro arquivo — sem IP, token, chave, credencial de playlist,
+ * MAC ou conta. O arquivo fica no aparelho, com teto/rotação.
  */
 object InAppLogger {
     val maxRetainedEntries: Int = DEFAULT_MAX_LOG_LINES
@@ -46,22 +77,80 @@ object InAppLogger {
      */
     val lines: StateFlow<List<String>> = _lines.asStateFlow()
 
+    @Volatile
+    private var sessionInitialized = false
+
+    /**
+     * Uma vez por processo: carrega a sessao anterior do arquivo, instala
+     * a ponte do Kermit e o handler de crash, e marca o comeco da sessao
+     * com versao do app e plataforma. Chamado cedo no Android
+     * (Application) e no AppGate nas outras plataformas.
+     */
+    fun initializeSession() {
+        if (sessionInitialized) return
+        sessionInitialized = true
+        runCatching { installInAppCrashHandler() }
+        runCatching {
+            Logger.setLogWriters(listOf(platformLogWriter(), KermitInAppLogWriter))
+        }
+        val previous = runCatching { InAppLogPersistence.loadPreviousLines() }
+            .getOrDefault(emptyList())
+        if (previous.isNotEmpty()) {
+            val restored = parsePersistedEntries(previous)
+            if (restored.isNotEmpty()) {
+                _entries.update { current ->
+                    val merged = (restored + current).takeLast(maxLines)
+                    syncLines(merged)
+                    merged
+                }
+            }
+        }
+        info(
+            "App/Session",
+            "Session started app=${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE}) " +
+                "platform=${inAppLogPlatformLabel()} previousEntries=${previous.size}",
+        )
+    }
+
     fun debug(tag: String, message: String) = log(InAppLogLevel.Debug, tag, message)
     fun info(tag: String, message: String) = log(InAppLogLevel.Info, tag, message)
     fun warn(tag: String, message: String) = log(InAppLogLevel.Warn, tag, message)
     fun error(tag: String, message: String) = log(InAppLogLevel.Error, tag, message)
 
+    fun warn(tag: String, message: String, throwable: Throwable?) =
+        log(InAppLogLevel.Warn, tag, message, throwable)
+
+    fun error(tag: String, message: String, throwable: Throwable?) =
+        log(InAppLogLevel.Error, tag, message, throwable)
+
     fun log(level: InAppLogLevel, tag: String, message: String) {
-        val fullMessage = message.trim()
-        if (fullMessage.isEmpty()) return
+        log(level, tag, message, throwable = null)
+    }
+
+    fun log(level: InAppLogLevel, tag: String, message: String, throwable: Throwable?) {
+        val fullMessage = InAppLogRedaction.redact(message.trim())
+        if (fullMessage.isEmpty() && throwable == null) return
         val trimmedMessage = if (fullMessage.length <= MAX_LOG_MESSAGE_CHARS) {
             fullMessage
         } else {
             fullMessage.take(MAX_LOG_MESSAGE_CHARS) + "… (+${fullMessage.length - MAX_LOG_MESSAGE_CHARS} chars)"
         }
+        val stack = throwable?.let { error ->
+            val text = InAppLogRedaction.redact(error.stackTraceToString().trim())
+            if (text.length <= MAX_LOG_STACK_CHARS) {
+                text
+            } else {
+                text.take(MAX_LOG_STACK_CHARS) + "\n… (stack truncated)"
+            }
+        }
+        val body = when {
+            stack.isNullOrEmpty() -> trimmedMessage
+            trimmedMessage.isEmpty() -> stack
+            else -> "$trimmedMessage\n$stack"
+        }
 
         val timestamp = currentInAppLogTimestamp()
-        val safeTag = tag.trim().ifEmpty { "App" }
+        val safeTag = InAppLogRedaction.redact(tag.trim()).ifEmpty { "App" }
         val line = buildString {
             append(timestamp)
             append(" [")
@@ -69,7 +158,7 @@ object InAppLogger {
             append("] [")
             append(safeTag)
             append("] ")
-            append(trimmedMessage)
+            append(body)
         }
         appendEntry(
             InAppLogEntry(
@@ -77,9 +166,29 @@ object InAppLogger {
                 level = level,
                 tag = safeTag,
                 category = deriveCategory(safeTag),
-                message = trimmedMessage,
+                message = body,
                 line = line,
             ),
+        )
+        runCatching {
+            InAppLogPersistence.append(
+                line = line,
+                flush = level == InAppLogLevel.Warn || level == InAppLogLevel.Error,
+            )
+        }
+    }
+
+    /**
+     * Crash nao tratado: grava com stack e flush imediato antes de o
+     * handler original encerrar o processo. Na proxima abertura a sessao
+     * anterior (com o crash) volta pro visualizador.
+     */
+    fun logCrash(threadName: String, throwable: Throwable) {
+        log(
+            InAppLogLevel.Error,
+            "App/Crash",
+            "Uncaught exception thread=$threadName",
+            throwable,
         )
     }
 
@@ -106,28 +215,11 @@ object InAppLogger {
         log(normalizedLevel, tag, message)
     }
 
-    fun redactUrl(url: String?, maxLength: Int = 180): String {
-        val raw = url?.trim().orEmpty()
-        if (raw.isEmpty()) return "<empty>"
+    fun redactUrl(url: String?, maxLength: Int = 180): String =
+        InAppLogRedaction.redactUrl(url, maxLength)
 
-        val withoutQuery = raw.substringBefore('?').substringBefore('#')
-        val schemeSeparator = withoutQuery.indexOf("://")
-        val withoutCredentials = if (schemeSeparator >= 0) {
-            val prefix = withoutQuery.take(schemeSeparator + 3)
-            val rest = withoutQuery.drop(schemeSeparator + 3)
-            val slashIndex = rest.indexOf('/')
-            val authority = if (slashIndex >= 0) rest.take(slashIndex) else rest
-            val path = if (slashIndex >= 0) rest.drop(slashIndex) else ""
-            prefix + authority.substringAfter('@') + path
-        } else {
-            withoutQuery
-        }
-        return if (withoutCredentials.length <= maxLength) {
-            withoutCredentials
-        } else {
-            withoutCredentials.take(maxLength) + "…"
-        }
-    }
+    /** Texto qualquer seguro p/ log (mesma redacao aplicada a toda linha). */
+    fun redact(text: String): String = InAppLogRedaction.redact(text)
 
     fun headerKeys(headers: Map<String, String>?): String {
         val keys = headers.orEmpty().keys
@@ -140,14 +232,26 @@ object InAppLogger {
     fun throwableSummary(error: Throwable): String {
         val type = error::class.simpleName ?: "Throwable"
         val message = error.message?.trim().orEmpty()
-        return if (message.isBlank()) type else "$type: $message"
+        return InAppLogRedaction.redact(if (message.isBlank()) type else "$type: $message")
     }
 
     fun dump(): String = entries.value.joinToString(separator = "\n") { it.line }
 
+    /** Log completo com cabecalho, pronto p/ colar/compartilhar. */
+    fun dumpWithHeader(): String = buildString {
+        appendLine("Nuvio Advanced log")
+        appendLine("App: ${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE})")
+        appendLine("Platform: ${inAppLogPlatformLabel()}")
+        appendLine("Exported: ${currentInAppLogTimestamp()}")
+        appendLine("Entries: ${entries.value.size} (session + previous, redacted: no IP/token/playlist credential/account)")
+        appendLine("----")
+        append(dump())
+    }
+
     fun clear() {
         _entries.value = emptyList()
         syncLines(emptyList())
+        runCatching { InAppLogPersistence.clear() }
     }
 
     private fun appendEntry(entry: InAppLogEntry) {
@@ -166,17 +270,60 @@ object InAppLogger {
         _lines.value = entries.map { it.line }
     }
 
+    /**
+     * Reconstroi entradas do arquivo: linha com carimbo abre entrada nova,
+     * o resto (stack trace) continua a anterior. Formato antigo
+     * (HH:mm:ss) tambem e aceito.
+     */
+    private fun parsePersistedEntries(lines: List<String>): List<InAppLogEntry> {
+        val entries = mutableListOf<InAppLogEntry>()
+        for (raw in lines) {
+            val match = persistedLineRegex.matchEntire(raw)
+            if (match != null) {
+                val (timestamp, levelLabel, tag, message) = match.destructured
+                val level = InAppLogLevel.values().firstOrNull { it.label == levelLabel }
+                    ?: InAppLogLevel.Info
+                entries += InAppLogEntry(
+                    timestamp = timestamp,
+                    level = level,
+                    tag = tag,
+                    category = deriveCategory(tag),
+                    message = message,
+                    line = raw,
+                )
+            } else if (entries.isNotEmpty() && raw.isNotBlank()) {
+                val last = entries.last()
+                entries[entries.lastIndex] = last.copy(
+                    message = last.message + "\n" + raw,
+                    line = last.line + "\n" + raw,
+                )
+            }
+        }
+        return entries.takeLast(maxLines)
+    }
+
+    private val persistedLineRegex = Regex(
+        """^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?|\d{2}:\d{2}:\d{2}) \[(Debug|Info|Warn|Error)\] \[([^\]]+)\] (.*)$""",
+    )
+
     private fun deriveCategory(tag: String): String {
         val root = tag.substringBefore('/').substringBefore(':').trim()
         val normalized = root.lowercase()
-        return when (normalized) {
-            "mpv", "exoplayer", "player", "p2p", "pip" -> "Player"
-            "streams", "stream", "debrid" -> "Streams"
-            "addons", "addon" -> "Addon"
-            "plugins", "plugin", "pluginruntime" -> "Plugin"
-            "metadata", "tmdb", "mdblist", "trakt" -> "Metadata"
-            "network", "http", "datasource", "supabase" -> "Network"
-            "app", "application", "deeplink", "sync", "auth", "profile" -> "App"
+        return when {
+            normalized.startsWith("player") -> "Player"
+            normalized.startsWith("livetv") || normalized.startsWith("live") -> "LiveTV"
+            normalized.startsWith("stream") || normalized.startsWith("smartstream") -> "Streams"
+            normalized.startsWith("addon") -> "Addon"
+            normalized in setOf("mpv", "exoplayer", "p2p", "pip") -> "Player"
+            normalized == "debrid" -> "Streams"
+            normalized in setOf("plugins", "plugin", "pluginruntime") -> "Plugin"
+            normalized in setOf("metadata", "tmdb", "mdblist", "trakt", "simkl") -> "Metadata"
+            normalized in setOf("network", "http", "datasource", "supabase") -> "Network"
+            normalized == "sports" -> "LiveTV"
+            normalized in setOf("navigation", "nav") -> "Navigation"
+            normalized in setOf(
+                "app", "application", "deeplink", "sync", "auth", "profile",
+            ) -> "App"
             else -> root.toTitleCaseOrDefault("Other")
         }
     }
@@ -185,6 +332,26 @@ object InAppLogger {
         val value = trim()
         if (value.isEmpty()) return default
         return value.take(1).uppercase() + value.drop(1).lowercase()
+    }
+}
+
+/**
+ * Ponte do Kermit: os Logger.withTag espalhados pelo app (player,
+ * failover, sync, auth...) tambem caem no log do app, com stack quando
+ * ha throwable. Verbose fica fora p/ nao pesar.
+ */
+private object KermitInAppLogWriter : LogWriter() {
+    override fun isLoggable(tag: String, severity: Severity): Boolean =
+        severity >= Severity.Debug
+
+    override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+        val level = when (severity) {
+            Severity.Verbose, Severity.Debug -> InAppLogLevel.Debug
+            Severity.Info -> InAppLogLevel.Info
+            Severity.Warn -> InAppLogLevel.Warn
+            Severity.Error, Severity.Assert -> InAppLogLevel.Error
+        }
+        InAppLogger.log(level, tag.ifBlank { "App" }, message, throwable)
     }
 }
 

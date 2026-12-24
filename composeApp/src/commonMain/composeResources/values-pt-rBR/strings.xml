@@ -587,9 +587,9 @@
     <string name="settings_advanced_debugging_copy_logs">Copiar logs para a área de transferência</string>
     <string name="settings_advanced_debugging_copy_logs_description">Copie %1$d linhas de log do app.</string>
     <string name="settings_advanced_debugging_clear_logs">Limpar logs</string>
-    <string name="settings_advanced_debugging_clear_logs_description">Limpa o buffer de logs de depuração mantido na memória.</string>
+    <string name="settings_advanced_debugging_clear_logs_description">Limpa o log guardado no aparelho (sessão atual e anterior).</string>
     <string name="settings_advanced_debugging_empty">Nenhum log foi registrado ainda.</string>
-    <string name="settings_advanced_debugging_log_viewer_description">Os horários usam o formato HH:mm:ss, e os logs ficam armazenados apenas na memória.</string>
+    <string name="settings_advanced_debugging_log_viewer_description">Data, hora e milissegundo em cada linha. O log fica guardado no aparelho (sessão anterior incluída, com teto e rotação) e nunca sobe sozinho — IP, token, credencial de playlist e conta são removidos antes de gravar.</string>
     <string name="settings_advanced_debugging_filter_category">Categoria</string>
     <string name="settings_advanced_debugging_filter_level">Nível</string>
     <string name="settings_advanced_debugging_filter_all">Todos</string>

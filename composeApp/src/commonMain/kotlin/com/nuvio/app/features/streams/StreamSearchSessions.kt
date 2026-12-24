@@ -12,6 +12,7 @@ import com.nuvio.app.features.plugins.PluginScrapingSettings
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
 import com.nuvio.app.features.usenet.UsenetStreamSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -297,6 +298,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 type = targets.type,
                 id = targets.videoId,
             )
+            val startedAt = TimeSource.Monotonic.markNow()
             log.d { "Fetching streams from: $url" }
             InAppLogger.info(
                 "Streams/AddonFetch",
@@ -313,12 +315,12 @@ private fun CoroutineScope.launchStreamSearchTasks(
             }.fold(
                 onSuccess = { streams ->
                     log.d { "Got ${streams.size} streams from ${addon.addonName}" }
-                    InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=${addon.addonName} count=${streams.size}")
+                    InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=${addon.addonName} count=${streams.size} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds}")
                     AddonStreamGroup(addon.addonName, addon.addonId, streams, isLoading = false)
                 },
                 onFailure = { error ->
                     log.w(error) { "Failed to fetch streams from ${addon.addonName}" }
-                    InAppLogger.warn("Streams/AddonFetch", "Failed addon=${addon.addonName} error=${InAppLogger.throwableSummary(error)}")
+                    InAppLogger.warn("Streams/AddonFetch", "Failed addon=${addon.addonName} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds} error=${InAppLogger.throwableSummary(error)}", error)
                     AddonStreamGroup(addon.addonName, addon.addonId, emptyList(), isLoading = false, error = error.message)
                 },
             )
@@ -378,7 +380,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                         },
                         onFailure = { error ->
                             log.w(error) { "Plugin scraper failed: ${scraper.name}" }
-                            InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}")
+                            InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}", error)
                             StreamLoadCompletion.PluginScraper(
                                 addonId = providerGroup.addonId,
                                 streams = emptyList(),

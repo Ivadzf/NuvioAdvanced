@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_advanced_debugging_copy_full_logs">Copy full log</string>
+    <string name="settings_advanced_debugging_copy_full_logs_description">Copy all %1$d lines with header (this session + previous, redacted)</string>
+    <string name="diag_copy_logs">Copy app log</string>
+    <string name="diag_logs_copied">App log copied</string>
+</resources>

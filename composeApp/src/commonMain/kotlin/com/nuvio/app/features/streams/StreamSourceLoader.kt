@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.getString
 
 internal data class StreamSourceTargets(
@@ -123,6 +124,7 @@ internal object StreamSourceLoader {
             id = videoId,
         )
         val displayName = addon.addonName
+        val startedAt = TimeSource.Monotonic.markNow()
         InAppLogger.info(
             "Streams/AddonFetch",
             "Fetching streams addon=$displayName addonId=${addon.addonId} url=${InAppLogger.redactUrl(url)}",
@@ -140,7 +142,7 @@ internal object StreamSourceLoader {
             )
         }.fold(
             onSuccess = { streams ->
-                InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=$displayName count=${streams.size}")
+                InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=$displayName count=${streams.size} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds}")
                 AddonStreamGroup(
                     addonName = displayName,
                     addonId = addon.addonId,
@@ -149,7 +151,7 @@ internal object StreamSourceLoader {
                 )
             },
             onFailure = { err ->
-                InAppLogger.warn("Streams/AddonFetch", "Failed addon=$displayName error=${InAppLogger.throwableSummary(err)}")
+                InAppLogger.warn("Streams/AddonFetch", "Failed addon=$displayName elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds} error=${InAppLogger.throwableSummary(err)}", err)
                 AddonStreamGroup(
                     addonName = displayName,
                     addonId = addon.addonId,
@@ -170,6 +172,7 @@ internal object StreamSourceLoader {
         episode: Int?,
         includeScraperNameInSubtitle: Boolean = false,
     ): StreamLoadCompletion.PluginScraper {
+        val startedAt = TimeSource.Monotonic.markNow()
         InAppLogger.info(
             "Streams/PluginFetch",
             "Executing scraper=${scraper.name} provider=${providerGroup.addonName} type=$type id=$videoId season=${season ?: -1} episode=${episode ?: -1}",
@@ -186,7 +189,7 @@ internal object StreamSourceLoader {
             episode = episode,
         ).fold(
             onSuccess = { results ->
-                InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
+                InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds}")
                 StreamLoadCompletion.PluginScraper(
                     addonId = providerGroup.addonId,
                     streams = results.map { result ->
@@ -201,7 +204,7 @@ internal object StreamSourceLoader {
                 )
             },
             onFailure = { error ->
-                InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}")
+                InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds} error=${InAppLogger.throwableSummary(error)}", error)
                 StreamLoadCompletion.PluginScraper(
                     addonId = providerGroup.addonId,
                     streams = emptyList(),

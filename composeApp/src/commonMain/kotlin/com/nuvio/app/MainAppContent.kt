@@ -623,6 +623,11 @@ internal fun MainAppContent(
         )
     }
 
+    // Trilha de navegacao p/ diagnostico: em que aba estava quando algo quebrou.
+    LaunchedEffect(selectedTab) {
+        InAppLogger.info("Navigation", "tab=${selectedTab.name}")
+    }
+
     LaunchedEffect(initialTab) {
         snapshotFlow { selectedTab }.collectLatest { tab ->
             NativeTabBridge.publishSelectedTab(tab.toNativeNavigationTab())

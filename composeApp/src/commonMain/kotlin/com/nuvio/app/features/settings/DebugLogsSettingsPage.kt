@@ -40,6 +40,8 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_clear_logs_description
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_copy_logs
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_copy_full_logs
+import nuvio.composeapp.generated.resources.settings_advanced_debugging_copy_full_logs_description
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_copy_logs_description
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_empty
 import nuvio.composeapp.generated.resources.settings_advanced_debugging_filter_all
@@ -53,7 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 
 private const val ALL_FILTER_VALUE = "__all__"
 private const val MAX_DISPLAYED_LOG_LINES = 500
-private const val MAX_DISPLAYED_LINE_CHARS = 300
+private const val MAX_DISPLAYED_LINE_CHARS = 1_200
 
 internal fun LazyListScope.debugLogsSettingsContent(
     isTablet: Boolean,
@@ -127,6 +129,19 @@ private fun DebugLogsSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onClick = {
                     clipboardManager.setText(AnnotatedString(logText))
+                },
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_advanced_debugging_copy_full_logs),
+                description = stringResource(
+                    Res.string.settings_advanced_debugging_copy_full_logs_description,
+                    logEntries.size,
+                ),
+                enabled = logEntries.isNotEmpty(),
+                isTablet = isTablet,
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(InAppLogger.dumpWithHeader()))
                 },
             )
             SettingsGroupDivider(isTablet = isTablet)

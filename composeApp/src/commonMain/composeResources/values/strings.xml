@@ -597,9 +597,9 @@
     <string name="settings_advanced_debugging_copy_logs">Copy Logs to Clipboard</string>
     <string name="settings_advanced_debugging_copy_logs_description">Copy %1$d in-app log lines</string>
     <string name="settings_advanced_debugging_clear_logs">Clear Logs</string>
-    <string name="settings_advanced_debugging_clear_logs_description">Clear the in-memory debug log buffer</string>
+    <string name="settings_advanced_debugging_clear_logs_description">Clear the log stored on this device (current and previous session)</string>
     <string name="settings_advanced_debugging_empty">No logs captured yet.</string>
-    <string name="settings_advanced_debugging_log_viewer_description">Timestamps use HH:mm:ss and logs are kept in memory only.</string>
+    <string name="settings_advanced_debugging_log_viewer_description">Date, time and milliseconds on every line. The log is stored on this device (previous session included, capped with rotation) and never uploads by itself — IP, tokens, playlist credentials and account are removed before writing.</string>
     <string name="settings_advanced_debugging_filter_category">Category</string>
     <string name="settings_advanced_debugging_filter_level">Level</string>
     <string name="settings_advanced_debugging_filter_all">All</string>

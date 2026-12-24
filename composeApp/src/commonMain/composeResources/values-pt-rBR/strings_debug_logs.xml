@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_advanced_debugging_copy_full_logs">Copiar log completo</string>
+    <string name="settings_advanced_debugging_copy_full_logs_description">Copie todas as %1$d linhas com cabeçalho (esta sessão + anterior, sem segredos)</string>
+    <string name="diag_copy_logs">Copiar log do app</string>
+    <string name="diag_logs_copied">Log do app copiado</string>
+</resources>

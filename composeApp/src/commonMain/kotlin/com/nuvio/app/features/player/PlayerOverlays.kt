@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.features.settings.rememberDiagnosticsReportText
@@ -55,7 +56,9 @@ import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
 import nuvio.composeapp.generated.resources.compose_player_youre_watching
+import nuvio.composeapp.generated.resources.diag_copy_logs
 import nuvio.composeapp.generated.resources.diag_copy_report
+import nuvio.composeapp.generated.resources.diag_logs_copied
 import nuvio.composeapp.generated.resources.diag_report_copied
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -333,6 +336,7 @@ internal fun ErrorModal(
             val diagnosticsReport = rememberDiagnosticsReportText()
             val clipboardManager = LocalClipboardManager.current
             val reportCopiedMessage = stringResource(Res.string.diag_report_copied)
+            val logsCopiedMessage = stringResource(Res.string.diag_logs_copied)
             if (diagnosticsReport != null) {
                 Surface(
                     modifier = Modifier
@@ -355,6 +359,29 @@ internal fun ErrorModal(
                         textAlign = TextAlign.Center,
                     )
                 }
+            }
+            // Log completo copiavel na hora do erro: fonte, troca, codigo
+            // do erro e stack, ja redigido (sem IP/token/credencial).
+            Surface(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .widthIn(min = 180.dp, max = 260.dp)
+                    .clickable {
+                        clipboardManager.setText(AnnotatedString(InAppLogger.dumpWithHeader()))
+                        NuvioToastController.show(logsCopiedMessage)
+                    },
+                color = Color.White.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.diag_copy_logs),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                )
             }
             Surface(
                 modifier = Modifier
