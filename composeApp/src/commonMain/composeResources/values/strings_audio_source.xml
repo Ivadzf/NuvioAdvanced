@@ -7,4 +7,5 @@
     <string name="player_audio_source_active">Audio from: %1$s</string>
     <string name="player_audio_source_clear">Original audio</string>
     <string name="player_audio_source_current">Audio</string>
+    <string name="player_audio_source_none">No direct source available for audio.</string>
 </resources>

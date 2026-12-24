@@ -31,12 +31,14 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamCardSkeleton
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.displayAddonName
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.streams.rememberStreamSizeLabelFormat
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_streams_found
 import nuvio.composeapp.generated.resources.player_audio_source_current
+import nuvio.composeapp.generated.resources.player_audio_source_none
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -148,38 +150,73 @@ internal fun PlayerStreamList(
                         )
                     }
                 }
+                if (audioMode) {
+                    // Lista do som agrupada por addon, sem fonte inutil p/ audio
+                    // (ideia adaptada do JOTV 1.0.35, Apache-2.0): so fonte
+                    // direta fornece audio; torrent/debrid nao resolvido some
+                    // da lista em vez de aparecer morto.
+                    val audioGroups = streams
+                        .filter { it.playableDirectUrl != null }
+                        .groupBy { it.addonId }
+                        .values
+                        .map { group -> group.first().displayAddonName() to group }
+                    if (audioGroups.isEmpty() && !streamsUiState.isAnyLoading) {
+                        item(key = "audio_none") {
+                            Text(
+                                text = stringResource(Res.string.player_audio_source_none),
+                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(vertical = 24.dp),
+                            )
+                        }
+                    }
+                    audioGroups.forEach { (addonName, group) ->
+                        item(key = "audio_group_$addonName") {
+                            Text(
+                                text = "$addonName \u00b7 ${group.size}",
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        itemsIndexed(
+                            items = group,
+                            key = { index, stream -> "audio_" + stream.stableAudioKey() + "::" + index },
+                        ) { _, stream ->
+                            val isAudioSource = audioSourceUrl != null &&
+                                stream.playableDirectUrl == audioSourceUrl
+                            StreamCard(
+                                stream = stream,
+                                enabled = true,
+                                appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks &&
+                                    !debridSettings.hasCustomStreamFormatting,
+                                showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                                showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                badgePlacement = streamBadgeSettings.badgePlacement,
+                                isCurrent = isAudioSource,
+                                currentLabel = stringResource(Res.string.player_audio_source_current),
+                                onClick = { onAudioStreamSelected?.invoke(stream) },
+                            )
+                        }
+                    }
+                } else {
                 itemsIndexed(
                     items = streams,
                     key = { index, _ -> streamKeys[index] },
                 ) { index, stream ->
-                    val isAudioSource = audioMode && audioSourceUrl != null &&
-                        stream.playableDirectUrl == audioSourceUrl
                     StreamCard(
                         stream = stream,
-                        enabled = if (audioMode) {
-                            stream.playableDirectUrl != null
-                        } else {
-                            stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks)
-                        },
+                        enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
                         appendInstantServiceToDefaultName = debridSettings.canResolvePlayableLinks &&
                             !debridSettings.hasCustomStreamFormatting,
                         showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
                         showAddonLogo = streamBadgeSettings.showAddonLogo,
                         badgePlacement = streamBadgeSettings.badgePlacement,
-                        isCurrent = if (audioMode) isAudioSource else index == currentStreamIndex,
-                        currentLabel = if (audioMode) {
-                            stringResource(Res.string.player_audio_source_current)
-                        } else {
-                            currentLabel
-                        },
-                        onClick = {
-                            if (audioMode) {
-                                onAudioStreamSelected?.invoke(stream)
-                            } else {
-                                onStreamSelected(stream)
-                            }
-                        },
+                        isCurrent = index == currentStreamIndex,
+                        currentLabel = currentLabel,
+                        onClick = { onStreamSelected(stream) },
                     )
+                }
                 }
                 if (streamsUiState.isAnyLoading) {
                     item {
@@ -191,3 +228,6 @@ internal fun PlayerStreamList(
         }
     }
 }
+
+private fun StreamItem.stableAudioKey(): String =
+    listOf(addonId, playableDirectUrl ?: streamLabel, streamLabel).joinToString("::")

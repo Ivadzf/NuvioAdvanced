@@ -54,6 +54,11 @@ import com.nuvio.app.features.usenet.isLabelBadge
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_last_used
 import nuvio.composeapp.generated.resources.streams_real_quality
+import nuvio.composeapp.generated.resources.streams_transport_debrid
+import nuvio.composeapp.generated.resources.streams_transport_debrid_download
+import nuvio.composeapp.generated.resources.streams_transport_debrid_ready
+import nuvio.composeapp.generated.resources.streams_transport_external
+import nuvio.composeapp.generated.resources.streams_transport_p2p_seeds
 import org.jetbrains.compose.resources.stringResource
 
 internal val LocalStreamHighlight = staticCompositionLocalOf<(StreamItem) -> String?> { { null } }
@@ -309,6 +314,10 @@ private fun StreamNameWithInstantService(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        stream.transport()?.let { transport ->
+            StreamTransportBadge(transport = transport)
+            Spacer(modifier = Modifier.width(8.dp))
+        }
         Text(
             text = stream.streamLabel,
             modifier = Modifier.weight(1f, fill = false),
@@ -336,6 +345,62 @@ private fun StreamNameWithInstantService(
             )
         }
         trailingContent()
+    }
+}
+
+
+@Composable
+private fun StreamTransportBadge(transport: StreamTransport) {
+    val label = when (transport.kind) {
+        StreamTransportKind.HTTPS -> "HTTPS"
+        StreamTransportKind.HTTP -> "HTTP"
+        StreamTransportKind.P2P -> transport.seeds?.let { seeds ->
+            stringResource(Res.string.streams_transport_p2p_seeds, seeds)
+        } ?: "P2P"
+        StreamTransportKind.DEBRID_READY -> listOfNotNull(
+            stringResource(Res.string.streams_transport_debrid),
+            transport.providerLabel,
+            stringResource(Res.string.streams_transport_debrid_ready),
+        ).joinToString(" \u00b7 ")
+        StreamTransportKind.DEBRID_DOWNLOAD -> listOfNotNull(
+            stringResource(Res.string.streams_transport_debrid),
+            transport.providerLabel,
+            stringResource(Res.string.streams_transport_debrid_download),
+        ).joinToString(" \u00b7 ")
+        StreamTransportKind.DEBRID -> listOfNotNull(
+            stringResource(Res.string.streams_transport_debrid),
+            transport.providerLabel,
+        ).joinToString(" \u00b7 ")
+        StreamTransportKind.USENET -> "Usenet"
+        StreamTransportKind.NNTP -> "NNTP"
+        StreamTransportKind.YOUTUBE -> "YouTube"
+        StreamTransportKind.EXTERNAL -> stringResource(Res.string.streams_transport_external)
+    }
+    val color = when (transport.kind) {
+        StreamTransportKind.DEBRID_READY -> Color(0xFF4ADE80)
+        StreamTransportKind.DEBRID_DOWNLOAD -> Color(0xFFFBBF24)
+        StreamTransportKind.P2P -> Color(0xFFC4B5FD)
+        StreamTransportKind.USENET, StreamTransportKind.NNTP -> Color(0xFF5EEAD4)
+        StreamTransportKind.HTTPS, StreamTransportKind.HTTP -> Color(0xFF93C5FD)
+        StreamTransportKind.DEBRID -> Color(0xFF4ADE80)
+        StreamTransportKind.YOUTUBE -> Color(0xFFFCA5A5)
+        StreamTransportKind.EXTERNAL -> Color(0xFFD1D5DB)
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+        )
     }
 }
 
