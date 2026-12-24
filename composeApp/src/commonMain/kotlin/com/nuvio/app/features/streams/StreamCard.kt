@@ -59,6 +59,8 @@ import nuvio.composeapp.generated.resources.streams_transport_debrid_download
 import nuvio.composeapp.generated.resources.streams_transport_debrid_ready
 import nuvio.composeapp.generated.resources.streams_transport_external
 import nuvio.composeapp.generated.resources.streams_transport_p2p_seeds
+import nuvio.composeapp.generated.resources.streams_compat_heavy
+import nuvio.composeapp.generated.resources.streams_compat_wont_play
 import org.jetbrains.compose.resources.stringResource
 
 internal val LocalStreamHighlight = staticCompositionLocalOf<(StreamItem) -> String?> { { null } }
@@ -318,6 +320,11 @@ private fun StreamNameWithInstantService(
             StreamTransportBadge(transport = transport)
             Spacer(modifier = Modifier.width(8.dp))
         }
+        val compatibility = remember(stream) { stream.compatibility() }
+        if (compatibility != StreamCompatibility.NONE) {
+            StreamCompatibilityBadge(compatibility = compatibility)
+            Spacer(modifier = Modifier.width(8.dp))
+        }
         Text(
             text = stream.streamLabel,
             modifier = Modifier.weight(1f, fill = false),
@@ -385,6 +392,33 @@ private fun StreamTransportBadge(transport: StreamTransport) {
         StreamTransportKind.DEBRID -> Color(0xFF4ADE80)
         StreamTransportKind.YOUTUBE -> Color(0xFFFCA5A5)
         StreamTransportKind.EXTERNAL -> Color(0xFFD1D5DB)
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun StreamCompatibilityBadge(compatibility: StreamCompatibility) {
+    val (label, color) = when (compatibility) {
+        StreamCompatibility.WONT_PLAY ->
+            stringResource(Res.string.streams_compat_wont_play) to Color(0xFFF87171)
+        StreamCompatibility.HEAVY ->
+            stringResource(Res.string.streams_compat_heavy) to Color(0xFFFBBF24)
+        StreamCompatibility.NONE -> return
     }
     Box(
         modifier = Modifier

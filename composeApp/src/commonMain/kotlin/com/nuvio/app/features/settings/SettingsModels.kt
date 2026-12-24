@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Power
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.RoundedCorner
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -173,6 +174,11 @@ internal enum class SettingsPage(
         titleRes = Res.string.compose_settings_page_debug_logs,
         category = SettingsCategory.System,
         parentPage = Advanced,
+    ),
+    DeviceDiagnostics(
+        titleRes = Res.string.diag_page_title,
+        category = SettingsCategory.System,
+        parentPage = Root,
     ),
     Notifications(
         titleRes = Res.string.compose_settings_page_notifications,
@@ -358,6 +364,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.Profile -> Icons.Default.Person
         SettingsPage.WhatsNew -> Icons.Default.NewReleases
         SettingsPage.DebugLogs -> Icons.Default.BugReport
+        SettingsPage.DeviceDiagnostics -> Icons.Default.Speed
         SettingsPage.Downloads -> Icons.Default.Download
         SettingsPage.Omdb -> Icons.Default.Link
         SettingsPage.LiveTv -> Icons.Default.LiveTv

@@ -45,12 +45,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.features.settings.rememberDiagnosticsReportText
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
 import nuvio.composeapp.generated.resources.compose_player_youre_watching
+import nuvio.composeapp.generated.resources.diag_copy_report
+import nuvio.composeapp.generated.resources.diag_report_copied
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
@@ -322,6 +328,34 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Relatorio de diagnostico copiavel onde o suporte acontece:
+            // aparelho/rede/codecs, sem IP, playlist nem conta.
+            val diagnosticsReport = rememberDiagnosticsReportText()
+            val clipboardManager = LocalClipboardManager.current
+            val reportCopiedMessage = stringResource(Res.string.diag_report_copied)
+            if (diagnosticsReport != null) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .widthIn(min = 180.dp, max = 260.dp)
+                        .clickable {
+                            clipboardManager.setText(AnnotatedString(diagnosticsReport))
+                            NuvioToastController.show(reportCopiedMessage)
+                        },
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.diag_copy_report),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
             Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)

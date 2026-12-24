@@ -141,6 +141,13 @@ internal fun LazyListScope.settingsRootContent(
                         )
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsPageRow(
+                            page = SettingsPage.DeviceDiagnostics,
+                            description = Res.string.diag_page_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
                             page = SettingsPage.About,
                             description = Res.string.compose_settings_root_about_description,
                             isTablet = isTablet,

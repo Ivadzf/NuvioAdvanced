@@ -10,6 +10,7 @@ internal data class SmartRankedStream(
     val info: SmartStreamInfo,
     val score: Double,
     val index: Int,
+    val compatibility: StreamCompatibility = StreamCompatibility.NONE,
 )
 
 internal data class SmartAutoPlayRanking(
@@ -248,16 +249,30 @@ internal object SmartStreamRanking {
         return minOf(declared, cap) * 2 - 1
     }
 
+    /**
+     * Compatibilidade com o aparelho (selo no card): dentro do grupo de
+     * audio, fonte que nao roda desce pra depois das que rodam, e a que
+     * pesa desce tambem — sem esconder nenhuma e sem mexer na ordem por
+     * prova entre as compativeis.
+     */
+    internal fun compatibilityTier(compatibility: StreamCompatibility): Int = when (compatibility) {
+        StreamCompatibility.NONE -> 2
+        StreamCompatibility.HEAVY -> 1
+        StreamCompatibility.WONT_PLAY -> 0
+    }
+
     private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode, target: SmartTarget): List<SmartRankedStream> = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
             ranked.sortedWith(
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { compatibilityTier(it.compatibility) }
                     .thenByDescending { proofAdjustedLines(it.info, target) }
                     .thenByDescending { it.score }
                     .thenBy { it.index },
             )
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
             compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenByDescending { compatibilityTier(it.compatibility) }
                 .thenByDescending { proofAdjustedLines(it.info, target) }
                 .thenByDescending { it.info.effectiveLines ?: 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
@@ -344,11 +359,12 @@ internal object SmartStreamRanking {
                 val info = SmartStreamQuality.cached(stream)
                     .withVerified(StreamQualityProbe.verifiedLines(stream))
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
-                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index, stream.compatibility(info))
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
             .sortedWith(
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenByDescending { compatibilityTier(it.compatibility) }
                     .thenByDescending { proofAdjustedLines(it.info, target) }
                     .thenByDescending { it.score }
                     .thenBy { it.index },
@@ -356,6 +372,7 @@ internal object SmartStreamRanking {
             .let { all -> all.filter { it.info.instant != SmartInstant.NO }.ifEmpty { all } }
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
+            best.compatibility != StreamCompatibility.WONT_PLAY &&
             best.info.instant == SmartInstant.YES &&
             (best.info.effectiveLines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
         return SmartAutoPlayRanking(ranked = ranked, goodEnough = goodEnough)
@@ -378,11 +395,12 @@ internal object SmartStreamRanking {
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime), index, stream.compatibility(info))
             }
         val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
         val top = decent.maxWithOrNull(
             compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
+                .thenBy { compatibilityTier(it.compatibility) }
                 .thenBy { proofAdjustedLines(it.info, target) }
                 .thenBy { it.score }
                 .thenByDescending { it.index },
@@ -402,7 +420,7 @@ internal object SmartStreamRanking {
         } else {
             val ranked = filteredState.filteredGroups.flatMap { it.streams }.mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime), index, stream.compatibility(info))
             }
             sorted(ranked, settings.sortMode, target).map { it.stream }
         }

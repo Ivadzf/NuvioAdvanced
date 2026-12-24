@@ -801,6 +801,9 @@ private fun MobileSettingsScreen(
                 SettingsPage.DebugLogs -> debugLogsSettingsContent(
                     isTablet = false,
                 )
+                SettingsPage.DeviceDiagnostics -> deviceDiagnosticsSettingsContent(
+                    isTablet = false,
+                )
                 SettingsPage.Notifications -> notificationsSettingsContent(
                     isTablet = false,
                     uiState = episodeReleaseNotificationsUiState,
@@ -1281,6 +1284,9 @@ private fun TabletSettingsScreen(
                         onDebugLogsClick = { openInlinePage(SettingsPage.DebugLogs) },
                     )
                     SettingsPage.DebugLogs -> debugLogsSettingsContent(
+                        isTablet = true,
+                    )
+                    SettingsPage.DeviceDiagnostics -> deviceDiagnosticsSettingsContent(
                         isTablet = true,
                     )
                     SettingsPage.Notifications -> notificationsSettingsContent(

@@ -256,6 +256,12 @@ internal fun settingsSearchEntries(
         )
     }
     addPage(
+        page = SettingsPage.DeviceDiagnostics,
+        key = "device-diagnostics",
+        title = pageTitles.getValue(SettingsPage.DeviceDiagnostics),
+        description = stringResource(Res.string.diag_page_description),
+    )
+    addPage(
         page = SettingsPage.Advanced,
         key = "advanced",
         title = advancedPage,
