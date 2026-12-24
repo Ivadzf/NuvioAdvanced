@@ -56,10 +56,10 @@ import nuvio.composeapp.generated.resources.compose_player_episode_code_full
 import nuvio.composeapp.generated.resources.compose_player_go_back
 import nuvio.composeapp.generated.resources.compose_player_playback_error
 import nuvio.composeapp.generated.resources.compose_player_youre_watching
-import nuvio.composeapp.generated.resources.diag_copy_logs
-import nuvio.composeapp.generated.resources.diag_copy_report
-import nuvio.composeapp.generated.resources.diag_logs_copied
-import nuvio.composeapp.generated.resources.diag_report_copied
+import nuvio.composeapp.generated.resources.player_error_copy_device_report
+import nuvio.composeapp.generated.resources.player_error_copy_log
+import nuvio.composeapp.generated.resources.player_error_device_report_copied
+import nuvio.composeapp.generated.resources.player_error_log_copied
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
@@ -331,12 +331,41 @@ internal fun ErrorModal(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Relatorio de diagnostico copiavel onde o suporte acontece:
-            // aparelho/rede/codecs, sem IP, playlist nem conta.
+            // Dois botoes impossiveis de confundir, log primeiro e em
+            // destaque: e o que a pessoa quer mandar quando da erro. O
+            // relatorio do aparelho (codecs/rede) vem depois, discreto.
             val diagnosticsReport = rememberDiagnosticsReportText()
             val clipboardManager = LocalClipboardManager.current
-            val reportCopiedMessage = stringResource(Res.string.diag_report_copied)
-            val logsCopiedMessage = stringResource(Res.string.diag_logs_copied)
+            val reportCopiedMessage = stringResource(Res.string.player_error_device_report_copied)
+            val logsCopiedMessage = stringResource(Res.string.player_error_log_copied)
+            Surface(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .widthIn(min = 180.dp, max = 260.dp)
+                    .clickable {
+                        // Log completo (ja redigido) + o erro exibido no
+                        // fim, garantido mesmo se ele nao tiver sido logado.
+                        clipboardManager.setText(
+                            AnnotatedString(
+                                InAppLogger.dumpWithHeader() +
+                                    "\n[Erro exibido] " + message + "\n",
+                            ),
+                        )
+                        NuvioToastController.show(logsCopiedMessage)
+                    },
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.player_error_copy_log),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (diagnosticsReport != null) {
                 Surface(
                     modifier = Modifier
@@ -350,7 +379,7 @@ internal fun ErrorModal(
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(
-                        text = stringResource(Res.string.diag_copy_report),
+                        text = stringResource(Res.string.player_error_copy_device_report),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 12.dp),
@@ -360,35 +389,12 @@ internal fun ErrorModal(
                     )
                 }
             }
-            // Log completo copiavel na hora do erro: fonte, troca, codigo
-            // do erro e stack, ja redigido (sem IP/token/credencial).
-            Surface(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .widthIn(min = 180.dp, max = 260.dp)
-                    .clickable {
-                        clipboardManager.setText(AnnotatedString(InAppLogger.dumpWithHeader()))
-                        NuvioToastController.show(logsCopiedMessage)
-                    },
-                color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.diag_copy_logs),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                )
-            }
             Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .widthIn(min = 180.dp, max = 260.dp)
                     .clickable(onClick = onDismiss),
-                color = MaterialTheme.colorScheme.primary,
+                color = Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(
@@ -397,7 +403,7 @@ internal fun ErrorModal(
                         .fillMaxWidth()
                         .padding(vertical = 12.dp),
                     style = MaterialTheme.nuvioTypeScale.bodyLg.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                 )
             }

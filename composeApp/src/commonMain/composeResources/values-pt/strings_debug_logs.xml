@@ -15,4 +15,10 @@
     <string name="settings_advanced_debugging_filter_all">Todos</string>
     <string name="settings_advanced_debugging_no_filter_matches">Nenhum log corresponde aos filtros selecionados.</string>
     <string name="settings_advanced_debugging_showing_logs">Exibindo os %1$d logs mais recentes de %2$d filtrados · %3$d/%4$d mantidos</string>
+    <string name="player_error_copy_log">Copiar log do erro</string>
+    <string name="player_error_log_copied">Log do erro copiado</string>
+    <string name="player_error_copy_device_report">Copiar relatório do aparelho</string>
+    <string name="player_error_device_report_copied">Relatório do aparelho copiado</string>
+    <string name="player_error_unsupported_protocol">Esta stream usa o protocolo %1$s, que o player não consegue abrir. Tenta outra fonte ou canal.</string>
+    <string name="player_error_addon_channel_unresolved">O addon não devolveu uma stream tocável para este canal. O log do erro mostra o protocolo que ele devolveu.</string>
 </resources>

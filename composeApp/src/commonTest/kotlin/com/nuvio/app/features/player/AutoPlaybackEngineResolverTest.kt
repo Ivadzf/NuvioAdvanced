@@ -229,6 +229,21 @@ class AutoPlaybackEngineResolverTest {
         assertEquals(AndroidPlaybackEngine.ExoPlayer, resolve(videoId = "", title = ""))
     }
 
+
+    @Test
+    fun libmpvOnlyProtocolForcesLibmpvEvenWhenExoPlayerIsForced() {
+        assertEquals(
+            AndroidPlaybackEngine.Libmpv,
+            resolve(setting = AndroidPlaybackEngine.ExoPlayer, sourceUrl = "rtmp://host.example.com/live"),
+        )
+        assertEquals(
+            AndroidPlaybackEngine.Libmpv,
+            resolve(sourceUrl = "udp://239.0.0.1:1234"),
+        )
+        // rtsp toca no ExoPlayer: nao forca troca.
+        assertNull(resolve(setting = AndroidPlaybackEngine.ExoPlayer, sourceUrl = "rtsp://host.example.com/live"))
+    }
+
     private fun resolve(
         setting: AndroidPlaybackEngine = AndroidPlaybackEngine.Auto,
         videoId: String? = null,
@@ -238,6 +253,7 @@ class AutoPlaybackEngineResolverTest {
         title: String? = null,
         genres: List<String> = emptyList(),
         country: String? = null,
+        sourceUrl: String? = null,
     ): AndroidPlaybackEngine? = resolveAutoPlaybackEngine(
         playbackEngineSetting = setting,
         videoId = videoId,
@@ -247,5 +263,6 @@ class AutoPlaybackEngineResolverTest {
         contentTitle = title,
         genres = genres,
         country = country,
+        sourceUrl = sourceUrl,
     )
 }

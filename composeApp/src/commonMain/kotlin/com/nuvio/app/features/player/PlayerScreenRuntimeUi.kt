@@ -43,6 +43,7 @@ import com.nuvio.app.features.player.seekpreview.landingFor
 import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewController
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.playback.unsupportedStreamProtocol
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -372,9 +373,36 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 contentTitle = title,
                 genres = playerMeta?.genres.orEmpty(),
                 country = playerMeta?.country,
+                sourceUrl = playerSurfaceSourceUrl,
             )
         }
         val resolvedAutoEngine = resolvedAutoEngineState.value
+
+        // Protocolo que nenhum motor abre (inclui o placeholder addon://
+        // de canal cuja resolucao falhou): erro honesto nomeando o
+        // protocolo, sem entregar a URL ao motor p/ um generico
+        // "nao suportado". A tela de erro traz o copiar log do erro.
+        val unsupportedProtocol = unsupportedStreamProtocol(playerSurfaceSourceUrl)
+        LaunchedEffect(playerSurfaceSourceUrl, unsupportedProtocol) {
+            if (unsupportedProtocol != null) {
+                InAppLogger.error(
+                    "Player",
+                    "unsupported protocol=$unsupportedProtocol host=redacted " +
+                        "live=$isLiveTvPlayback title=$title",
+                )
+                errorMessage = if (unsupportedProtocol == "addon") {
+                    org.jetbrains.compose.resources.getString(
+                        Res.string.player_error_addon_channel_unresolved,
+                    )
+                } else {
+                    org.jetbrains.compose.resources.getString(
+                        Res.string.player_error_unsupported_protocol,
+                        unsupportedProtocol,
+                    )
+                }
+                controlsVisible = !playerControlsLocked
+            }
+        }
 
         var trackersPrepared by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
@@ -388,7 +416,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             trackersPrepared = true
         }
 
-        if (playerSurfaceSourceUrl != null && trackersPrepared) {
+        if (playerSurfaceSourceUrl != null && trackersPrepared && unsupportedProtocol == null) {
             key(playbackKey) {
                 val active = remember { mutableStateOf(true) }
                 DisposableEffect(Unit) {

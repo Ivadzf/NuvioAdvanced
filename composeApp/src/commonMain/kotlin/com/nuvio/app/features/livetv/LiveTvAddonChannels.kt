@@ -1,6 +1,10 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.playback.isPlayableStreamUrl
+import com.nuvio.app.core.playback.normalizeStreamUrl
+import com.nuvio.app.core.playback.streamProtocolRank
+import com.nuvio.app.core.playback.streamScheme
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -171,37 +175,86 @@ internal suspend fun resolveLiveTvAddonChannel(channel: LiveTvChannel): LiveTvCh
     val metaId = channel.addonMetaId ?: return channel
     val url = buildAddonResourceUrl(manifestUrl, "stream", type, metaId)
     val payload = withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
-        ?: error("Addon did not answer for channel ${channel.name}")
-    val resolved = parseLiveTvAddonStream(payload)
-        ?: error("Addon returned no playable stream for channel ${channel.name}")
+        ?: run {
+            InAppLogger.error(
+                "LiveTv/AddonChannel",
+                "resolve timeout channel=${channel.name} addon=${channel.playlistName}",
+            )
+            error("Addon did not answer for channel ${channel.name}")
+        }
+    val parsed = parseLiveTvAddonStreamResult(payload)
+    val resolved = parsed.stream ?: run {
+        // Erro honesto: diz o(s) protocolo(s) que o addon devolveu. Host
+        // nunca vai pro log (pode carregar credencial na URL).
+        InAppLogger.error(
+            "LiveTv/AddonChannel",
+            "resolve no playable stream channel=${channel.name} addon=${channel.playlistName} " +
+                "protocols=${parsed.seenProtocols.joinToString(",").ifBlank { "none" }} host=redacted",
+        )
+        error(
+            "Addon returned no playable stream for channel ${channel.name} " +
+                "(protocols: ${parsed.seenProtocols.joinToString(", ").ifBlank { "none" }})",
+        )
+    }
+    InAppLogger.info(
+        "LiveTv/AddonChannel",
+        "resolve ok channel=${channel.name} addon=${channel.playlistName} " +
+            "protocol=${streamScheme(resolved.first)} host=redacted",
+    )
     return channel.copy(
         streamUrl = resolved.first,
         headers = resolved.second,
-        streamType = if (resolved.first.contains(".m3u8", ignoreCase = true)) "hls" else channel.streamType,
+        streamType = liveTvAddonStreamType(resolved.first) ?: channel.streamType,
     )
 }
 
-internal fun parseLiveTvAddonStream(payload: String): Pair<String, Map<String, String>>? {
+private fun liveTvAddonStreamType(url: String): String? {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return when {
+        path.endsWith(".m3u8") || path.contains(".m3u8/") -> "hls"
+        path.endsWith(".mpd") -> "dash"
+        else -> streamScheme(url)?.takeIf { it != "http" && it != "https" }
+    }
+}
+
+/** Resultado da resolucao: stream tocavel (se houver) + protocolos vistos. */
+internal data class LiveTvAddonStreamResult(
+    val stream: Pair<String, Map<String, String>>?,
+    val seenProtocols: List<String>,
+)
+
+internal fun parseLiveTvAddonStream(payload: String): Pair<String, Map<String, String>>? =
+    parseLiveTvAddonStreamResult(payload).stream
+
+internal fun parseLiveTvAddonStreamResult(payload: String): LiveTvAddonStreamResult {
     val root = runCatching { liveTvAddonJson.parseToJsonElement(payload) as? JsonObject }
-        .getOrNull() ?: return null
-    val streams = root["streams"] as? JsonArray ?: return null
+        .getOrNull() ?: return LiveTvAddonStreamResult(null, emptyList())
+    val streams = root["streams"] as? JsonArray
+        ?: return LiveTvAddonStreamResult(null, emptyList())
+    val seenProtocols = linkedSetOf<String>()
+    val candidates = mutableListOf<Pair<String, Map<String, String>>>()
     for (element in streams) {
         val stream = element as? JsonObject ?: continue
-        val url = stream.addonText("url") ?: continue
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
-            continue
-        }
+        val rawUrl = stream.addonText("url") ?: continue
+        val url = normalizeStreamUrl(rawUrl)
+        streamScheme(url)?.let(seenProtocols::add)
+        // Alem de http(s): rtsp toca no ExoPlayer e rtmp/udp/rtp/mms no
+        // libmpv (motor forcado pelo protocolo). O resto e descartado,
+        // mas o protocolo fica registrado p/ o erro dizer o que veio.
+        if (!isPlayableStreamUrl(url)) continue
         val headers = linkedMapOf<String, String>()
         (stream["headers"] as? JsonObject)?.let { headers.putAddonHeaders(it) }
         val proxyRequest = ((stream["behaviorHints"] as? JsonObject)
             ?.get("proxyHeaders") as? JsonObject)
             ?.get("request") as? JsonObject
         proxyRequest?.let { headers.putAddonHeaders(it) }
-        return url to headers
+        candidates += url to headers
     }
-    return null
+    // Melhor protocolo primeiro, ordem do addon como desempate.
+    val best = candidates.withIndex()
+        .minWithOrNull(compareBy({ streamProtocolRank(it.value.first) }, { it.index }))
+        ?.value
+    return LiveTvAddonStreamResult(best, seenProtocols.toList())
 }
 
 private fun MutableMap<String, String>.putAddonHeaders(source: JsonObject) {

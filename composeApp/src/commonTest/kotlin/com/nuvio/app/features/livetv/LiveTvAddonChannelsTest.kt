@@ -7,6 +7,7 @@ import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.ManagedAddon
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LiveTvAddonChannelsTest {
@@ -98,5 +99,36 @@ class LiveTvAddonChannelsTest {
         assertEquals("https://cdn.example.com/live.m3u8", resolved?.first)
         assertEquals("UA-1", resolved?.second?.get("User-Agent"))
         assertEquals("https://example.com/", resolved?.second?.get("Referer"))
+    }
+
+    @Test
+    fun parsesNonHttpProtocolsAndPrefersHttp() {
+        val rtmpOnly = """
+            {"streams":[{"name":"x","url":"rtmp://host.example.com/live"}]}
+        """.trimIndent()
+        assertEquals("rtmp://host.example.com/live", parseLiveTvAddonStream(rtmpOnly)?.first)
+
+        val mixed = """
+            {"streams":[
+              {"name":"a","url":"rtmp://host.example.com/live"},
+              {"name":"b","url":"https://cdn.example.com/live.m3u8"}
+            ]}
+        """.trimIndent()
+        assertEquals("https://cdn.example.com/live.m3u8", parseLiveTvAddonStream(mixed)?.first)
+
+        val schemeLess = """
+            {"streams":[{"name":"x","url":"//cdn.example.com/live.m3u8"}]}
+        """.trimIndent()
+        assertEquals("https://cdn.example.com/live.m3u8", parseLiveTvAddonStream(schemeLess)?.first)
+    }
+
+    @Test
+    fun unplayableProtocolsAreReportedByName() {
+        val payload = """
+            {"streams":[{"name":"x","url":"acestream://abc"}]}
+        """.trimIndent()
+        val result = parseLiveTvAddonStreamResult(payload)
+        assertNull(result.stream)
+        assertEquals(listOf("acestream"), result.seenProtocols)
     }
 }

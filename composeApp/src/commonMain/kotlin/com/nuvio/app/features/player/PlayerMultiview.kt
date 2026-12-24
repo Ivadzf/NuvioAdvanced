@@ -36,6 +36,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.playback.streamRequiresLibmpv
+import com.nuvio.app.core.playback.streamScheme
+import com.nuvio.app.core.playback.unsupportedStreamProtocol
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.diagnostics.CodecSupportState
 import com.nuvio.app.features.diagnostics.DeviceDiagnostics
@@ -56,6 +59,7 @@ import nuvio.composeapp.generated.resources.live_tv_multiview_limit_reached
 import nuvio.composeapp.generated.resources.live_tv_multiview_max_windows
 import nuvio.composeapp.generated.resources.live_tv_multiview_tap_for_audio
 import nuvio.composeapp.generated.resources.live_tv_multiview_window_failed
+import nuvio.composeapp.generated.resources.player_error_unsupported_protocol
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -298,6 +302,21 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(channel: LiveTvChannel) {
         // e Stalker resolvem pelo repositorio, com DRM registrado.
         val playable = runCatching { LiveTvRepository.prepareForPlayback(channel) }
             .getOrDefault(channel)
+        // Janela secundaria e ExoPlayer forcado: protocolo que so o
+        // libmpv abre (rtmp/udp/mms) ou placeholder nao resolvido nao
+        // entra na grade — erro honesto nomeando o protocolo.
+        val blockedProtocol = unsupportedStreamProtocol(playable.streamUrl)
+            ?: streamScheme(playable.streamUrl)?.takeIf { streamRequiresLibmpv(playable.streamUrl) }
+        if (blockedProtocol != null) {
+            InAppLogger.error(
+                "Player/Multiview",
+                "window blocked protocol=$blockedProtocol channel=${channel.id} host=redacted",
+            )
+            NuvioToastController.show(
+                getString(Res.string.player_error_unsupported_protocol, blockedProtocol),
+            )
+            return@launch
+        }
         if (multiviewWindows.any { it.id == channel.id }) return@launch
         multiviewWindows = multiviewWindows + MultiviewWindowState(
             channel = channel,

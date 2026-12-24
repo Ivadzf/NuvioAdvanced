@@ -4,4 +4,10 @@
     <string name="settings_advanced_debugging_copy_full_logs_description">Copie todas as %1$d linhas com cabeçalho (esta sessão + anterior, sem segredos)</string>
     <string name="diag_copy_logs">Copiar log do app</string>
     <string name="diag_logs_copied">Log do app copiado</string>
+    <string name="player_error_copy_log">Copiar log do erro</string>
+    <string name="player_error_log_copied">Log do erro copiado</string>
+    <string name="player_error_copy_device_report">Copiar relatório do aparelho</string>
+    <string name="player_error_device_report_copied">Relatório do aparelho copiado</string>
+    <string name="player_error_unsupported_protocol">Esta stream usa o protocolo %1$s, que o player não consegue abrir. Tente outra fonte ou canal.</string>
+    <string name="player_error_addon_channel_unresolved">O addon não devolveu uma stream tocável para este canal. O log do erro mostra o protocolo que ele devolveu.</string>
 </resources>

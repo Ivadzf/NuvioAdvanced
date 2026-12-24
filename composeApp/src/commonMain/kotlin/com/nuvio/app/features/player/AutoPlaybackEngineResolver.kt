@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.playback.streamRequiresLibmpv
+
 /**
  * Mirrors NuvioTV's `resolveAutoInternalPlayerEngine()`: anime goes to libmpv, everything else to
  * ExoPlayer, HDR/Dolby Vision takes precedence over anime.
@@ -13,7 +15,11 @@ internal fun resolveAutoPlaybackEngine(
     contentTitle: String?,
     genres: List<String>,
     country: String?,
+    sourceUrl: String? = null,
 ): AndroidPlaybackEngine? {
+    // Protocolo manda mais que a preferencia: rtmp/udp/rtp/mms so o
+    // libmpv/FFmpeg abre; no ExoPlayer isso era "protocolo nao suportado".
+    if (streamRequiresLibmpv(sourceUrl)) return AndroidPlaybackEngine.Libmpv
     if (playbackEngineSetting != AndroidPlaybackEngine.Auto) return null
 
     val streamMetadataText = buildString {
