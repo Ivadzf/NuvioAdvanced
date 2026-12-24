@@ -111,12 +111,15 @@ internal object SmartStreamRanking {
             SmartInstant.NO -> 0.0
         }
 
-        val lines = info.resolution?.lines
+        val lines = info.effectiveLines
         score += if (lines == null) {
             15.0
         } else {
             30.0 * min(lines, target.lines).toDouble() / target.lines
         }
+        // Declarado sem prova vale menos que provado igual (regra do Davi):
+        // quem provou 1080p ganha de quem só declara 1080p.
+        if (info.verifiedLines == null && info.resolution != null) score -= 3.0
         if (target.explicitLimit != null && lines != null && lines > target.explicitLimit) score -= 25.0
         if (lines != null && lines > device.maxComfortableLines) score -= 60.0
 
@@ -180,7 +183,17 @@ internal object SmartStreamRanking {
     internal fun matches(info: SmartStreamInfo, filters: SmartStreamFilters): Boolean {
         if (filters.hideLowQuality && info.isLowQuality) return false
         if (filters.instantOnly && info.instant != SmartInstant.YES) return false
-        if (filters.resolutions.isNotEmpty() && info.resolution !in filters.resolutions) return false
+        if (filters.resolutions.isNotEmpty()) {
+            val effective = info.verifiedLines?.let { lines ->
+                when {
+                    lines >= 2160 -> SmartResolution.UHD4K
+                    lines >= 1080 -> SmartResolution.FHD1080
+                    lines >= 720 -> SmartResolution.HD720
+                    else -> SmartResolution.SD
+                }
+            } ?: info.resolution
+            if (effective !in filters.resolutions) return false
+        }
         if (filters.hdr.isNotEmpty()) {
             val kind = when (info.hdr) {
                 SmartHdr.DOLBY_VISION -> SmartHdrFilter.DOLBY_VISION
@@ -226,7 +239,8 @@ internal object SmartStreamRanking {
             )
         SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
             compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
-                .thenByDescending { it.info.resolution?.lines ?: 0 }
+                .thenByDescending { it.info.effectiveLines ?: 0 }
+                .thenByDescending { if (it.info.verifiedLines != null) 1 else 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
                 .thenByDescending { it.info.source?.rank ?: 0 }
                 .thenByDescending { it.info.sizeBytes ?: 0L }
@@ -267,11 +281,12 @@ internal object SmartStreamRanking {
             SmartInstant.NO -> add(SmartReason.NotInstant)
             SmartInstant.UNKNOWN -> Unit
         }
-        info.resolution?.let { resolution ->
-            if (resolution.lines > target.lines) {
-                add(SmartReason.SharpestForScreen(resolution.label, device.videoLines))
+        info.effectiveResolutionLabel?.let { label ->
+            val lines = info.effectiveLines ?: 0
+            if (lines > target.lines) {
+                add(SmartReason.SharpestForScreen(label, device.videoLines))
             } else {
-                add(SmartReason.SharpestWithinLimit(resolution.label))
+                add(SmartReason.SharpestWithinLimit(label))
             }
         }
         when (info.codec) {
@@ -281,11 +296,12 @@ internal object SmartStreamRanking {
             else -> Unit
         }
         if (info.hdr != null && info.hdr in device.screen.hdrFormats) add(SmartReason.HdrShown(info.hdr.label))
-        if (info.resolution != null && info.resolution.lines >= 2160 && device.memoryTier == SmartMemoryTier.AMPLE) {
+        if ((info.effectiveLines ?: 0) >= 2160 && device.memoryTier == SmartMemoryTier.AMPLE) {
             add(SmartReason.EnoughMemory(device.memoryLabel))
         }
         if (device.maxComfortableLines < 2160 || device.memoryTier != SmartMemoryTier.AMPLE) {
-            if (info.resolution != null && info.resolution.lines <= 1080) add(SmartReason.KeptTo1080)
+            val effective = info.effectiveLines
+            if (effective != null && effective <= 1080) add(SmartReason.KeptTo1080)
         }
         info.sizeBytes?.let { size ->
             add(SmartReason.SensibleSize(formatSmartSize(size), device.onWifi))
@@ -307,6 +323,7 @@ internal object SmartStreamRanking {
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
                 val info = SmartStreamQuality.cached(stream)
+                    .withVerified(StreamQualityProbe.verifiedLines(stream))
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
                 SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index)
             }
@@ -320,7 +337,7 @@ internal object SmartStreamRanking {
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
             best.info.instant == SmartInstant.YES &&
-            (best.info.resolution?.lines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
+            (best.info.effectiveLines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
         return SmartAutoPlayRanking(ranked = ranked, goodEnough = goodEnough)
     }
 
@@ -334,7 +351,8 @@ internal object SmartStreamRanking {
     ): SmartStreamsResult {
         val runtime = runtimeSeconds(isEpisode)
         val target = target(device, settings)
-        fun infoOf(stream: StreamItem): SmartStreamInfo = SmartStreamQuality.cached(stream)
+        fun infoOf(stream: StreamItem): SmartStreamInfo =
+            SmartStreamQuality.cached(stream).withVerified(StreamQualityProbe.verifiedLines(stream))
 
         val candidates = allState.groups.flatMap { it.streams }
             .filter { it.isSelectableForPlayback(debridEnabled) }

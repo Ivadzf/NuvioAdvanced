@@ -95,11 +95,15 @@ internal fun rememberSmartStreams(
     DisposableEffect(Unit) {
         onDispose { SmartStreamSettingsRepository.onStreamsScreenClosed() }
     }
+    // Qualidade real (Lote 3): conforme as sondagens voltam, recomputa com
+    // debounce curto pra lista não pular a cada resposta.
+    val probeResults by StreamQualityProbe.results.collectAsStateWithLifecycle()
     val computed by produceState<Pair<String?, SmartStreamsResult>?>(
         initialValue = null,
-        listState, allState, settings, device, debridEnabled, isEpisode,
+        listState, allState, settings, device, debridEnabled, isEpisode, probeResults,
     ) {
         if (allState.isAnyLoading) delay(SmartStreamsLoadingDebounceMs)
+        if (probeResults.isNotEmpty()) delay(200)
         value = withContext(SmartStreamRanking.dispatcher) {
             listState.selectedFilter to SmartStreamRanking.compute(
                 listState = listState,
@@ -112,6 +116,23 @@ internal fun rememberSmartStreams(
         }
     }
     val result = computed?.takeIf { it.first == listState.selectedFilter }?.second
+    // Sonda o topo da lista ordenada pelo declarado: é quem pode estar
+    // mentindo na qualidade. Cache por URL faz isso terminar sozinho.
+    var probedGroupsKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(result, settings.verifyRealQuality) {
+        if (!settings.verifyRealQuality || result == null) return@LaunchedEffect
+        // Um lote por conjunto de grupos: recomputar após a sondagem não
+        // dispara o próximo lote; grupo novo chegando, sim.
+        val groupsKey = allState.groups.joinToString("|") { "${it.addonId}:${it.streams.size}" }
+        if (probedGroupsKey == groupsKey) return@LaunchedEffect
+        probedGroupsKey = groupsKey
+        val top = buildList {
+            result.best?.stream?.let { add(it) }
+            addAll(result.sortedStreams.orEmpty())
+            if (isEmpty()) addAll(allState.groups.flatMap { it.streams })
+        }
+        StreamQualityProbe.probeTop(top)
+    }
     return SmartStreamsState(result, settings, device)
 }
 
@@ -680,6 +701,13 @@ private fun SmartSortSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
             }
         }
         GroupCard {
+            SwitchRow(
+                title = stringResource(Res.string.smart_streams_verify_quality),
+                subtitle = stringResource(Res.string.smart_streams_verify_quality_description),
+                checked = settings.verifyRealQuality,
+                onCheckedChange = { checked -> SmartStreamSettingsRepository.update { it.copy(verifyRealQuality = checked) } },
+            )
+            GroupDivider()
             SwitchRow(
                 title = stringResource(Res.string.smart_streams_remember),
                 subtitle = stringResource(Res.string.smart_streams_remember_description),

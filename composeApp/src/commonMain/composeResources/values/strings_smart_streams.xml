@@ -87,4 +87,7 @@
     <string name="smart_streams_reason_language">Audio in %1$s, your preferred language</string>
     <string name="settings_smart_sorting_title">Smart sorting</string>
     <string name="settings_smart_sorting_description">Show the Smart Streams sort, filters and Play best for this device on the stream screen. When off, streams keep the addon order. Smart auto-play still works.</string>
+    <string name="smart_streams_verify_quality">Verify real quality</string>
+    <string name="smart_streams_verify_quality_description">Probe the top sources and rank by the real resolution, not the declared one. A source declaring 1080p but streaming 360p drops to its real place.</string>
+    <string name="streams_real_quality">%1$s real</string>
 </resources>

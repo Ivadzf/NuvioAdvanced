@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.Shadow
 import com.nuvio.app.features.usenet.isLabelBadge
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_last_used
+import nuvio.composeapp.generated.resources.streams_real_quality
 import org.jetbrains.compose.resources.stringResource
 
 internal val LocalStreamHighlight = staticCompositionLocalOf<(StreamItem) -> String?> { { null } }
@@ -81,6 +84,12 @@ internal fun StreamCard(
     showLastUsedWhenCurrent: Boolean = false,
 ) {
     val partyLabel = if (isCurrent) null else LocalStreamHighlight.current(stream)
+    // Qualidade real provada (Lote 3): selo só quando difere do declarado.
+    val probeResults by StreamQualityProbe.results.collectAsState()
+    val verifiedLines = stream.playableDirectUrl?.let { probeResults[it] }
+    val declaredLines = remember(stream) { SmartStreamQuality.cached(stream).resolution?.lines }
+    val showRealQuality = verifiedLines != null && declaredLines != null &&
+        verifiedLinesLabel(verifiedLines) != verifiedLinesLabel(declaredLines)
     val lastUsed = (!isCurrent || showLastUsedWhenCurrent) && LocalLastUsedStream.current(stream)
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
@@ -155,6 +164,15 @@ internal fun StreamCard(
                 if (lastUsed) {
                     Spacer(modifier = Modifier.width(8.dp))
                     LastUsedStreamBadge()
+                }
+                if (showRealQuality && verifiedLines != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CurrentStreamBadge(
+                        label = stringResource(
+                            Res.string.streams_real_quality,
+                            verifiedLinesLabel(verifiedLines),
+                        ),
+                    )
                 }
                 if (partyLabel != null) {
                     Spacer(modifier = Modifier.width(8.dp))

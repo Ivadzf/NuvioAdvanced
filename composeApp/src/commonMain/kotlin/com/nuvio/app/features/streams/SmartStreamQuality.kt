@@ -56,9 +56,21 @@ internal data class SmartStreamInfo(
     val isLowQuality: Boolean,
     val languages: SmartStreamLanguages = SmartStreamLanguages(emptySet(), multiAudio = false),
     val audioKind: SmartAudioKind = SmartAudioKind.UNKNOWN,
+    /** Linhas reais provadas pela sondagem (StreamQualityProbe); null = sem prova. */
+    val verifiedLines: Int? = null,
 ) {
+    /** Qualidade que vale pra ordenar/mostrar: a real quando provada. */
+    val effectiveLines: Int?
+        get() = verifiedLines ?: resolution?.lines
+
+    val effectiveResolutionLabel: String?
+        get() = verifiedLines?.let(::verifiedLinesLabel) ?: resolution?.label
+
+    fun withVerified(lines: Int?): SmartStreamInfo =
+        if (lines == null || lines == verifiedLines) this else copy(verifiedLines = lines)
+
     fun summary(instantLabel: String?): String = listOfNotNull(
-        resolution?.label,
+        effectiveResolutionLabel,
         codec?.takeIf { it != SmartCodec.OTHER }?.label,
         hdr?.label,
         instantLabel?.takeIf { instant == SmartInstant.YES },
@@ -259,4 +271,12 @@ internal object SmartStreamQuality {
         if (stream.needsLocalDebridResolve && !stream.isAddonDebridCandidate) return SmartInstant.NO
         return SmartInstant.UNKNOWN
     }
+}
+
+/** Rótulo da qualidade real provada: 360 vira "360p", não "SD". */
+internal fun verifiedLinesLabel(lines: Int): String = when {
+    lines >= 2160 -> "4K"
+    lines >= 1080 -> "1080p"
+    lines >= 720 -> "720p"
+    else -> "${lines}p"
 }
