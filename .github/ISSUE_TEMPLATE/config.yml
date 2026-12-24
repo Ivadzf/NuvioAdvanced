@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Downloads / Releases
-    url: https://github.com/luqmanfadlli/NuvioMobile-Enhanced/releases
-    about: Grab the latest release here.
-  - name: Documentation
-    url: https://github.com/luqmanfadlli/NuvioMobile-Enhanced/blob/enhanced/README.md
-    about: Read the README for setup and usage details.
+    url: https://github.com/Ivadzf/NuvioAdvanced/releases
+    about: Baixe a versão mais recente aqui.
+  - name: Documentação
+    url: https://github.com/Ivadzf/NuvioAdvanced/blob/enhanced/README.md
+    about: Leia o README para instalação e uso.
