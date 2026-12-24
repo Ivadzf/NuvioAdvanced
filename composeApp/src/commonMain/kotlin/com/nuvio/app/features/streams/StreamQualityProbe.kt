@@ -13,7 +13,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,9 +47,11 @@ import kotlin.time.TimeSource
  * transitória e cache de falha com validade curta.
  */
 internal object StreamQualityProbe {
-    private const val MAX_CONCURRENT = 8
+    private const val MAX_CONCURRENT = 12
     // Master + playlist da variante + segmento na mesma tentativa.
-    private const val PROBE_TIMEOUT_MS = 12_000L
+    private const val PROBE_TIMEOUT_MS = 10_000L
+    // Segmento: janela maior p/ achar o SPS (pode vir depois de áudio/PAT).
+    private const val SEGMENT_BYTES = 1024 * 1024
     private const val RETRY_DELAY_MS = 800L
     private const val MAX_BODY_BYTES = 256 * 1024
     private const val TAIL_BYTES = 512 * 1024
@@ -247,15 +251,16 @@ internal object StreamQualityProbe {
                     val bytes = readBounded(response, MAX_BODY_BYTES)
                     if (looksLikePlaylist(bytes)) {
                         // A RESOLUTION da master pode mentir (Opala/AnimeFire:
-                        // master declara 1920x1080, segmento real é 480p — a
-                        // sondagem "provava" 1080 sem nunca olhar o vídeo e o
-                        // selo real nem aparecia). Playlist sempre prova no
-                        // segmento da maior variante; a RESOLUTION declarada
-                        // só vale como reserva se o segmento não provar.
+                        // master declara 1920x1080, segmento real é 480p).
+                        // Playlist SÓ prova no segmento da maior variante:
+                        // a RESOLUTION declarada NÃO é prova (fix4 — como
+                        // reserva ela contava provada=1080, sem selo real,
+                        // e a Opala ganhava do Citrino provado no segmento;
+                        // de quebra, toda fonte "provava" igual ao declarado
+                        // e parecia que só ~3 tinham sido testadas).
                         probePlaylistSegment(client, stream, url, bytes, depth = 0)
                             ?.let { return ProbeOutcome.Proved(it) }
-                        parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
-                        return ProbeOutcome.Failed("playlist-sem-resolucao")
+                        return ProbeOutcome.Failed("segmento-sem-prova", retryable = true)
                     }
                     parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
                     // MP4 sem faststart: moov/tkhd no fim do arquivo.
@@ -312,9 +317,15 @@ internal object StreamQualityProbe {
         val buffer = ByteArray(limit)
         var total = 0
         while (total < limit) {
+            // Timeout tem que liberar a vaga do semáforo: sem ensureActive,
+            // leitura que não cancela vira zumbi segurando a concorrência.
+            currentCoroutineContext().ensureActive()
             val count = channel.readAvailable(buffer, total, limit - total)
             if (count == -1) break
-            if (count == 0) continue
+            if (count == 0) {
+                delay(10)
+                continue
+            }
             total += count
         }
         return buffer.copyOf(total)
@@ -427,7 +438,7 @@ internal object StreamQualityProbe {
             lines.filter { it.isNotEmpty() && !it.startsWith("#") }.take(3)
         for (segmentUri in segmentUris.distinct()) {
             val segmentUrl = resolveRedirect(playlistUrl, segmentUri) ?: continue
-            val segmentBytes = fetchBytes(client, stream, segmentUrl, TAIL_BYTES) ?: continue
+            val segmentBytes = fetchBytes(client, stream, segmentUrl, SEGMENT_BYTES) ?: continue
             val proved = parseMp4TkhdHeight(segmentBytes) ?: parseH264SpsLines(segmentBytes)
             if (proved != null) return proved
         }

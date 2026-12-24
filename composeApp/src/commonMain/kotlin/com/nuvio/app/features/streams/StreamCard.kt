@@ -84,12 +84,12 @@ internal fun StreamCard(
     showLastUsedWhenCurrent: Boolean = false,
 ) {
     val partyLabel = if (isCurrent) null else LocalStreamHighlight.current(stream)
-    // Qualidade real provada (Lote 3): selo só quando difere do declarado.
+    // Qualidade real provada no segmento: selo sempre que provou, mesmo
+    // igual ao declarado (fix4 — só mostrar quando difere fazia parecer
+    // que a sondagem testou só ~3 fontes da lista).
     val probeResults by StreamQualityProbe.results.collectAsState()
     val verifiedLines = stream.playableDirectUrl?.let { probeResults[it] }
-    val declaredLines = remember(stream) { SmartStreamQuality.cached(stream).resolution?.lines }
-    val showRealQuality = verifiedLines != null && declaredLines != null &&
-        verifiedLinesLabel(verifiedLines) != verifiedLinesLabel(declaredLines)
+    val showRealQuality = verifiedLines != null
     val lastUsed = (!isCurrent || showLastUsedWhenCurrent) && LocalLastUsedStream.current(stream)
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
