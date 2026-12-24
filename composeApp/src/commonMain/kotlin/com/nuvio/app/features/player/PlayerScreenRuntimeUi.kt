@@ -488,6 +488,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 p2pRebufferProgress = p2pRebufferProgress,
                 folded = fold != null,
             )
+            BindBufferingNotice()
+            BufferingNotice(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
+            )
             SubtitleSyncByEarCard(
                 visible = showSubtitleSyncByEar,
                 subtitleDelayMs = subtitleDelayMs,

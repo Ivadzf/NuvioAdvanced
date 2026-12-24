@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_buffering_notice_title">This source keeps buffering</string>
+    <string name="player_buffering_notice_switch">Switch source</string>
+</resources>

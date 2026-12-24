@@ -315,6 +315,12 @@ internal class PlayerScreenRuntime(
     var sourceFallbackAttempts = 0
     val sourceFallbackTriedKeys = mutableSetOf<String>()
     var sourceFallbackJob: Job? = null
+    // Lote 6: aviso de buffering com troca de fonte. Candidato oferecido,
+    // vídeo p/ o qual já foi dispensado/expirado/aceito nesta sessão e
+    // fontes já oferecidas (não oferece a mesma de novo).
+    var bufferingNoticeCandidate by mutableStateOf<com.nuvio.app.features.streams.StreamItem?>(null)
+    var bufferingNoticeDismissedForVideo: String? = null
+    val bufferingNoticeTriedKeys = mutableSetOf<String>()
     /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */
     var usenetFallbackSession: UsenetFallbackSession? = null
     var usenetFallbackJob: Job? = null
