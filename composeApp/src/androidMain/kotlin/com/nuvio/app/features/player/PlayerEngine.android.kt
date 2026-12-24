@@ -1464,13 +1464,13 @@ private fun ExoPlayerSurface(
                                 )
                             }
                         } else {
-                            val currentOverride = exoPlayer.trackSelectionParameters
-                                .overrides[C.TRACK_TYPE_VIDEO]
+                            val hasVideoOverride = exoPlayer.trackSelectionParameters
+                                .overrides.containsKey(C.TRACK_TYPE_VIDEO)
                             // Sem comparar objetos de grupo (instancias novas
                             // a cada onTracksChanged virariam loop): basta o
                             // override existir e a maior variante estar
                             // selecionada.
-                            val alreadyForced = currentOverride != null &&
+                            val alreadyForced = hasVideoOverride &&
                                 videoGroup.isTrackSelected(bestIndex)
                             if (!alreadyForced) {
                                 val format = videoGroup.getTrackFormat(bestIndex)
