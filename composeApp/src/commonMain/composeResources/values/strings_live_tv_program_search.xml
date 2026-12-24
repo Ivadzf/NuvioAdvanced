@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_section_programs">Programs</string>
+    <string name="live_tv_program_on_now">On now</string>
+    <string name="live_tv_program_next">Next</string>
+    <string name="live_tv_reminder_action">Remind me</string>
+    <string name="live_tv_reminder_action_remove">Remove reminder</string>
+    <string name="live_tv_reminder_added">Reminder set for 5 minutes before it starts</string>
+    <string name="live_tv_reminder_removed">Reminder removed</string>
+    <string name="live_tv_reminder_already_started">This program has already started</string>
+    <string name="live_tv_reminder_permission_denied">Notifications are off for the app, so the reminder was not set. Turn them on in system settings to use reminders.</string>
+    <string name="live_tv_reminder_notification_title">Starting soon: %1$s</string>
+    <string name="live_tv_reminder_notification_body">%1$s at %2$s — tap to watch</string>
+    <string name="live_tv_reminder_channel_name">Program reminders</string>
+    <string name="live_tv_reminder_channel_description">Alerts before a live TV program you marked starts</string>
+    <string name="live_tv_reminder_channel_not_found">That channel is no longer in your list</string>
+    <string name="live_tv_zap_next_channel">Next channel</string>
+    <string name="live_tv_zap_previous_channel">Previous channel in the list</string>
+    <string name="live_tv_zap_last_channel">Back to the last channel</string>
+</resources>

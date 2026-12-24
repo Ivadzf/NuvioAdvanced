@@ -235,6 +235,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -983,6 +984,55 @@ internal fun MainAppContent(
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
+                    is AppDeepLink.LiveTvChannel -> {
+                        // Lembrete de programa: abre direto no canal, esperando
+                        // a lista carregar se o app acabou de abrir.
+                        InAppLogger.info("App/DeepLink", "live tv channel id=${deepLink.channelId}")
+                        activateTab(AppScreenTab.LiveTv)
+                        LiveTvRepository.ensureChannelsLoaded()
+                        val state = withTimeoutOrNull(20_000L) {
+                            LiveTvRepository.uiState.first { current ->
+                                current.channels.any { it.id == deepLink.channelId } ||
+                                    (!current.isLoading && current.channels.isNotEmpty())
+                            }
+                        }
+                        val channel = state?.channels?.firstOrNull { it.id == deepLink.channelId }
+                            ?: LiveTvRepository.uiState.value.channels
+                                .firstOrNull { it.id == deepLink.channelId }
+                        if (channel == null) {
+                            NuvioToastController.show(
+                                getString(Res.string.live_tv_reminder_channel_not_found),
+                            )
+                        } else {
+                            LiveTvRepository.markChannelWatched(channel)
+                            val playableChannel = runCatching {
+                                LiveTvRepository.prepareForPlayback(channel)
+                            }.getOrDefault(channel)
+                            val launchId = PlayerLaunchStore.put(
+                                PlayerLaunch(
+                                    profileId = activePlaybackProfileId,
+                                    title = playableChannel.name,
+                                    sourceUrl = playableChannel.streamUrl,
+                                    sourceHeaders = playableChannel.headers,
+                                    streamType = playableChannel.streamType,
+                                    logo = playableChannel.logoUrl,
+                                    streamTitle = playableChannel.name,
+                                    streamSubtitle = playableChannel.group,
+                                    providerName = "Live TV",
+                                    providerAddonId = "live-tv",
+                                    contentType = "live",
+                                    videoId = playableChannel.id,
+                                    parentMetaId = playableChannel.id,
+                                    parentMetaType = "live",
+                                    liveAlternateChannels = playableChannel.alternates,
+                                    liveZapChannelIds = LiveTvRepository.uiState.value.channels.map { it.id },
+                                ),
+                            )
+                            navController.navigate(PlayerRoute(launchId = launchId))
+                        }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
                     null -> Unit
                 }
             }
@@ -1615,7 +1665,7 @@ internal fun MainAppContent(
             selectedContinueWatchingForActions = item
         }
 
-        val onLiveTvChannelClick: (LiveTvChannel) -> Unit = { channel ->
+        val onLiveTvChannelClick: (LiveTvChannel, List<String>) -> Unit = { channel, zapChannelIds ->
             coroutineScope.launch {
                 val playableChannel = runCatching {
                     LiveTvRepository.prepareForPlayback(channel)
@@ -1637,6 +1687,7 @@ internal fun MainAppContent(
                         parentMetaId = playableChannel.id,
                         parentMetaType = "live",
                         liveAlternateChannels = playableChannel.alternates,
+                        liveZapChannelIds = zapChannelIds,
                     ),
                 )
                 navController.navigate(PlayerRoute(launchId = launchId))

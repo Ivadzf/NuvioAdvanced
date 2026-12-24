@@ -32,4 +32,6 @@ internal expect object LiveTvStorage {
     fun saveAddonChannelsEnabled(enabled: Boolean)
     fun loadGroupDuplicatesEnabled(): Boolean?
     fun saveGroupDuplicatesEnabled(enabled: Boolean)
+    fun loadProgramRemindersBlob(): String?
+    fun saveProgramRemindersBlob(blob: String)
 }

@@ -26,6 +26,11 @@ internal sealed interface AppDeepLink {
     data class Party(
         val code: String,
     ) : AppDeepLink
+
+    /** Lembrete de programa: abre o app direto no canal. */
+    data class LiveTvChannel(
+        val channelId: String,
+    ) : AppDeepLink
 }
 
 internal object AppDeepLinkRepository {
@@ -67,6 +72,11 @@ fun buildMetaDeepLinkUrl(
 
 fun buildDownloadsDeepLinkUrl(): String = "nuvio://downloads"
 
+fun buildLiveTvChannelDeepLinkUrl(channelId: String): String = buildString {
+    append("nuvio://live-tv?channelId=")
+    append(channelId.trim().encodeURLParameter())
+}
+
 internal fun parseAppDeepLink(url: String): AppDeepLink? {
     val parsedUrl = runCatching { Url(url) }.getOrNull() ?: return null
     val scheme = parsedUrl.protocol.name.lowercase()
@@ -101,6 +111,10 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "imdb", "tmdb" -> parseProviderMetaDeepLink(host, pathSegments, parsedUrl)
 
         "downloads" -> AppDeepLink.Downloads
+
+        "live-tv", "livetv" -> firstParameter(parsedUrl, "channelId", "channel_id", "id")
+            ?.takeIf(String::isNotBlank)
+            ?.let(AppDeepLink::LiveTvChannel)
 
         "party" -> partyDeepLink(pathSegments.firstOrNull() ?: firstParameter(parsedUrl, "code"))
 

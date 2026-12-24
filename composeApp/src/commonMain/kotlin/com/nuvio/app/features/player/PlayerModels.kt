@@ -60,6 +60,8 @@ data class PlayerLaunch(
     val sourceAutoSelected: Boolean = false,
     /** Copias reserva do canal ao vivo (duplicados agrupados) p/ failover. */
     val liveAlternateChannels: List<com.nuvio.app.features.livetv.LiveTvChannel> = emptyList(),
+    /** Ordem da lista/grupo de onde o canal foi aberto, p/ o zap rapido. */
+    val liveZapChannelIds: List<String> = emptyList(),
 )
 
 object PlayerLaunchStore {

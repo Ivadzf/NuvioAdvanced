@@ -49,4 +49,5 @@ internal data class PlayerScreenArgs(
     val sourceFromLinkCache: Boolean = false,
     val sourceAutoSelected: Boolean = false,
     val liveAlternateChannels: List<com.nuvio.app.features.livetv.LiveTvChannel> = emptyList(),
+    val liveZapChannelIds: List<String> = emptyList(),
 )

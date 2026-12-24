@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_section_programs">Programas</string>
+    <string name="live_tv_program_on_now">Agora</string>
+    <string name="live_tv_program_next">A seguir</string>
+    <string name="live_tv_reminder_action">Lembrar</string>
+    <string name="live_tv_reminder_action_remove">Remover lembrete</string>
+    <string name="live_tv_reminder_added">Lembrete criado pra 5 min antes de começar</string>
+    <string name="live_tv_reminder_removed">Lembrete removido</string>
+    <string name="live_tv_reminder_already_started">Esse programa já começou</string>
+    <string name="live_tv_reminder_permission_denied">As notificações do app estão desligadas, então o lembrete não foi criado. Ligue nas configurações do sistema pra usar lembretes.</string>
+    <string name="live_tv_reminder_notification_title">Começando já já: %1$s</string>
+    <string name="live_tv_reminder_notification_body">%1$s às %2$s — toque pra assistir</string>
+    <string name="live_tv_reminder_channel_name">Lembretes de programa</string>
+    <string name="live_tv_reminder_channel_description">Avisos antes de começar um programa de TV ao vivo que você marcou</string>
+    <string name="live_tv_reminder_channel_not_found">Esse canal não está mais na sua lista</string>
+    <string name="live_tv_zap_next_channel">Próximo canal</string>
+    <string name="live_tv_zap_previous_channel">Canal anterior da lista</string>
+    <string name="live_tv_zap_last_channel">Voltar ao canal anterior</string>
+</resources>

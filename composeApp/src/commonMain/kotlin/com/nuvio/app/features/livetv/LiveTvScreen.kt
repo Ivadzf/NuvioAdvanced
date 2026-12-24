@@ -47,6 +47,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -149,6 +151,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.live_tv_section_guide
+import nuvio.composeapp.generated.resources.live_tv_section_programs
+import nuvio.composeapp.generated.resources.live_tv_program_on_now
+import nuvio.composeapp.generated.resources.live_tv_program_next
+import nuvio.composeapp.generated.resources.live_tv_reminder_action
+import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
+import nuvio.composeapp.generated.resources.live_tv_reminder_added
+import nuvio.composeapp.generated.resources.live_tv_reminder_removed
+import nuvio.composeapp.generated.resources.live_tv_reminder_already_started
+import nuvio.composeapp.generated.resources.live_tv_reminder_permission_denied
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import org.jetbrains.compose.resources.StringResource
@@ -160,7 +171,7 @@ import org.jetbrains.compose.resources.stringResource
 fun LiveTvScreen(
     modifier: Modifier = Modifier,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
-    onChannelClick: (LiveTvChannel) -> Unit,
+    onChannelClick: (LiveTvChannel, List<String>) -> Unit,
     onOpenSettings: () -> Unit = {},
     onVodClick: (LiveTvVodPlayback) -> Unit = {},
     onSportsEventClick: (MetaPreview) -> Unit = {},
@@ -208,6 +219,15 @@ fun LiveTvScreen(
         )
     }
 
+    val channelSearchHaystacks = remember(uiState.channels, uncategorizedLabel) {
+        uiState.channels.map { channel ->
+            normalizeLiveTvSearchText(
+                channel.name + " " +
+                    categoryNameForChannel(channel, uncategorizedLabel) + " " +
+                    channel.playlistName.orEmpty(),
+            )
+        }
+    }
     val visibleChannels = remember(
         uiState.channels,
         uiState.favoriteChannelIds,
@@ -216,6 +236,7 @@ fun LiveTvScreen(
         selectedCategoryName,
         searchQuery,
         uncategorizedLabel,
+        channelSearchHaystacks,
     ) {
         filterLiveTvChannels(
             channels = uiState.channels,
@@ -225,6 +246,7 @@ fun LiveTvScreen(
             selectedCategoryName = selectedCategoryName,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            searchHaystacks = channelSearchHaystacks,
         )
     }
 
@@ -265,6 +287,7 @@ fun LiveTvScreen(
         uiState.recentChannelIds,
         searchQuery,
         uncategorizedLabel,
+        channelSearchHaystacks,
     ) {
         val searched = filterLiveTvChannels(
             channels = uiState.channels,
@@ -274,6 +297,7 @@ fun LiveTvScreen(
             selectedCategoryName = null,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            searchHaystacks = channelSearchHaystacks,
         )
         val recentIds = uiState.recentChannelIds.toSet()
         LiveTvChannelChipCounts(
@@ -298,9 +322,86 @@ fun LiveTvScreen(
         }
     }
 
-    val playChannel: (LiveTvChannel) -> Unit = { channel ->
+    val playChannel: (LiveTvChannel, List<LiveTvChannel>) -> Unit = { channel, zapOrder ->
         LiveTvRepository.markChannelWatched(channel)
-        onChannelClick(channel)
+        onChannelClick(channel, zapOrder.map { it.id })
+    }
+    val playFromVisibleList: (LiveTvChannel) -> Unit = { channel ->
+        playChannel(channel, visibleChannels)
+    }
+    val playFromAllChannels: (LiveTvChannel) -> Unit = { channel ->
+        playChannel(channel, uiState.channels)
+    }
+
+    // Lembretes de programa -------------------------------------------------
+    val reminders by remember {
+        LiveTvRemindersRepository.ensureLoaded()
+        LiveTvRemindersRepository.reminders
+    }.collectAsStateWithLifecycle()
+    val reminderScope = rememberCoroutineScope()
+    val toggleReminder: (LiveTvChannel, LiveTvEpgProgram) -> Unit = { channel, program ->
+        reminderScope.launch {
+            val message = when (LiveTvRemindersRepository.toggle(channel, program)) {
+                LiveTvReminderToggleResult.Added -> getString(Res.string.live_tv_reminder_added)
+                LiveTvReminderToggleResult.Removed -> getString(Res.string.live_tv_reminder_removed)
+                LiveTvReminderToggleResult.AlreadyStarted ->
+                    getString(Res.string.live_tv_reminder_already_started)
+                LiveTvReminderToggleResult.PermissionDenied ->
+                    getString(Res.string.live_tv_reminder_permission_denied)
+            }
+            NuvioToastController.show(message)
+        }
+    }
+    val hasReminder: (LiveTvChannel, LiveTvEpgProgram) -> Boolean = { channel, program ->
+        reminders.any { it.id == liveTvReminderId(channel.id, program.startMillis, program.title) }
+    }
+
+    // Busca por programa ----------------------------------------------------
+    // Indice montado fora da thread principal so quando a busca esta em uso
+    // e canais/grade mudam; a consulta tem debounce e limite de resultados.
+    val programSearchActive = searchQuery.trim().length >= 2 &&
+        (section == LiveTvSection.Channels || section == LiveTvSection.Guide)
+    val programSearchIndex by produceState<LiveTvProgramSearchIndex?>(
+        initialValue = null,
+        uiState.channels,
+        uiState.epgPrograms,
+        guideWindowStart,
+        programSearchActive,
+    ) {
+        if (!programSearchActive) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            LiveTvProgramSearchIndex.build(uiState.channels, uiState.epgPrograms, epgNowMillis)
+        }
+    }
+    val programSearchResults by produceState<List<LiveTvProgramSearchResult>>(
+        initialValue = emptyList(),
+        searchQuery,
+        programSearchIndex,
+        epgNowMillis / 60_000L,
+        programSearchActive,
+    ) {
+        val index = programSearchIndex
+        if (!programSearchActive || index == null || index.isEmpty) {
+            value = emptyList()
+            return@produceState
+        }
+        delay(250L)
+        value = withContext(Dispatchers.Default) {
+            index.search(searchQuery, epgNowMillis)
+        }
+    }
+    val onProgramResultClick: (LiveTvProgramSearchResult) -> Unit = { result ->
+        if (result.program.isAiringAt(epgNowMillis)) {
+            playChannel(
+                result.channel,
+                programSearchResults.map { it.channel }.distinctBy { it.id },
+            )
+        } else {
+            toggleReminder(result.channel, result.program)
+        }
     }
 
     // Guide ------------------------------------------------------------------------------------
@@ -685,15 +786,27 @@ fun LiveTvScreen(
 
             if (hasLiveTvContent && section == LiveTvSection.Guide && uiState.channels.isNotEmpty()) {
                 when {
+                    programSearchResults.isNotEmpty() -> liveTvProgramSearchResults(
+                        results = programSearchResults,
+                        nowMillis = epgNowMillis,
+                        hasReminder = hasReminder,
+                        onResultClick = onProgramResultClick,
+                        onReminderClick = toggleReminder,
+                    )
+
                     guideChannels.isNotEmpty() -> liveTvGuideRows(
                         channels = guideChannels,
                         epgPrograms = uiState.epgPrograms,
                         scrollState = guideScrollState,
                         windowStart = guideWindowStart,
                         nowMillis = epgNowMillis,
-                        onChannelClick = playChannel,
+                        onChannelClick = { channel -> playChannel(channel, guideChannels) },
                         onProgramClick = { channel, program ->
-                            if (program.isAiringAt(epgNowMillis)) playChannel(channel) else guideChannelId = channel.id
+                            if (program.isAiringAt(epgNowMillis)) {
+                                playChannel(channel, guideChannels)
+                            } else {
+                                guideChannelId = channel.id
+                            }
                         },
                     )
 
@@ -735,7 +848,7 @@ fun LiveTvScreen(
                         matchedChannels = sportsMatches,
                         matchedAddonEvents = sportsAddonMatches,
                         nowMillis = epgNowMillis,
-                        onChannelClick = playChannel,
+                        onChannelClick = playFromAllChannels,
                         onAddonEventClick = openSportsAddonEvent,
                     )
                 }
@@ -832,7 +945,8 @@ fun LiveTvScreen(
                     if (matchingCategories.isNotEmpty()) {
                         liveTvCategorySearchResults(
                             categories = matchingCategories,
-                            showChannelsHeader = visibleChannels.isNotEmpty(),
+                            showChannelsHeader = visibleChannels.isNotEmpty() &&
+                                programSearchResults.isEmpty(),
                             onCategoryClick = { category ->
                                 filterMode = LiveTvChannelFilterMode.Category
                                 selectedCategoryName = category
@@ -841,8 +955,18 @@ fun LiveTvScreen(
                             },
                         )
                     }
+                    if (programSearchResults.isNotEmpty()) {
+                        liveTvProgramSearchResults(
+                            results = programSearchResults,
+                            nowMillis = epgNowMillis,
+                            hasReminder = hasReminder,
+                            onResultClick = onProgramResultClick,
+                            onReminderClick = toggleReminder,
+                            showChannelsHeader = visibleChannels.isNotEmpty(),
+                        )
+                    }
                     if (visibleChannels.isEmpty()) {
-                        if (matchingCategories.isEmpty()) {
+                        if (matchingCategories.isEmpty() && programSearchResults.isEmpty()) {
                             item {
                                 HomeEmptyStateCard(
                                     title = stringResource(Res.string.live_tv_no_matching_channels_title),
@@ -856,7 +980,7 @@ fun LiveTvScreen(
                             columns = gridColumns,
                             favoriteChannelIds = uiState.favoriteChannelIds,
                             onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
-                            onPlayClick = playChannel,
+                            onPlayClick = playFromVisibleList,
                             epgPrograms = uiState.epgPrograms,
                             nowMillis = epgNowMillis,
                         )
@@ -866,7 +990,7 @@ fun LiveTvScreen(
                             favoriteChannelIds = uiState.favoriteChannelIds,
                             uncategorizedGroupName = uncategorizedLabel,
                             onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
-                            onPlayClick = playChannel,
+                            onPlayClick = playFromVisibleList,
                             epgPrograms = uiState.epgPrograms,
                             nowMillis = epgNowMillis,
                             onGuideClick = { channel -> guideChannelId = channel.id },
@@ -884,8 +1008,10 @@ fun LiveTvScreen(
                 nowMillis = epgNowMillis,
                 onPlayClick = {
                     guideChannelId = null
-                    playChannel(guideChannel)
+                    playFromVisibleList(guideChannel)
                 },
+                hasReminder = { program -> hasReminder(guideChannel, program) },
+                onReminderClick = { program -> toggleReminder(guideChannel, program) },
                 onDismiss = { guideChannelId = null },
             )
         }
@@ -1749,9 +1875,15 @@ private fun filterLiveTvChannels(
     selectedCategoryName: String?,
     searchQuery: String,
     uncategorizedGroupName: String,
+    searchHaystacks: List<String> = emptyList(),
 ): List<LiveTvChannel> {
-    val normalizedQuery = searchQuery.trim().lowercase()
+    val normalizedQuery = normalizeLiveTvSearchText(searchQuery)
     val recentOrder = recentChannelIds.withIndex().associate { (index, id) -> id to index }
+    val haystackByChannelId = if (searchHaystacks.size == channels.size) {
+        channels.mapIndexed { index, channel -> channel.id to searchHaystacks[index] }.toMap()
+    } else {
+        emptyMap()
+    }
     val filtered = channels
         .asSequence()
         .filter { channel ->
@@ -1765,9 +1897,11 @@ private fun filterLiveTvChannels(
         }
         .filter { channel ->
             normalizedQuery.isBlank() ||
-                channel.name.lowercase().contains(normalizedQuery) ||
-                categoryNameForChannel(channel, uncategorizedGroupName).lowercase().contains(normalizedQuery) ||
-                channel.playlistName.orEmpty().lowercase().contains(normalizedQuery)
+                (haystackByChannelId[channel.id] ?: normalizeLiveTvSearchText(
+                    channel.name + " " +
+                        categoryNameForChannel(channel, uncategorizedGroupName) + " " +
+                        channel.playlistName.orEmpty(),
+                )).contains(normalizedQuery)
         }
     return if (filterMode == LiveTvChannelFilterMode.Recents) {
         filtered.sortedBy { recentOrder[it.id] ?: Int.MAX_VALUE }.toList()
@@ -1780,3 +1914,163 @@ private fun categoryNameForChannel(
     channel: LiveTvChannel,
     uncategorizedGroupName: String,
 ): String = channel.group?.trim()?.takeIf(String::isNotBlank) ?: uncategorizedGroupName
+
+private fun LazyListScope.liveTvProgramSearchResults(
+    results: List<LiveTvProgramSearchResult>,
+    nowMillis: Long,
+    hasReminder: (LiveTvChannel, LiveTvEpgProgram) -> Boolean,
+    onResultClick: (LiveTvProgramSearchResult) -> Unit,
+    onReminderClick: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    showChannelsHeader: Boolean = false,
+) {
+    item(key = "program_results_header") {
+        LiveTvSearchResultsHeader(text = stringResource(Res.string.live_tv_section_programs))
+    }
+    items(
+        items = results,
+        key = { result ->
+            "program_result:${result.channel.id}:${result.program.startMillis}:${result.program.title}"
+        },
+    ) { result ->
+        LiveTvProgramResultCard(
+            result = result,
+            nowMillis = nowMillis,
+            hasReminder = hasReminder(result.channel, result.program),
+            onClick = { onResultClick(result) },
+            onReminderClick = { onReminderClick(result.channel, result.program) },
+        )
+    }
+    if (showChannelsHeader) {
+        item(key = "channel_results_header") {
+            LiveTvSearchResultsHeader(text = stringResource(Res.string.live_tv_section_channels))
+        }
+    }
+}
+
+@Composable
+private fun LiveTvProgramResultCard(
+    result: LiveTvProgramSearchResult,
+    nowMillis: Long,
+    hasReminder: Boolean,
+    onClick: () -> Unit,
+    onReminderClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val program = result.program
+    val isLive = program.isAiringAt(nowMillis)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        color = if (isLive) tokens.colors.overlaySelected else tokens.colors.surface,
+        shape = tokens.shapes.compactCard,
+        border = if (isLive) {
+            null
+        } else {
+            BorderStroke(NuvioTokens.Border.thin, tokens.colors.borderSubtle)
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ChannelLogo(channel = result.channel)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = program.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = result.channel.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isLive || result.isNextOnChannel) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(tokens.colors.accent.copy(alpha = 0.18f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (isLive) {
+                                        Res.string.live_tv_program_on_now
+                                    } else {
+                                        Res.string.live_tv_program_next
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.colors.accent,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${formatLiveTvEpgDayTime(program.startMillis, nowMillis)} – " +
+                            formatLiveTvEpgTime(program.endMillis),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.colors.textMuted,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                if (isLive) {
+                    LiveTvEpgProgressBar(
+                        progress = program.progressAt(nowMillis),
+                        trackColor = tokens.colors.borderSubtle,
+                        progressColor = tokens.colors.accent,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (isLive) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(tokens.shapes.avatar)
+                        .background(tokens.colors.overlaySelected),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = tokens.colors.accent,
+                    )
+                }
+            } else {
+                IconButton(onClick = onReminderClick) {
+                    Icon(
+                        imageVector = if (hasReminder) {
+                            Icons.Rounded.NotificationsActive
+                        } else {
+                            Icons.Rounded.NotificationsNone
+                        },
+                        contentDescription = stringResource(
+                            if (hasReminder) {
+                                Res.string.live_tv_reminder_action_remove
+                            } else {
+                                Res.string.live_tv_reminder_action
+                            },
+                        ),
+                        tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                    )
+                }
+            }
+        }
+    }
+}

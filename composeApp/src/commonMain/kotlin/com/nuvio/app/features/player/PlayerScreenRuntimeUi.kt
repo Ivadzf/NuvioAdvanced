@@ -497,6 +497,43 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     .align(Alignment.TopCenter)
                     .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
             )
+            // Zap rapido: subir/descer de canal e voltar ao anterior sem
+            // abrir o guia; OSD curto com o nome ao trocar.
+            if (isLiveTvPlayback) {
+                LaunchedEffect(liveZapOsdTick) {
+                    if (liveZapOsdTick == 0) return@LaunchedEffect
+                    val tick = liveZapOsdTick
+                    delay(2_600L)
+                    if (liveZapOsdTick == tick) liveZapOsdChannelName = null
+                }
+                AnimatedVisibility(
+                    visible = liveZapOsdChannelName != null,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
+                ) {
+                    LiveZapOsd(
+                        channelName = liveZapOsdChannelName.orEmpty(),
+                        subtitle = activeStreamSubtitle,
+                    )
+                }
+                AnimatedVisibility(
+                    visible = controlsVisible && !playerControlsLocked && !isPanelOpen && !isInPip,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = horizontalSafePadding + 12.dp),
+                ) {
+                    LiveZapControls(
+                        onNextChannel = { zapLiveChannel(1) },
+                        onPreviousInList = { zapLiveChannel(-1) },
+                        onLastChannel = { zapToPreviousLiveChannel() },
+                    )
+                }
+            }
             SubtitleSyncByEarCard(
                 visible = showSubtitleSyncByEar,
                 subtitleDelayMs = subtitleDelayMs,

@@ -18,8 +18,9 @@ actual object LiveTvStorage {
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
     private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
     private const val epgOverridesBlobKey = "epg_overrides_blob"
-    private const val groupDuplicatesEnabledKey = "addon_channels_enabled"
+    private const val addonChannelsEnabledKey = "addon_channels_enabled"
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
+    private const val programRemindersBlobKey = "program_reminders_blob"
     private const val nativeNavigationVisibleKey = "NuvioLiveTvNavigationVisible"
     private const val nativeNavigationDidChangeNotification = "NuvioLiveTvNavigationVisibilityDidChange"
 
@@ -163,6 +164,13 @@ actual object LiveTvStorage {
             enabled,
             forKey = ProfileScopedKey.of(groupDuplicatesEnabledKey),
         )
+    }
+
+    actual fun loadProgramRemindersBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(programRemindersBlobKey))
+
+    actual fun saveProgramRemindersBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(programRemindersBlobKey))
     }
 
     actual fun loadEpgOverridesBlob(): String? =

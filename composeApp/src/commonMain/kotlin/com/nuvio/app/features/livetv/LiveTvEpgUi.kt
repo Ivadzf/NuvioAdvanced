@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +65,8 @@ import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
 import nuvio.composeapp.generated.resources.live_tv_epg_now
 import nuvio.composeapp.generated.resources.live_tv_epg_on_now
 import nuvio.composeapp.generated.resources.live_tv_epg_time_range
+import nuvio.composeapp.generated.resources.live_tv_reminder_action
+import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -82,6 +86,20 @@ fun rememberLiveTvEpgNowMillis(): Long {
 fun formatLiveTvEpgTime(epochMillis: Long): String {
     val dateTime = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(TimeZone.currentSystemDefault())
     return "${dateTime.hour.toString().padStart(2, '0')}:${dateTime.minute.toString().padStart(2, '0')}"
+}
+
+/** "HH:mm" hoje; "dd/MM HH:mm" nos outros dias (busca alcanca +48 h). */
+fun formatLiveTvEpgDayTime(epochMillis: Long, nowMillis: Long): String {
+    val timeZone = TimeZone.currentSystemDefault()
+    val dateTime = Instant.fromEpochMilliseconds(epochMillis).toLocalDateTime(timeZone)
+    val today = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(timeZone).date
+    val time = formatLiveTvEpgTime(epochMillis)
+    return if (dateTime.date == today) {
+        time
+    } else {
+        "${dateTime.dayOfMonth.toString().padStart(2, '0')}/" +
+            "${dateTime.monthNumber.toString().padStart(2, '0')} $time"
+    }
 }
 
 @Composable
@@ -183,6 +201,8 @@ fun LiveTvEpgGuideSheet(
     nowMillis: Long,
     onPlayClick: () -> Unit,
     onDismiss: () -> Unit,
+    hasReminder: (LiveTvEpgProgram) -> Boolean = { false },
+    onReminderClick: (LiveTvEpgProgram) -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -300,6 +320,8 @@ fun LiveTvEpgGuideSheet(
                     LiveTvEpgProgramRow(
                         program = program,
                         nowMillis = nowMillis,
+                        hasReminder = hasReminder(program),
+                        onReminderClick = { onReminderClick(program) },
                     )
                 }
             }
@@ -311,6 +333,8 @@ fun LiveTvEpgGuideSheet(
 private fun LiveTvEpgProgramRow(
     program: LiveTvEpgProgram,
     nowMillis: Long,
+    hasReminder: Boolean = false,
+    onReminderClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val isLive = program.isAiringAt(nowMillis)
@@ -368,14 +392,53 @@ private fun LiveTvEpgProgramRow(
                     )
                 }
             }
-            Text(
-                text = program.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = program.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!isLive && program.startMillis > nowMillis) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(
+                                if (hasReminder) {
+                                    tokens.colors.overlaySelected
+                                } else {
+                                    tokens.colors.surfaceCard
+                                },
+                            )
+                            .clickable(onClick = onReminderClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (hasReminder) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.NotificationsNone
+                            },
+                            contentDescription = stringResource(
+                                if (hasReminder) {
+                                    Res.string.live_tv_reminder_action_remove
+                                } else {
+                                    Res.string.live_tv_reminder_action
+                                },
+                            ),
+                            tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
             if (isLive) {
                 val minutesLeft = ((program.endMillis - nowMillis) / 60_000L).coerceAtLeast(1L).toInt()
                 LiveTvEpgProgressBar(

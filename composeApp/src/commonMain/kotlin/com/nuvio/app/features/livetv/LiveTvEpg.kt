@@ -333,7 +333,7 @@ internal fun epgChannelNameTokens(value: String): List<String> {
     return filtered.ifEmpty { tokens }.ifEmpty { listOf(normalized).filter(String::isNotBlank) }
 }
 
-private fun foldEpgAccents(value: String): String {
+internal fun foldEpgAccents(value: String): String {
     val builder = StringBuilder(value.length)
     value.forEach { char ->
         builder.append(

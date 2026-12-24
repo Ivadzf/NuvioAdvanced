@@ -392,6 +392,15 @@ internal fun PlayerScreenRuntime.switchToLiveChannel(
     resetFailover: Boolean = true,
 ) {
     if (resetFailover) {
+        // Zap rapido: guarda de onde veio p/ voltar sem abrir o guia, e
+        // mostra o nome do canal novo (OSD curto). Failover pra copia
+        // reserva nao mexe nisso: e o mesmo canal.
+        val currentId = activeVideoId
+        if (currentId != null && currentId != channel.id) {
+            livePreviousChannelId = currentId
+        }
+        liveZapOsdChannelName = channel.name
+        liveZapOsdTick += 1
         liveAlternateChannels = channel.alternates
         liveFailoverTriedIds.clear()
         liveFailoverTriedIds += channel.id
@@ -402,6 +411,32 @@ internal fun PlayerScreenRuntime.switchToLiveChannel(
         val playableChannel = runCatching { LiveTvRepository.prepareForPlayback(channel) }.getOrDefault(channel)
         switchToPreparedLiveChannel(playableChannel)
     }
+}
+
+/** Sobe ([delta] > 0) ou desce de canal na ordem da lista/grupo atual. */
+internal fun PlayerScreenRuntime.zapLiveChannel(delta: Int) {
+    if (!isLiveTvPlayback) return
+    val channels = liveTvUiState.channels
+    if (channels.size < 2) return
+    val order = liveZapOrder(channels, activeVideoId, liveZapChannelIds)
+    val target = liveZapTarget(order, activeVideoId, delta) ?: return
+    controlsActivityTick += 1
+    switchToLiveChannel(target)
+}
+
+/** Volta ao canal anterior (o ultimo assistido antes deste). */
+internal fun PlayerScreenRuntime.zapToPreviousLiveChannel() {
+    if (!isLiveTvPlayback) return
+    val channels = liveTvUiState.channels
+    val previousId = livePreviousChannelId
+        ?: liveTvUiState.recentChannelIds.firstOrNull { it != activeVideoId }
+        ?: return
+    val target = channels.firstOrNull { it.id == previousId }
+        ?: channels.firstOrNull { channel -> channel.alternates.any { it.id == previousId } }
+        ?: return
+    if (target.id == activeVideoId) return
+    controlsActivityTick += 1
+    switchToLiveChannel(target)
 }
 
 private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChannel) {

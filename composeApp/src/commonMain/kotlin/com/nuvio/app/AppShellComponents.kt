@@ -160,7 +160,8 @@ internal data class AppTabActions(
     val onOpenDownload: ((DownloadItem) -> Unit)? = null,
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
-    val onLiveTvChannelClick: (LiveTvChannel) -> Unit = {},
+    /** Canal + ordem da lista/grupo de onde ele foi aberto (zap rapido). */
+    val onLiveTvChannelClick: (LiveTvChannel, List<String>) -> Unit = { _, _ -> },
     val onOpenLiveTvSettings: () -> Unit = {},
     val onLiveTvVodClick: (LiveTvVodPlayback) -> Unit = {},
     val onSwitchProfile: (() -> Unit)? = null,

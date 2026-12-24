@@ -43,6 +43,7 @@ import com.nuvio.app.features.membership.MemberAssetStorage
 import com.nuvio.app.features.calendar.CalendarStorage
 import com.nuvio.app.features.library.LibraryStorage
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.livetv.LiveTvReminderPlatform
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
 import com.nuvio.app.features.details.OmdbEpisodeRatingsStorage
@@ -214,6 +215,8 @@ open class MainActivity : AppCompatActivity() {
         PlatformLocalAccountDataCleaner.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.bindActivity(this)
+        LiveTvReminderPlatform.initialize(applicationContext)
+        LiveTvReminderPlatform.bindActivity(this)
         splashScreen.setKeepOnScreenCondition { !contentReady }
         splashScreen.setOnExitAnimationListener {
             it.remove()
@@ -264,6 +267,7 @@ open class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         startupScope.cancel()
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
+        LiveTvReminderPlatform.unbindActivity(this)
         super.onDestroy()
     }
 
@@ -273,6 +277,9 @@ open class MainActivity : AppCompatActivity() {
         grantResults: IntArray,
     ) {
         if (EpisodeReleaseNotificationPlatform.handlePermissionRequestResult(requestCode, grantResults)) {
+            return
+        }
+        if (LiveTvReminderPlatform.handlePermissionRequestResult(requestCode, grantResults)) {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

@@ -338,6 +338,12 @@ internal class PlayerScreenRuntime(
         args.videoId?.let { add(it) }
     }
     var liveFailoverJob: Job? = null
+    // Zap rapido: ordem da lista/grupo de onde o canal foi aberto, canal
+    // anterior (voltar sem abrir o guia) e OSD curto com o nome ao trocar.
+    var liveZapChannelIds: List<String> = args.liveZapChannelIds
+    var livePreviousChannelId: String? = null
+    var liveZapOsdChannelName by mutableStateOf<String?>(null)
+    var liveZapOsdTick by mutableStateOf(0)
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)

@@ -21,6 +21,7 @@ actual object LiveTvStorage {
     private const val epgOverridesBlobKey = "epg_overrides_blob"
     private const val addonChannelsEnabledKey = "addon_channels_enabled"
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
+    private const val programRemindersBlobKey = "program_reminders_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -182,6 +183,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(groupDuplicatesEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadProgramRemindersBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(programRemindersBlobKey), null)
+
+    actual fun saveProgramRemindersBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(programRemindersBlobKey), blob)
             ?.apply()
     }
 
