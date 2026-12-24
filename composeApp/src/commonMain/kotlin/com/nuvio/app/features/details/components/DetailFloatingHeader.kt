@@ -1,10 +1,8 @@
 package com.nuvio.app.features.details.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,48 +11,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.Brush
 import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.platformPhysicalTopInset
-import com.nuvio.app.features.details.MetaDetails
-import com.nuvio.app.isIos
 import com.nuvio.app.navigation.LocalLibraryToolbarItem
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import com.kyant.backdrop.Backdrop
-import com.nuvio.app.core.ui.glass.liquidGlassSurface
 
 @Composable
 internal fun detailFloatingHeaderHeight(): Dp {
@@ -68,15 +49,11 @@ internal fun detailFloatingHeaderHeight(): Dp {
 
 @Composable
 fun DetailFloatingHeader(
-    meta: MetaDetails,
     isSaved: Boolean,
     progress: Float,
-    backgroundColor: Color? = null,
-    background: (@Composable () -> Unit)? = null,
     onBack: () -> Unit,
     onToggleSaved: () -> Unit,
     modifier: Modifier = Modifier,
-    glassBackdrop: Backdrop? = null,
 ) {
     val useNativeNavigation = LocalUseNativeNavigation.current
     val safeAreaTop = if (useNativeNavigation) {
@@ -86,14 +63,6 @@ fun DetailFloatingHeader(
     }
     val headerTopPadding = (safeAreaTop - 6.dp).coerceAtLeast(safeAreaTop * 0.8f)
     val interactive = progress > 0.05f
-    val surfaceColor = backgroundColor ?: if (isIos) {
-        MaterialTheme.colorScheme.surface.copy(alpha = 1.0f)
-    } else {
-        MaterialTheme.colorScheme.background
-    }
-    var logoLoadError by remember(meta.id, meta.logo) {
-        mutableStateOf(false)
-    }
     val libraryToolbarItem = LocalLibraryToolbarItem.current
     if (libraryToolbarItem != null) {
         val libraryLabel = stringResource(
@@ -107,111 +76,41 @@ fun DetailFloatingHeader(
         }
     }
 
-    BoxWithConstraints(
+    // Sem barra/titulo fixo ao rolar (pedido do Davi, 2026-12-24): so os
+    // botoes de voltar e adicionar flutuando sobre o conteudo, como no topo.
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = progress
                 translationY = lerp((-20).dp, 0.dp, progress).toPx()
-                shadowElevation = 4.dp.toPx()
-                shape = RectangleShape
-            },
+            }
+            .padding(top = headerTopPadding, start = 16.dp, end = 16.dp)
+            .height(56.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val logoWidth = (maxWidth * 0.6f).coerceAtMost(240.dp)
+        if (interactive && !useNativeNavigation) {
+            NuvioBackButton(
+                onClick = onBack,
+                modifier = Modifier.size(40.dp),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onBackground,
+                buttonSize = 40.dp,
+                iconSize = 24.dp,
+            )
+        } else {
+            Box(modifier = Modifier.size(40.dp))
+        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clipToBounds()
-                .then(
-                    if (background == null) {
-                        Modifier.liquidGlassSurface(
-                            backdrop = glassBackdrop,
-                            shape = RectangleShape,
-                            tint = surfaceColor.copy(alpha = surfaceColor.alpha * 0.7f),
-                            fallback = surfaceColor,
-                            blurRadius = 24.dp,
-                            withHighlight = false,
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            if (background != null) {
-                Box(modifier = Modifier.matchParentSize()) { background() }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = headerTopPadding, start = 16.dp, end = 16.dp)
-                    .height(56.dp)
-                    .graphicsLayer { alpha = progress },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (interactive && !useNativeNavigation) {
-                    NuvioBackButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(40.dp),
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                        buttonSize = 40.dp,
-                        iconSize = 24.dp,
-                    )
-                } else {
-                    Box(modifier = Modifier.size(40.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!meta.logo.isNullOrBlank() && !logoLoadError) {
-                        AsyncImage(
-                            model = meta.logo,
-                            contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = Modifier
-                                .width(logoWidth)
-                                .widthIn(max = 240.dp)
-                                .height(42.dp),
-                            onError = { logoLoadError = true },
-                        )
-                    } else {
-                        Text(
-                            text = meta.name,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.titleLarge,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                if (libraryToolbarItem != null) {
-                    Box(modifier = Modifier.size(40.dp))
-                } else {
-                    DetailFloatingHeaderAction(
-                        isSaved = isSaved,
-                        enabled = interactive,
-                        onClick = onToggleSaved,
-                    )
-                }
-            }
-
-            if (isIos) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(Color.White.copy(alpha = 0.15f)),
-                )
-            }
+        if (libraryToolbarItem != null) {
+            Box(modifier = Modifier.size(40.dp))
+        } else {
+            DetailFloatingHeaderAction(
+                isSaved = isSaved,
+                enabled = interactive,
+                onClick = onToggleSaved,
+            )
         }
     }
 }

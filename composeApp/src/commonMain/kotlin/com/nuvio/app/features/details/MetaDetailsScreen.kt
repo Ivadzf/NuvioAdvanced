@@ -109,7 +109,6 @@ import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.rememberHeroStretchState
-import com.kyant.backdrop.Backdrop
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
@@ -1498,14 +1497,10 @@ fun MetaDetailsScreen(
                         }
 
                         DetailHeaderOverlay(
-                            meta = meta,
                             isSaved = isSaved,
                             isHeroCollapsed = isHeroCollapsed,
-                            backgroundColor = dominantBackdropColor.takeIf { dominantColorEnabled },
-                            headerBackground = null,
                             onBack = onBackFromDetails,
                             onToggleSaved = toggleSaved,
-                            glassBackdrop = cinematicContentBackdrop.takeIf { cinematicGlassEnabled && it.isReady },
                         )
 
                         selectedEpisodeForActions
@@ -2077,14 +2072,10 @@ fun MetaDetailsScreen(
 
 @Composable
 private fun DetailHeaderOverlay(
-    meta: MetaDetails,
     isSaved: Boolean,
     isHeroCollapsed: State<Boolean>,
-    backgroundColor: Color?,
-    headerBackground: (@Composable () -> Unit)?,
     onBack: () -> Unit,
     onToggleSaved: () -> Unit,
-    glassBackdrop: Backdrop? = null,
 ) {
     val headerTarget = if (isHeroCollapsed.value) 1f else 0f
     val headerProgress by animateFloatAsState(
@@ -2113,15 +2104,11 @@ private fun DetailHeaderOverlay(
 
     if (verticalBarWidth() == 0.dp) {
         DetailFloatingHeader(
-            meta = meta,
             isSaved = isSaved,
             progress = headerProgress,
-            backgroundColor = backgroundColor,
-            background = headerBackground,
             onBack = onBack,
             onToggleSaved = onToggleSaved,
             modifier = Modifier.zIndex(2f),
-            glassBackdrop = glassBackdrop,
         )
     }
 }
