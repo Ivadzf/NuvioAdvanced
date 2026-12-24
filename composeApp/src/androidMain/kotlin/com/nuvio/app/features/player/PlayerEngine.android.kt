@@ -585,14 +585,16 @@ private fun ExoPlayerSurface(
             // como dual. Vídeo/legenda vêm só da fonte de vídeo; da externa, só o áudio.
             val videoSource = FilteringMediaSource(
                 mediaSourceFactory.createMediaSource(videoMediaItem),
-                C.TRACK_TYPE_VIDEO,
-                C.TRACK_TYPE_TEXT,
-                C.TRACK_TYPE_METADATA,
-                C.TRACK_TYPE_IMAGE,
+                setOf(
+                    C.TRACK_TYPE_VIDEO,
+                    C.TRACK_TYPE_TEXT,
+                    C.TRACK_TYPE_METADATA,
+                    C.TRACK_TYPE_IMAGE,
+                ),
             )
             val audioSource = FilteringMediaSource(
                 mediaSourceFactory.createMediaSource(playbackMediaItemFromUrl(sourceAudioUrl)),
-                C.TRACK_TYPE_AUDIO,
+                setOf(C.TRACK_TYPE_AUDIO),
             )
             val mergedSource = AudioDelayMediaSource(MergingMediaSource(videoSource, audioSource), audioDelayUs::get)
             if (startPositionMs != null) {
