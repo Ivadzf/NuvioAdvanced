@@ -1,3 +1,7 @@
+<p align="center">
+    <img src="branding/logo-advanced.png" alt="Nuvio Advanced" width="480">
+</p>
+
 # Nuvio Advanced
 
 Fork refinada do [Nuvio](https://github.com/NuvioMedia/NuvioMobile) para **Android**, com foco em português brasileiro e em fontes que funcionam de verdade no aparelho.
