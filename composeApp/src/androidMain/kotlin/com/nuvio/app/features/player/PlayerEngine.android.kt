@@ -1465,7 +1465,7 @@ private fun ExoPlayerSurface(
                             }
                         } else {
                             val hasVideoOverride = exoPlayer.trackSelectionParameters
-                                .overrides.keys.any { it == C.TRACK_TYPE_VIDEO }
+                                .overrides.values.any { it.type == C.TRACK_TYPE_VIDEO }
                             // Sem comparar objetos de grupo (instancias novas
                             // a cada onTracksChanged virariam loop): basta o
                             // override existir e a maior variante estar
