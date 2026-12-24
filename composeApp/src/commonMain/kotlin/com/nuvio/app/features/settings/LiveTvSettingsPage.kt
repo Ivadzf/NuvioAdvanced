@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
 import com.nuvio.app.features.livetv.LiveTvPlaylistType
@@ -45,6 +47,17 @@ import nuvio.composeapp.generated.resources.live_tv_settings_configured_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_description
 import nuvio.composeapp.generated.resources.live_tv_settings_edit_playlist
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_add
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_br_description
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_br_title
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_channel_placeholder
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_clear
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_current
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_description
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_grade_placeholder
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_none
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_pick_grade
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_selected
+import nuvio.composeapp.generated.resources.live_tv_settings_epg_override_title
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_auto_description
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_auto_title
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_configured
@@ -319,6 +332,37 @@ private fun LiveTvEpgSettingsRow(
                 onCheckedChange = LiveTvRepository::setEpgAutoDetectEnabled,
             )
         }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.live_tv_settings_epg_br_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = stringResource(Res.string.live_tv_settings_epg_br_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = uiState.isEpgBrFallbackEnabled,
+                onCheckedChange = LiveTvRepository::setEpgBrFallbackEnabled,
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        LiveTvEpgOverrideSection(uiState = uiState)
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -882,5 +926,141 @@ private fun LiveTvSportsSourcesRows(isTablet: Boolean) {
             isTablet = isTablet,
             onCheckedChange = { enabled -> LiveTvSportsAddonRepository.setEnabled(catalog, enabled) },
         )
+    }
+}
+
+@Composable
+private fun LiveTvEpgOverrideSection(uiState: LiveTvUiState) {
+    var channelQuery by rememberSaveable { mutableStateOf("") }
+    var gradeQuery by rememberSaveable { mutableStateOf("") }
+    var selectedChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedChannel = uiState.channels.firstOrNull { it.id == selectedChannelId }
+    val channelResults = remember(channelQuery, uiState.channels) {
+        val query = channelQuery.trim()
+        if (query.length < 2) {
+            emptyList()
+        } else {
+            uiState.channels.filter { it.name.contains(query, ignoreCase = true) }.take(20)
+        }
+    }
+    val gradeResults = remember(gradeQuery, uiState.epgChannelOptions) {
+        val query = gradeQuery.trim()
+        if (query.length < 2) {
+            emptyList()
+        } else {
+            uiState.epgChannelOptions.filter { it.name.contains(query, ignoreCase = true) }.take(20)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(Res.string.live_tv_settings_epg_override_title),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = stringResource(Res.string.live_tv_settings_epg_override_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (uiState.epgOverrides.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_settings_epg_override_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            uiState.epgOverrides.entries.forEach { (channelId, epgKey) ->
+                val channelName = uiState.channels.firstOrNull { it.id == channelId }?.name ?: channelId
+                val gradeName = uiState.epgChannelOptions.firstOrNull { it.epgKey == epgKey }?.name ?: epgKey
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.live_tv_settings_epg_override_current,
+                            channelName,
+                            gradeName,
+                        ),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { LiveTvRepository.setEpgOverride(channelId, null) }) {
+                        Text(stringResource(Res.string.live_tv_settings_epg_override_clear))
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = channelQuery,
+            onValueChange = { channelQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(stringResource(Res.string.live_tv_settings_epg_override_channel_placeholder)) },
+            colors = liveTvOutlinedTextFieldColors(),
+        )
+        channelResults.forEach { channel: LiveTvChannel ->
+            TextButton(
+                onClick = {
+                    selectedChannelId = channel.id
+                    channelQuery = channel.name
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = channel.name,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (selectedChannel != null) {
+            Text(
+                text = stringResource(
+                    Res.string.live_tv_settings_epg_override_selected,
+                    selectedChannel.name,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            OutlinedTextField(
+                value = gradeQuery,
+                onValueChange = { gradeQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(Res.string.live_tv_settings_epg_override_grade_placeholder)) },
+                colors = liveTvOutlinedTextFieldColors(),
+            )
+            gradeResults.forEach { option ->
+                TextButton(
+                    onClick = {
+                        LiveTvRepository.setEpgOverride(selectedChannel.id, option.epgKey)
+                        gradeQuery = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(
+                            Res.string.live_tv_settings_epg_override_pick_grade,
+                            option.name,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }

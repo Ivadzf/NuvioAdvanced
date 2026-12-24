@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_settings_epg_br_title">Brazilian guide (fallback)</string>
+    <string name="live_tv_settings_epg_br_description">Uses the public Brazilian guide (epgshare01) for channels that would otherwise have no programming. Your own guides keep priority.</string>
+    <string name="live_tv_settings_epg_override_title">Fix a channel guide</string>
+    <string name="live_tv_settings_epg_override_description">Pick a channel from your list and choose which guide channel it should use. The choice is saved.</string>
+    <string name="live_tv_settings_epg_override_none">No manual fixes yet.</string>
+    <string name="live_tv_settings_epg_override_current">%1$s uses the %2$s guide</string>
+    <string name="live_tv_settings_epg_override_clear">Remove</string>
+    <string name="live_tv_settings_epg_override_channel_placeholder">Search channel in your list</string>
+    <string name="live_tv_settings_epg_override_selected">Channel: %1$s — now search the guide</string>
+    <string name="live_tv_settings_epg_override_grade_placeholder">Search guide channel</string>
+    <string name="live_tv_settings_epg_override_pick_grade">Use %1$s guide</string>
+</resources>

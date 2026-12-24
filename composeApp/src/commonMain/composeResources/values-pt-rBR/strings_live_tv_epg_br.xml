@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_settings_epg_br_title">Guia brasileiro (reserva)</string>
+    <string name="live_tv_settings_epg_br_description">Usa a grade brasileira pública (epgshare01) nos canais que ficariam sem programação. Suas grades continuam tendo prioridade.</string>
+    <string name="live_tv_settings_epg_override_title">Corrigir a grade de um canal</string>
+    <string name="live_tv_settings_epg_override_description">Escolha um canal da sua lista e diga qual canal da grade ele deve usar. A escolha fica salva.</string>
+    <string name="live_tv_settings_epg_override_none">Nenhuma correção manual ainda.</string>
+    <string name="live_tv_settings_epg_override_current">%1$s usa a grade de %2$s</string>
+    <string name="live_tv_settings_epg_override_clear">Remover</string>
+    <string name="live_tv_settings_epg_override_channel_placeholder">Buscar canal na sua lista</string>
+    <string name="live_tv_settings_epg_override_selected">Canal: %1$s — agora busque na grade</string>
+    <string name="live_tv_settings_epg_override_grade_placeholder">Buscar canal da grade</string>
+    <string name="live_tv_settings_epg_override_pick_grade">Usar grade de %1$s</string>
+</resources>
