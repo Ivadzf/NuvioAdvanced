@@ -704,7 +704,7 @@ private fun SmartSortSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
             SwitchRow(
                 title = stringResource(Res.string.smart_streams_verify_quality),
                 subtitle = stringResource(Res.string.smart_streams_verify_quality_description),
-                checked = settings.verifyRealQuality,
+                checked = state.settings.verifyRealQuality,
                 onCheckedChange = { checked -> SmartStreamSettingsRepository.update { it.copy(verifyRealQuality = checked) } },
             )
             GroupDivider()
