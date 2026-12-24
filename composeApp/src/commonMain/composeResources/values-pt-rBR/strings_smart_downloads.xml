@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_downloads_title">Smart Downloads</string>
+    <string name="smart_downloads_description">Gerencia automaticamente os episódios baixados das séries que você assiste.</string>
+    <string name="smart_downloads_auto_delete_title">Excluir automaticamente episódios assistidos</string>
+    <string name="smart_downloads_auto_delete_description">Exclui os episódios baixados depois que você termina de assistir e sai do player.</string>
+    <string name="smart_downloads_auto_next_title">Baixar o próximo episódio automaticamente</string>
+    <string name="smart_downloads_auto_next_description">Coloca automaticamente o próximo episódio na fila pelo Wi-Fi enquanto você assiste a uma série.</string>
+    <string name="smart_downloads_queued_toast">Smart Downloads: S%1$dE%2$d na fila</string>
+    <string name="smart_downloads_trigger_title">Baixar o próximo episódio em</string>
+    <string name="smart_downloads_trigger_option_start">Início (5%)</string>
+    <string name="smart_downloads_trigger_option_percent">%1$d%</string>
+    <string name="smart_downloads_failed_episode_toast">Smart Downloads: nenhuma fonte baixável encontrada para S%1$dE%2$d</string>
+    <string name="smart_downloads_failed_toast">Smart Downloads: não foi possível colocar o próximo episódio na fila</string>
+    <string name="smart_downloads_source_scope_title">Escopo de fontes do Smart Downloads</string>
+    <string name="settings_playback_preload_next_episode_smart_downloads">Desligado enquanto o Smart Downloads baixa o próximo episódio automaticamente.</string>
+</resources>

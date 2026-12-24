@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_lift_subtitles_with_controls">Mover legendas para cima dos controles</string>
+    <string name="settings_playback_lift_subtitles_with_controls_description">Levanta as legendas enquanto os controles do player são mostrados, para a linha do tempo não cobrir elas.</string>
+</resources>

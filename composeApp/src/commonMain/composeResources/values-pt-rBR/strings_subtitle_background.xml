@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_background_per_line">Fundo por linha</string>
+    <string name="subtitle_background_per_line_description">Ajusta o fundo a cada linha de texto em vez de uma caixa ao redor de toda a legenda.</string>
+</resources>

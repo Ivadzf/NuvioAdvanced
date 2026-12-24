@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_watched_threshold_section">Progresso de exibição</string>
+    <string name="settings_watched_threshold_title">Limite de assistido</string>
+    <string name="settings_watched_threshold_description">Filmes e episódios contam como assistidos em %1$d%. Abaixo disso, o Continue assistindo mantém seu ponto de retomada.</string>
+    <string name="settings_watched_threshold_option">%1$d%</string>
+</resources>

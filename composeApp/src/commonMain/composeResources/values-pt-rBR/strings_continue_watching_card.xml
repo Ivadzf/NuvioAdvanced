@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_continue_watching_card_show_title_title">Mostrar título nos cards</string>
+    <string name="settings_continue_watching_card_show_title_description">Mostra o título, o episódio e o nome do episódio sobre a arte. A barra de progresso continua visível.</string>
+    <string name="settings_continue_watching_card_show_badge_title">Mostrar selo de status</string>
+    <string name="settings_continue_watching_card_show_badge_description">Mostra nos cards o selo com a porcentagem assistida, Próximo episódio e a data de exibição.</string>
+</resources>

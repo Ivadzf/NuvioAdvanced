@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_stream_source">Nuvem</string>
+    <string name="cloud_library_view_list">Mostrar como lista</string>
+    <string name="cloud_library_view_posters">Mostrar como pôsteres</string>
+    <string name="cloud_fix_match_title">Corrigir correspondência</string>
+    <string name="cloud_fix_match_movie">Filme</string>
+    <string name="cloud_fix_match_series">Série</string>
+    <string name="cloud_fix_match_search">Buscar título</string>
+    <string name="cloud_fix_match_no_results">Nenhum título encontrado.</string>
+    <string name="cloud_fix_match_auto">Corresponder automaticamente</string>
+    <string name="cloud_fix_match_unmatch">Remover correspondência</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_avoid_display_cutout">Evitar notch e cantos arredondados</string>
+    <string name="settings_playback_avoid_display_cutout_description">Move os controles do player para dentro, para o notch, o recorte da câmera ou os cantos arredondados da tela não cobrirem eles.</string>
+</resources>

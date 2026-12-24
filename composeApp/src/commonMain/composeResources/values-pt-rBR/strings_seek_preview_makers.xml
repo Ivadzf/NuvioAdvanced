@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_seek_preview_makers">Geradores de imagens da barra de busca</string>
+    <string name="settings_playback_seek_preview_makers_description">Quantas imagens da barra de busca são geradas ao mesmo tempo em segundo plano. Mais preenche a barra mais rápido, mas usa mais memória, então aumente só em celulares com bastante RAM. Vídeos em 4K e HDR usam metade.</string>
+</resources>

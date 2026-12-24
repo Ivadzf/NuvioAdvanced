@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_anime_preset_title">Upscaler de anime</string>
+    <string name="player_anime_preset_off">Desligado</string>
+    <string name="player_anime_preset_off_desc">Sem processamento do Anime4K</string>
+    <string name="player_anime_preset_fast">Rápido</string>
+    <string name="player_anime_preset_fast_desc">Cadeia leve para qualquer aparelho</string>
+    <string name="player_anime_preset_soft">Suave e nítido</string>
+    <string name="player_anime_preset_soft_desc">Linhas suaves e detalhes equilibrados. Mais pesado na GPU; usa o Rápido acima de 1080p</string>
+    <string name="player_anime_preset_sharp">Nítido e detalhado</string>
+    <string name="player_anime_preset_sharp_desc">Máxima nitidez e linhas finas. O mais pesado, pode aquecer o aparelho; usa Fast acima de 1080p</string>
+    <string name="player_anime_scope_anime_only">Só animes</string>
+    <string name="player_anime_scope_anime_only_desc">Só animes e desenhos animados</string>
+    <string name="player_anime_scope_all_media">Todo o conteúdo</string>
+    <string name="player_anime_scope_all_media_desc">Para todo o conteúdo</string>
+    <string name="player_anime_motion_title">Suavização de movimento</string>
+    <string name="player_anime_motion_desc">Interpola quadros para um movimento mais suave</string>
+    <string name="player_anime_motion_scope_anime_only_desc">60 FPS só para animes e desenhos animados</string>
+    <string name="player_anime_motion_scope_all_media_desc">60 FPS para todo o conteúdo</string>
+</resources>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_error_stream_ended_early">A reprodução parou e não foi possível continuar de onde você parou. Seu progresso foi mantido. Tente de novo ou escolha outra fonte.</string>
+</resources>

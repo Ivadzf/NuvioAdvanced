@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance_custom_font">Fonte personalizada</string>
+    <string name="settings_appearance_custom_font_default">Fonte padrão</string>
+    <string name="settings_appearance_custom_font_add">Adicionar fonte</string>
+    <string name="settings_appearance_custom_font_remove">Remover fonte</string>
+    <string name="settings_appearance_custom_font_hint">Escolha um arquivo .ttf ou .otf, de até 10 MB. A fonte é usada em todo o app e fica neste aparelho.</string>
+    <string name="settings_appearance_custom_font_error">Não foi possível adicionar esta fonte. Escolha um arquivo .ttf ou .otf válido, com menos de 10 MB.</string>
+</resources>

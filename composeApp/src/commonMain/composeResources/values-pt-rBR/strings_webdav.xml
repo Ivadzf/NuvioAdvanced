@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="compose_settings_page_webdav">WebDAV</string>
+    <string name="settings_integrations_webdav_description">Mostra arquivos de servidores WebDAV, como debrid ou NzbDAV, na biblioteca Nuvem</string>
+    <string name="webdav_section_connected">Servidores</string>
+    <string name="webdav_empty">Nenhum servidor WebDAV ainda.</string>
+    <string name="webdav_add">Adicionar servidor WebDAV</string>
+    <string name="webdav_add_description">Somente leitura. Os vídeos aparecem em Biblioteca › Nuvem.</string>
+    <string name="webdav_sheet_add_title">Adicionar WebDAV</string>
+    <string name="webdav_sheet_edit_title">Editar WebDAV</string>
+    <string name="webdav_sheet_subtitle">Cole o endereço completo, incluindo a porta e o caminho. Salvo só neste aparelho.</string>
+    <string name="webdav_name">Nome</string>
+    <string name="webdav_name_hint">ex.: NzbDAV</string>
+    <string name="webdav_url">Endereço</string>
+    <string name="webdav_url_hint">https://server:port/path</string>
+    <string name="webdav_username">Usuário (opcional)</string>
+    <string name="webdav_password">Senha (opcional)</string>
+    <string name="webdav_save">Testar e salvar</string>
+    <string name="webdav_testing">Conectando…</string>
+    <string name="webdav_remove">Remover servidor</string>
+    <string name="webdav_saved">%1$s conectado</string>
+    <string name="webdav_error_url">Digite um endereço http ou https válido.</string>
+    <string name="webdav_error_auth">Usuário ou senha incorretos.</string>
+    <string name="webdav_error_not_found">Nenhuma pasta WebDAV neste endereço. Confira o caminho.</string>
+    <string name="webdav_error_failed">Não foi possível conectar: %1$s</string>
+</resources>

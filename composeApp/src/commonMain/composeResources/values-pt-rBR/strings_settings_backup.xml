@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_backup_section">BACKUP</string>
+    <string name="settings_backup_include_sensitive">Incluir informações sensíveis</string>
+    <string name="settings_backup_include_sensitive_description">Adiciona chaves de API, chaves de debrid, addons, TV ao vivo e o ID do aplicativo do Discord ao arquivo exportado. Mantenha esse arquivo privado</string>
+    <string name="settings_backup_export">Exportar configurações</string>
+    <string name="settings_backup_export_description">Salva as configurações e os plugins em um arquivo. Coleções, trackers e sua conta Nuvio nunca são incluídos</string>
+    <string name="settings_backup_export_done">Configurações exportadas</string>
+    <string name="settings_backup_export_failed">Não foi possível exportar as configurações</string>
+    <string name="settings_backup_import">Importar configurações</string>
+    <string name="settings_backup_import_description">Restaura as configurações de um arquivo exportado</string>
+    <string name="settings_backup_importing">Importando configurações…</string>
+    <string name="settings_backup_import_confirm_title">Importar configurações?</string>
+    <string name="settings_backup_import_confirm_message">As configurações deste arquivo vão substituir as configurações atuais deste perfil. Plugins faltantes serão adicionados. Suas chaves de API, addons e TV ao vivo ficam inalterados.</string>
+    <string name="settings_backup_import_confirm_message_sensitive">As configurações deste arquivo vão substituir as configurações atuais deste perfil, incluindo chaves de API e chaves de debrid. Addons, plugins e fontes de TV ao vivo faltantes serão adicionados.</string>
+    <string name="settings_backup_import_confirm_action">Importar</string>
+    <string name="settings_backup_import_done">Configurações importadas</string>
+    <string name="settings_backup_import_partial">Configurações importadas, mas algumas seções não puderam ser aplicadas</string>
+    <string name="settings_backup_import_failed">Não foi possível importar as configurações</string>
+    <string name="settings_backup_import_invalid">Este arquivo não é uma exportação de configurações do Nuvio</string>
+</resources>

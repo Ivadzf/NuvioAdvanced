@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_show_end_time">Mostrar horário de término</string>
+    <string name="settings_playback_show_end_time_description">Mostra quando o vídeo vai terminar, abaixo da linha do tempo.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_settings_section_sports_sources">Fontes de esportes</string>
+    <string name="live_tv_sports_sources_description">Catálogos de addons usados para encontrar partidas em TV ao vivo → Esportes. Um jogo correspondente mostra um selo que abre a página de detalhes dele.</string>
+    <string name="live_tv_sports_sources_empty">Instale um addon de esportes, como SportsHub, Nebula Sports ou PenguPlay, para usar aqui.</string>
+</resources>
