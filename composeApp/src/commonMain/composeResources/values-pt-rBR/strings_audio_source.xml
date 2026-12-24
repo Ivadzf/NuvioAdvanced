@@ -8,4 +8,7 @@
     <string name="player_audio_source_clear">Áudio original</string>
     <string name="player_audio_source_current">Áudio</string>
     <string name="player_audio_source_none">Nenhuma fonte direta disponível pro áudio.</string>
+    <string name="player_audio_source_sync_done">Sincronia do som acertada sozinha (%1$s)</string>
+    <string name="player_audio_source_sync_already">Os dois já estavam juntos</string>
+    <string name="player_audio_source_sync_failed">Não consegui acertar a sincronia do som sozinho</string>
 </resources>

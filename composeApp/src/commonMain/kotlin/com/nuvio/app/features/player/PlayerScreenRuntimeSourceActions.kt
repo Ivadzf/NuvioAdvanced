@@ -572,11 +572,20 @@ internal fun PlayerScreenRuntime.useStreamAsAudio(stream: StreamItem) {
         "audio source addon=${stream.addonName} addonId=${stream.addonId} stream=${stream.streamLabel} " +
             "url=${InAppLogger.redactUrl(url)} positionMs=$activeInitialPositionMs",
     )
+    // Frente 2 JOTV: sincronia automática do som novo, em segundo plano.
+    startExternalAudioAutoSync(stream, url)
 }
 
 /** Volta ao áudio original da fonte de vídeo, retomando na posição atual. */
 internal fun PlayerScreenRuntime.clearExternalAudioSource() {
     if (activeSourceAudioUrl == null) return
+    cancelExternalAudioAutoSync()
+    // O atraso que a sincronia automática aplicou era do som externo:
+    // voltar ao original restaura o atraso de antes.
+    delayBeforeExternalAudioSyncMs?.let { previousDelayMs ->
+        setAudioDelay(previousDelayMs)
+        delayBeforeExternalAudioSyncMs = null
+    }
     activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
     activeInitialProgressFraction = null
     activeSourceAudioUrl = null
