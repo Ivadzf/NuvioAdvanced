@@ -21,6 +21,7 @@ private const val nativeProfileAvatarColorKey = "NuvioNativeProfileAvatarColor"
 private const val nativeProfileAvatarUrlKey = "NuvioNativeProfileAvatarURL"
 private const val nativeProfileAvatarBackgroundColorKey = "NuvioNativeProfileAvatarBackgroundColor"
 private const val nativeTabChromeDidChangeNotification = "NuvioNativeTabChromeDidChange"
+private const val hiddenMenuTabsKey = "NuvioHiddenMenuTabs"
 
 internal actual fun isLiquidGlassNativeTabBarSupported(): Boolean {
     val idiom = UIDevice.currentDevice.userInterfaceIdiom
@@ -52,6 +53,11 @@ internal actual fun publishNativeTabAccentColor(hexColor: String, gradientHexCol
         gradientHexColors.joinToString(separator = ","),
         forKey = nativeTabAccentGradientKey,
     )
+    notifyNativeTabChromeChanged()
+}
+
+internal actual fun publishNativeHiddenMenuTabs(hiddenTabsCsv: String) {
+    NSUserDefaults.standardUserDefaults.setObject(hiddenTabsCsv, forKey = hiddenMenuTabsKey)
     notifyNativeTabChromeChanged()
 }
 

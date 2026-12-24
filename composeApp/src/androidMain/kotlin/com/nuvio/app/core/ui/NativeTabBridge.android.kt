@@ -12,6 +12,8 @@ internal actual fun publishNativeSelectedTab(tabName: String) = Unit
 
 internal actual fun publishNativeTabAccentColor(hexColor: String, gradientHexColors: List<String>) = Unit
 
+internal actual fun publishNativeHiddenMenuTabs(hiddenTabsCsv: String) = Unit
+
 internal actual fun publishNativeTabTitles(
     home: String,
     search: String,

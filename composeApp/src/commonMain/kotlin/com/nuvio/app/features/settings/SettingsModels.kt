@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Description
@@ -69,6 +70,11 @@ internal enum class SettingsPage(
         titleRes = Res.string.compose_settings_page_layout,
         category = SettingsCategory.Look,
         parentPage = Root,
+    ),
+    MenuPages(
+        titleRes = Res.string.compose_settings_page_menu_pages,
+        category = SettingsCategory.Look,
+        parentPage = Layout,
     ),
     About(
         titleRes = Res.string.compose_settings_category_about,
@@ -328,6 +334,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.Playback -> Icons.Rounded.PlayArrow
         SettingsPage.Appearance -> Icons.Default.Palette
         SettingsPage.Layout -> Icons.Default.GridView
+        SettingsPage.MenuPages -> Icons.Default.Menu
         SettingsPage.About -> Icons.Default.Info
         SettingsPage.Streams -> Icons.AutoMirrored.Filled.ViewList
         SettingsPage.Advanced -> Icons.Default.Build

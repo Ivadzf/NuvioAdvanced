@@ -240,6 +240,12 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.compose_settings_root_layout_description),
     )
     addPage(
+        page = SettingsPage.MenuPages,
+        key = "menu-pages",
+        title = stringResource(Res.string.compose_settings_page_menu_pages),
+        description = stringResource(Res.string.settings_menu_pages_description),
+    )
+    addPage(
         page = SettingsPage.About,
         key = "about",
         title = pageTitles.getValue(SettingsPage.About),

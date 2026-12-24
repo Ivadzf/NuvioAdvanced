@@ -300,6 +300,7 @@ internal fun AppTabHost(
 internal fun TabletFloatingTopBar(
     selectedTab: AppScreenTab,
     showLiveTv: Boolean,
+    hiddenTabs: Set<AppScreenTab> = emptySet(),
     onTabSelected: (AppScreenTab) -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
@@ -326,7 +327,7 @@ internal fun TabletFloatingTopBar(
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TabletTopPillItem(
+                if (AppScreenTab.Home !in hiddenTabs) TabletTopPillItem(
                     label = stringResource(Res.string.compose_nav_home),
                     selected = selectedTab == AppScreenTab.Home,
                     onClick = { onTabSelected(AppScreenTab.Home) },
@@ -343,7 +344,7 @@ internal fun TabletFloatingTopBar(
                         )
                     },
                 )
-                TabletTopPillItem(
+                if (AppScreenTab.Search !in hiddenTabs) TabletTopPillItem(
                     label = stringResource(Res.string.compose_nav_search),
                     selected = selectedTab == AppScreenTab.Search,
                     onClick = { onTabSelected(AppScreenTab.Search) },
@@ -360,7 +361,7 @@ internal fun TabletFloatingTopBar(
                         )
                     },
                 )
-                TabletTopPillItem(
+                if (AppScreenTab.Library !in hiddenTabs) TabletTopPillItem(
                     label = stringResource(Res.string.compose_nav_library),
                     selected = selectedTab == AppScreenTab.Library,
                     onClick = { onTabSelected(AppScreenTab.Library) },
@@ -377,7 +378,7 @@ internal fun TabletFloatingTopBar(
                         )
                     },
                 )
-                if (showLiveTv) {
+                if (showLiveTv && AppScreenTab.LiveTv !in hiddenTabs) {
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_live_tv),
                         selected = selectedTab == AppScreenTab.LiveTv,

@@ -783,7 +783,9 @@ private fun MobileSettingsScreen(
                     onStreamsClick = { onPageChange(SettingsPage.Streams) },
                     onContinueWatchingClick = onContinueWatchingClick,
                     onPosterCustomizationClick = { onPageChange(SettingsPage.PosterCustomization) },
+                    onMenuPagesClick = { onPageChange(SettingsPage.MenuPages) },
                 )
+                SettingsPage.MenuPages -> menuPagesSettingsContent(isTablet = false)
                 SettingsPage.About -> aboutSettingsContent(
                     isTablet = false,
                     onWhatsNewClick = onWhatsNewClick,
@@ -1268,7 +1270,9 @@ private fun TabletSettingsScreen(
                         onStreamsClick = { openInlinePage(SettingsPage.Streams) },
                         onContinueWatchingClick = { openInlinePage(SettingsPage.ContinueWatching) },
                         onPosterCustomizationClick = { openInlinePage(SettingsPage.PosterCustomization) },
+                        onMenuPagesClick = { openInlinePage(SettingsPage.MenuPages) },
                     )
+                    SettingsPage.MenuPages -> menuPagesSettingsContent(isTablet = true)
                     SettingsPage.About -> aboutSettingsContent(
                         isTablet = true,
                         onWhatsNewClick = { openInlinePage(SettingsPage.WhatsNew) },

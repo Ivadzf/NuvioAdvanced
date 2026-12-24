@@ -1029,6 +1029,7 @@ final class NativeProfileTabInteractionCoordinator: NSObject, UIGestureRecognize
 final class AppNavigationCoordinator: ObservableObject {
     private static let nativeTabBarVisibleKey = "NuvioNativeTabBarVisible"
     private static let liveTvTabVisibleKey = "NuvioLiveTvNavigationVisible"
+    private static let hiddenMenuTabsKey = "NuvioHiddenMenuTabs"
 
     @Published var selectedTab: NuvioAppTab = .home {
         didSet {
@@ -1061,6 +1062,7 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published private(set) var tabBarBehavior: NuvioTabBarBehavior = NuvioTabBarBehavior.current()
     @Published private(set) var isSelectedTabAtRoot = true
     @Published private(set) var isLiveTvTabVisible = false
+    @Published private(set) var hiddenMenuTabs: Set<NuvioAppTab> = []
     @Published private var localizedTabTitles: [NuvioAppTab: String] = [:]
     @Published private(set) var localizedSwitchProfileTitle = ""
     @Published private(set) var localizedAddProfileTitle = ""
@@ -1082,6 +1084,7 @@ final class AppNavigationCoordinator: ObservableObject {
         setTabBarVisible(true)
         reloadTabBarBehavior()
         reloadLiveTvTabVisibility()
+        reloadHiddenMenuTabs()
         NativeTabBridgeKt.observeNativePopToRoot { [weak self] tabName in
             guard let self, let tab = NuvioAppTab.from(kotlinName: tabName) else { return }
             self.coordinator(for: tab).popToRoot()
@@ -1112,8 +1115,21 @@ final class AppNavigationCoordinator: ObservableObject {
         [homeCoordinator, searchCoordinator, libraryCoordinator, liveTvCoordinator, settingsCoordinator]
     }
 
+    // Menu & Features: Perfil nunca some e pelo menos uma aba alem dele
+    // fica visivel, mesmo se o valor guardado vier inconsistente.
     var availableTabs: [NuvioAppTab] {
-        NuvioAppTab.allCases.filter { $0 != .liveTv || isLiveTvTabVisible }
+        let visible = NuvioAppTab.allCases.filter { tab in
+            tab == .settings ||
+                (!hiddenMenuTabs.contains(tab) && (tab != .liveTv || isLiveTvTabVisible))
+        }
+        if visible.count <= 1, let first = NuvioAppTab.allCases.first(where: { $0 != .settings }) {
+            return [first, .settings]
+        }
+        return visible
+    }
+
+    var firstAvailableTab: NuvioAppTab {
+        availableTabs.first(where: { $0 != .settings }) ?? .settings
     }
 
     var usesGlassTabBarOverlay: Bool {
@@ -1179,10 +1195,24 @@ final class AppNavigationCoordinator: ObservableObject {
     func reloadLiveTvTabVisibility() {
         let visible = UserDefaults.standard.bool(forKey: Self.liveTvTabVisibleKey)
         guard isLiveTvTabVisible != visible else { return }
-        if !visible && selectedTab == .liveTv {
-            selectedTab = .home
-        }
         isLiveTvTabVisible = visible
+        if !availableTabs.contains(selectedTab) {
+            selectedTab = firstAvailableTab
+        }
+    }
+
+    func reloadHiddenMenuTabs() {
+        let raw = UserDefaults.standard.string(forKey: Self.hiddenMenuTabsKey) ?? ""
+        let hidden = Set(
+            raw.split(separator: ",").compactMap {
+                NuvioAppTab.from(kotlinName: String($0))
+            }.filter { $0 != .settings }
+        )
+        guard hiddenMenuTabs != hidden else { return }
+        hiddenMenuTabs = hidden
+        if !availableTabs.contains(selectedTab) {
+            selectedTab = firstAvailableTab
+        }
     }
 
     func coordinator(for tab: NuvioAppTab) -> TabNavigationCoordinator {
@@ -1197,11 +1227,13 @@ final class AppNavigationCoordinator: ObservableObject {
 
     func activateTab(named tabName: String) {
         guard let tab = NuvioAppTab.from(kotlinName: tabName) else { return }
-        guard tab != .liveTv || isLiveTvTabVisible else {
-            selectedTab = .home
+        // Aba escondida nao existe na TabView nativa: cai na primeira
+        // visivel (no Android o deep link abre a aba escondida).
+        guard availableTabs.contains(tab) else {
+            selectedTab = firstAvailableTab
             return
         }
-        if tab == .home || isAppReady {
+        if tab == firstAvailableTab || isAppReady {
             selectedTab = tab
         }
     }
@@ -1234,7 +1266,7 @@ final class AppNavigationCoordinator: ObservableObject {
         if !ready {
             isProfileSwitcherPresented = false
             setTabBarVisible(true)
-            selectedTab = .home
+            selectedTab = firstAvailableTab
             allCoordinators.forEach { $0.popToRoot() }
         }
     }
@@ -1243,7 +1275,7 @@ final class AppNavigationCoordinator: ObservableObject {
         isMainContentMounted = mounted
         if !mounted {
             isMainContentVisible = false
-            selectedTab = .home
+            selectedTab = firstAvailableTab
         }
     }
 
@@ -1275,7 +1307,9 @@ final class AppNavigationCoordinator: ObservableObject {
         let requestedTab = NuvioAppTab.from(kotlinName: route.preferredTabName)
             ?? tab(for: origin)
             ?? selectedTab
-        let targetTab = requestedTab == .liveTv && !isLiveTvTabVisible ? .home : requestedTab
+        let targetTab = availableTabs.contains(requestedTab)
+            ? requestedTab
+            : (availableTabs.contains(selectedTab) ? selectedTab : firstAvailableTab)
         let target = coordinator(for: targetTab)
         selectedTab = targetTab
         target.push(route, launchSingleTop: launchSingleTop)
@@ -2062,7 +2096,7 @@ struct NativeNavContentView: View {
                     NativeTabBridgeKt.nativeTabSelect(tabName: newTab.rawValue)
                     return
                 }
-                if appCoordinator.isAppReady || newTab == .home {
+                if appCoordinator.isAppReady || newTab == appCoordinator.firstAvailableTab {
                     appCoordinator.selectedTab = newTab
                 }
             }
@@ -2168,7 +2202,7 @@ struct NativeNavContentView: View {
                 }
             }
         }
-        .id(appCoordinator.isLiveTvTabVisible)
+        .id("\(appCoordinator.isLiveTvTabVisible)-\(appCoordinator.availableTabs.map(\.rawValue).joined(separator: ","))")
         .tint(Color(uiColor: iconStore.accentColor))
         .tabBarMinimizeBehavior(
             appCoordinator.tabBarBehavior == .autoHide ? .onScrollDown : .never
@@ -2221,6 +2255,7 @@ struct NativeNavContentView: View {
         ) { _ in
             appCoordinator.reloadTabBarBehavior()
             appCoordinator.reloadTabBarVisibility()
+            appCoordinator.reloadHiddenMenuTabs()
         }
         .onReceive(
             NotificationCenter.default.publisher(

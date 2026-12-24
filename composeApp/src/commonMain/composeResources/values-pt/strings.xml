@@ -2548,6 +2548,11 @@
     <string name="settings_group_services">Serviços</string>
     <string name="settings_group_system">Sistema</string>
     <string name="compose_settings_page_layout">Layout</string>
+    <string name="compose_settings_page_menu_pages">Menu e páginas</string>
+    <string name="settings_menu_pages_section">Mostrar na barra de navegação</string>
+    <string name="settings_menu_pages_description">As páginas escondidas saem da barra de navegação neste perfil. O Perfil fica sempre, para poderes voltar aqui e ligá-las outra vez.</string>
+    <string name="settings_menu_pages_last_visible">Pelo menos uma página além do Perfil tem de ficar visível.</string>
+    <string name="settings_menu_pages_profile_always">Sempre visível — é aqui que estão as definições.</string>
     <string name="compose_settings_root_layout_description">Início, cartões, detalhes, fontes e navegação</string>
     <string name="compose_settings_root_about_description">Informações da aplicação, atualizações e agradecimentos</string>
     <string name="settings_playback_page_player">Leitor</string>

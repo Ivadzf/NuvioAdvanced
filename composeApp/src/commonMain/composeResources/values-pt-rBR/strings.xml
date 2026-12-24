@@ -3058,6 +3058,11 @@
     <string name="settings_playback_page_video">Vídeo</string>
     <string name="settings_playback_page_up_next">A seguir</string>
     <string name="compose_settings_page_layout">Layout</string>
+    <string name="compose_settings_page_menu_pages">Menu e páginas</string>
+    <string name="settings_menu_pages_section">Mostrar na barra de navegação</string>
+    <string name="settings_menu_pages_description">As páginas escondidas saem da barra de navegação neste perfil. O Perfil fica sempre, pra você voltar aqui e ligar de novo.</string>
+    <string name="settings_menu_pages_last_visible">Pelo menos uma página além do Perfil precisa ficar visível.</string>
+    <string name="settings_menu_pages_profile_always">Sempre visível — é aqui que ficam as configurações.</string>
     <string name="settings_group_you">Você</string>
     <string name="subtitle_outline_width">Espessura do contorno</string>
     <string name="library_watched_filter_unwatched">Não assistidos</string>

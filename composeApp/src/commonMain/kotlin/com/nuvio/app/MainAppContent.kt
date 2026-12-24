@@ -196,6 +196,8 @@ import com.nuvio.app.features.settings.PluginProviderTestScreen
 import com.nuvio.app.features.plugins.PluginProviderTestNavigator
 import com.nuvio.app.features.settings.SupportersContributorsSettingsScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
+import com.nuvio.app.features.settings.firstVisibleMenuTab
+import com.nuvio.app.features.settings.sanitizeHiddenMenuTabs
 import com.nuvio.app.features.whatsnew.WhatsNewSettingsScreen
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamAutoPlayPolicy
@@ -357,6 +359,24 @@ internal fun MainAppContent(
             LiveTvRepository.ensureLoaded()
             LiveTvRepository.uiState
         }.collectMappedAsState { it.showInNavigation }
+        // Menu & Features: abas escondidas deste perfil. A TV ao vivo soma
+        // o interruptor proprio dela; a rede de seguranca garante ao menos
+        // uma aba visivel alem de Perfil mesmo combinando os dois.
+        val hiddenMenuTabs by remember {
+            ThemeSettingsRepository.ensureLoaded()
+            ThemeSettingsRepository.hiddenMenuTabs
+        }.collectAsStateWithLifecycle()
+        val effectiveHiddenTabs = sanitizeHiddenMenuTabs(
+            if (showLiveTvInNavigation) {
+                hiddenMenuTabs
+            } else {
+                hiddenMenuTabs + AppScreenTab.LiveTv
+            },
+        )
+        val firstVisibleTab = firstVisibleMenuTab(effectiveHiddenTabs)
+        // Deep link/lembrete abre a aba mesmo escondida (toque explicito da
+        // pessoa); este marcador impede o redirecionamento de desfazer isso.
+        var deepLinkTabOverride by rememberSaveable { mutableStateOf<String?>(null) }
         val libraryUiStateForBadge by LibraryRepository.uiState.collectAsStateWithLifecycle()
         val showLibraryBadge by remember {
             PosterCardStyleRepository.ensureLoaded()
@@ -491,11 +511,16 @@ internal fun MainAppContent(
             }
     }
 
-    fun activateTab(tab: AppScreenTab) {
-        val destination = if (tab == AppScreenTab.LiveTv && !showLiveTvInNavigation) {
-            AppScreenTab.Home
+    fun activateTab(tab: AppScreenTab, allowHidden: Boolean = false) {
+        val destination = if (!allowHidden && tab in effectiveHiddenTabs) {
+            firstVisibleTab
         } else {
             tab
+        }
+        deepLinkTabOverride = if (allowHidden && destination in effectiveHiddenTabs) {
+            destination.name
+        } else {
+            null
         }
         if (useNativeNavigation && onActivate != null) {
             onActivate(destination)
@@ -530,9 +555,14 @@ internal fun MainAppContent(
         }
     }
 
-    LaunchedEffect(showLiveTvInNavigation, selectedTab) {
-        if (!showLiveTvInNavigation && selectedTab == AppScreenTab.LiveTv) {
-            activateTab(AppScreenTab.Home)
+    LaunchedEffect(effectiveHiddenTabs, selectedTab) {
+        if (AppScreenTab.Home in effectiveHiddenTabs) {
+            // Inicio escondido nunca compoe: sem isto a tela inicial
+            // esperaria o timeout de seguranca de 5s.
+            initialHomeReady = true
+        }
+        if (selectedTab in effectiveHiddenTabs && deepLinkTabOverride != selectedTab.name) {
+            activateTab(firstVisibleTab)
         }
     }
 
@@ -545,10 +575,11 @@ internal fun MainAppContent(
         currentRoute,
         selectedTab,
         showLiveTvInNavigation,
+        effectiveHiddenTabs,
     ) {
         NativeTabBridge.requestedTabs.collectLatest { requestedTab ->
             val requestedAppTab = requestedTab.toAppScreenTab()
-            if (requestedAppTab == AppScreenTab.LiveTv && !showLiveTvInNavigation) {
+            if (requestedAppTab in effectiveHiddenTabs) {
                 return@collectLatest
             }
             if (
@@ -617,7 +648,7 @@ internal fun MainAppContent(
         if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
             profileSwitchLoading = true
             NativeTabBridge.publishTabBarVisible(false)
-            activateTab(AppScreenTab.Home)
+            activateTab(firstVisibleTab)
             ProfileRepository.selectProfile(profile.profileIndex)
             SyncManager.pullAllForProfile(profile.profileIndex)
         }
@@ -921,7 +952,7 @@ internal fun MainAppContent(
                 when (deepLink) {
                     is AppDeepLink.Meta -> {
                         InAppLogger.info("App/DeepLink", "meta type=${deepLink.type} id=${deepLink.id}")
-                        activateTab(AppScreenTab.Home)
+                        activateTab(AppScreenTab.Home, allowHidden = true)
                         val routeTitle = runCatching {
                             MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
                         }.getOrNull().orEmpty().ifBlank { detailsFallbackTitle }
@@ -969,7 +1000,7 @@ internal fun MainAppContent(
 
                     AppDeepLink.Downloads -> {
                         InAppLogger.info("App/DeepLink", "downloads")
-                        activateTab(AppScreenTab.Library)
+                        activateTab(AppScreenTab.Library, allowHidden = true)
                         navController.navigate(DownloadsRoute(downloadsTitle)) {
                             launchSingleTop = true
                         }
@@ -989,7 +1020,7 @@ internal fun MainAppContent(
                         // Lembrete de programa: abre direto no canal, esperando
                         // a lista carregar se o app acabou de abrir.
                         InAppLogger.info("App/DeepLink", "live tv channel id=${deepLink.channelId}")
-                        activateTab(AppScreenTab.LiveTv)
+                        activateTab(AppScreenTab.LiveTv, allowHidden = true)
                         LiveTvRepository.ensureChannelsLoaded()
                         val state = withTimeoutOrNull(20_000L) {
                             LiveTvRepository.uiState.first { current ->
@@ -1038,7 +1069,7 @@ internal fun MainAppContent(
                         // Lembrete de jogo sem canal casado: abre a aba
                         // de esportes do LiveTV.
                         InAppLogger.info("App/DeepLink", "live tv sports")
-                        activateTab(AppScreenTab.LiveTv)
+                        activateTab(AppScreenTab.LiveTv, allowHidden = true)
                         LiveTvSportsSectionRequest.request()
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
@@ -1795,6 +1826,7 @@ internal fun MainAppContent(
                         liquidGlassNativeTabBarSupported = liquidGlassNativeTabBarSupported,
                         liquidGlassNativeTabBarEnabled = liquidGlassNativeTabBarEnabled,
                         showLiveTvInNavigation = showLiveTvInNavigation,
+                        hiddenTabs = effectiveHiddenTabs,
                         requests = remember(
                             homeScrollToTopRequests,
                             searchScrollToTopRequests,
@@ -2006,8 +2038,8 @@ internal fun MainAppContent(
                             )
                         },
                         onBack = {
-                            if (selectedTab != AppScreenTab.Home) {
-                                activateTab(AppScreenTab.Home)
+                            if (selectedTab != firstVisibleTab) {
+                                activateTab(firstVisibleTab)
                             } else {
                                 showExitConfirmation = !showExitConfirmation
                             }
@@ -2278,6 +2310,7 @@ internal fun MainAppContent(
                     SettingsRouteNavigationBar(
                         isTabletLayout = useTabletFloatingTabBar || maxWidth >= 768.dp,
                         showLiveTv = showLiveTvInNavigation,
+                        hiddenTabs = effectiveHiddenTabs,
                         backdrop = settingsRouteBarBackdrop,
                         onTabSelected = ::selectTabFromSettingsRoute,
                         onProfileSelected = onNavigationProfileSelected,

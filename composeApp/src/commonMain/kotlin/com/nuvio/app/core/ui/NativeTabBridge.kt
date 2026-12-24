@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui
 
+import com.nuvio.app.AppScreenTab
 import com.nuvio.app.features.settings.NuvioTabBarBehavior
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.AvatarCatalogItem
@@ -82,6 +83,10 @@ internal object NativeTabBridge {
             hexColor = hexColor,
             gradientHexColors = gradientHexColors.ifEmpty { listOf(hexColor) },
         )
+    }
+
+    fun publishHiddenMenuTabs(hiddenTabs: Set<AppScreenTab>) {
+        publishNativeHiddenMenuTabs(hiddenTabs.joinToString(",") { it.name })
     }
 
     fun publishTabTitles(
@@ -272,6 +277,8 @@ internal expect fun publishNativeTabBarVisible(visible: Boolean)
 internal expect fun publishNativeSelectedTab(tabName: String)
 
 internal expect fun publishNativeTabAccentColor(hexColor: String, gradientHexColors: List<String>)
+
+internal expect fun publishNativeHiddenMenuTabs(hiddenTabsCsv: String)
 
 internal expect fun publishNativeTabTitles(
     home: String,

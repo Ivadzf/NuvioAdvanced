@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.AppScreenTab
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.CustomThemeColors
 import com.nuvio.app.core.ui.NativeTabBridge
@@ -57,6 +58,9 @@ object ThemeSettingsRepository {
 
     private val _selectedAppLanguage = MutableStateFlow(AppLanguage.DEVICE)
     val selectedAppLanguage: StateFlow<AppLanguage> = _selectedAppLanguage.asStateFlow()
+
+    private val _hiddenMenuTabs = MutableStateFlow<Set<AppScreenTab>>(emptySet())
+    val hiddenMenuTabs: StateFlow<Set<AppScreenTab>> = _hiddenMenuTabs.asStateFlow()
 
     private val _navBarStyle = MutableStateFlow(NavBarStyle.ADAPTIVE)
     val navBarStyle: StateFlow<NavBarStyle> = _navBarStyle.asStateFlow()
@@ -125,6 +129,8 @@ object ThemeSettingsRepository {
         NativeTabBridge.publishLiquidGlassEnabled(NuvioTabBarBehavior.Default.isEnabled)
         _selectedAppLanguage.value = AppLanguage.DEVICE
         _navBarGlowEnabled.value = true
+        _hiddenMenuTabs.value = emptySet()
+        NativeTabBridge.publishHiddenMenuTabs(emptySet())
         _navBarDefaultIconColorEnabled.value = false
         _navBarDefaultIconColor.value = DEFAULT_NAV_BAR_ICON_COLOR
         navBarDefaultIconColorDraftDirty = false
@@ -161,6 +167,8 @@ object ThemeSettingsRepository {
         ThemeSettingsStorage.applySelectedAppLanguage(appLanguage.code)
         _selectedAppLanguage.value = appLanguage
         _navBarGlowEnabled.value = ThemeSettingsStorage.loadNavBarGlowEnabled() ?: true
+        _hiddenMenuTabs.value = decodeHiddenMenuTabs(ThemeSettingsStorage.loadHiddenMenuTabs())
+        NativeTabBridge.publishHiddenMenuTabs(_hiddenMenuTabs.value)
         _navBarStyle.value = NavBarStyle.fromKey(ThemeSettingsStorage.loadNavBarStyle())
         _navBarPosition.value = NavBarPosition.fromKey(ThemeSettingsStorage.loadNavBarPosition())
         _navBarDefaultIconColorEnabled.value = ThemeSettingsStorage.loadNavBarDefaultIconColorEnabled() ?: false
@@ -249,6 +257,23 @@ object ThemeSettingsRepository {
         ThemeSettingsStorage.saveSelectedAppLanguage(language.code)
         ThemeSettingsStorage.applySelectedAppLanguage(language.code)
         _selectedAppLanguage.value = language
+    }
+
+    /**
+     * Esconde/mostra uma aba do menu (Menu & Features). Retorna false sem
+     * mudar nada se for Perfil ou se for a ultima aba visivel alem dele.
+     */
+    fun setMenuTabHidden(tab: AppScreenTab, hidden: Boolean): Boolean {
+        ensureLoaded()
+        if (tab !in HideableMenuTabs) return false
+        val current = _hiddenMenuTabs.value
+        if ((tab in current) == hidden) return true
+        val next = sanitizeHiddenMenuTabs(if (hidden) current + tab else current - tab)
+        if (hidden && tab !in next) return false
+        _hiddenMenuTabs.value = next
+        ThemeSettingsStorage.saveHiddenMenuTabs(encodeHiddenMenuTabs(next))
+        NativeTabBridge.publishHiddenMenuTabs(next)
+        return true
     }
 
     fun setNavBarStyle(style: NavBarStyle) {

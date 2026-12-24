@@ -36,6 +36,7 @@ import com.nuvio.app.core.ui.labelRes
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_page_continue_watching
 import nuvio.composeapp.generated.resources.compose_settings_page_homescreen
+import nuvio.composeapp.generated.resources.compose_settings_page_menu_pages
 import nuvio.composeapp.generated.resources.compose_settings_page_meta_screen
 import nuvio.composeapp.generated.resources.compose_settings_page_poster_customization
 import nuvio.composeapp.generated.resources.compose_settings_page_streams
@@ -54,6 +55,7 @@ import nuvio.composeapp.generated.resources.settings_content_discovery_homescree
 import nuvio.composeapp.generated.resources.settings_content_discovery_meta_screen_description
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_off
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_on
+import nuvio.composeapp.generated.resources.settings_menu_pages_description
 import nuvio.composeapp.generated.resources.settings_nav_bar_summary
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,6 +67,7 @@ internal fun LazyListScope.layoutSettingsContent(
     onStreamsClick: () -> Unit,
     onContinueWatchingClick: () -> Unit,
     onPosterCustomizationClick: () -> Unit,
+    onMenuPagesClick: () -> Unit,
 ) {
     item {
         val dynamicArtworkBackgroundEnabled by ThemeSettingsRepository.dynamicArtworkBackgroundEnabled.collectAsStateWithLifecycle()
@@ -164,6 +167,15 @@ internal fun LazyListScope.layoutSettingsContent(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.compose_settings_page_menu_pages),
+                    description = stringResource(Res.string.settings_menu_pages_description),
+                    isTablet = isTablet,
+                    onClick = onMenuPagesClick,
+                )
+                if (liquidGlassNativeTabBarSupported || navBarStyleAvailable) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                }
                 if (liquidGlassNativeTabBarSupported) {
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_appearance_tab_bar_behavior),

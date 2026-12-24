@@ -31,6 +31,7 @@ actual object ThemeSettingsStorage {
     private const val localTabletTabBarBehaviorKey = "enhanced_local_tablet_tab_bar_behavior"
     private const val tabletTabBarBehaviorDefault = "off"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val hiddenMenuTabsKey = "enhanced_hidden_menu_tabs"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
@@ -223,6 +224,12 @@ actual object ThemeSettingsStorage {
             forKey = "AppleLanguages",
         )
         NSUserDefaults.standardUserDefaults.synchronize()
+    }
+
+    actual fun loadHiddenMenuTabs(): String? = loadRawString(hiddenMenuTabsKey)
+
+    actual fun saveHiddenMenuTabs(tabs: String) {
+        saveRawString(hiddenMenuTabsKey, tabs)
     }
 
     actual fun loadNavBarStyle(): String? =

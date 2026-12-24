@@ -31,6 +31,7 @@ actual object ThemeSettingsStorage {
     private const val localNavBarGlassKey = "enhanced_local_nav_bar_glass"
     private const val localLiquidGlassEffectsKey = "enhanced_local_liquid_glass_effects"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val hiddenMenuTabsKey = "enhanced_hidden_menu_tabs"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
@@ -205,6 +206,12 @@ actual object ThemeSettingsStorage {
                 LocaleListCompat.forLanguageTags(languageCode),
             )
         }
+    }
+
+    actual fun loadHiddenMenuTabs(): String? = loadRawString(hiddenMenuTabsKey)
+
+    actual fun saveHiddenMenuTabs(tabs: String) {
+        saveRawString(hiddenMenuTabsKey, tabs)
     }
 
     actual fun loadNavBarStyle(): String? =

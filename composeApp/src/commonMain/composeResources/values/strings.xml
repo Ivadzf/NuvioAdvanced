@@ -3190,6 +3190,11 @@
     <string name="settings_group_services">Services</string>
     <string name="settings_group_system">System</string>
     <string name="compose_settings_page_layout">Layout</string>
+    <string name="compose_settings_page_menu_pages">Menu &amp; pages</string>
+    <string name="settings_menu_pages_section">Show in navigation bar</string>
+    <string name="settings_menu_pages_description">Hidden pages leave the navigation bar for this profile. Profile always stays, so you can come back here and turn them on again.</string>
+    <string name="settings_menu_pages_last_visible">At least one page besides Profile has to stay visible.</string>
+    <string name="settings_menu_pages_profile_always">Always visible — this is where settings live.</string>
     <string name="compose_settings_root_layout_description">Home, cards, details, streams, and navigation</string>
     <string name="compose_settings_root_about_description">App info, updates, and acknowledgements</string>
     <string name="settings_playback_page_player">Player</string>

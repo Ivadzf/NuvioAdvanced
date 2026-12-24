@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.AppScreenTab
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgSource
 import com.nuvio.app.features.livetv.LiveTvPlaylist
@@ -71,6 +72,7 @@ import nuvio.composeapp.generated.resources.live_tv_settings_epg_status
 import nuvio.composeapp.generated.resources.live_tv_settings_epg_url_placeholder
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_description
 import nuvio.composeapp.generated.resources.live_tv_settings_navigation_title
+import nuvio.composeapp.generated.resources.settings_menu_pages_last_visible
 import nuvio.composeapp.generated.resources.live_tv_settings_no_playlists
 import nuvio.composeapp.generated.resources.live_tv_settings_pick_file_failed
 import nuvio.composeapp.generated.resources.live_tv_settings_playlist_disabled
@@ -129,10 +131,42 @@ internal fun LazyListScope.liveTvSettingsContent(
                 isTablet = isTablet,
             ) {
                 SettingsGroup(isTablet = isTablet) {
+                    val hiddenMenuTabs by ThemeSettingsRepository.hiddenMenuTabs
+                        .collectAsStateWithLifecycle()
+                    val liveTvVisible = uiState.isNavigationEnabled &&
+                        AppScreenTab.LiveTv !in hiddenMenuTabs
+                    val isLastVisibleTab = liveTvVisible && !canHideMenuTab(
+                        tab = AppScreenTab.LiveTv,
+                        hidden = hiddenMenuTabs,
+                        liveTvNavigationEnabled = uiState.isNavigationEnabled,
+                    )
                     LiveTvNavigationVisibilityRow(
                         isTablet = isTablet,
-                        enabled = uiState.isNavigationEnabled,
-                        onEnabledChanged = LiveTvRepository::setNavigationEnabled,
+                        enabled = liveTvVisible,
+                        switchEnabled = !isLastVisibleTab,
+                        descriptionOverride = if (isLastVisibleTab) {
+                            stringResource(Res.string.settings_menu_pages_last_visible)
+                        } else {
+                            null
+                        },
+                        onEnabledChanged = { visible ->
+                            // Mesmo interruptor da pagina Menu e paginas:
+                            // os dois escrevem juntos p/ nao discordarem.
+                            if (visible) {
+                                ThemeSettingsRepository.setMenuTabHidden(
+                                    AppScreenTab.LiveTv,
+                                    hidden = false,
+                                )
+                                LiveTvRepository.setNavigationEnabled(true)
+                            } else if (
+                                ThemeSettingsRepository.setMenuTabHidden(
+                                    AppScreenTab.LiveTv,
+                                    hidden = true,
+                                )
+                            ) {
+                                LiveTvRepository.setNavigationEnabled(false)
+                            }
+                        },
                     )
                 }
             }
@@ -616,6 +650,8 @@ private fun LiveTvProviderSettingsRow(isTablet: Boolean, uiState: LiveTvUiState)
 private fun LiveTvNavigationVisibilityRow(
     isTablet: Boolean,
     enabled: Boolean,
+    switchEnabled: Boolean = true,
+    descriptionOverride: String? = null,
     onEnabledChanged: (Boolean) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -639,7 +675,8 @@ private fun LiveTvNavigationVisibilityRow(
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                text = stringResource(Res.string.live_tv_settings_navigation_description),
+                text = descriptionOverride
+                    ?: stringResource(Res.string.live_tv_settings_navigation_description),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -647,6 +684,7 @@ private fun LiveTvNavigationVisibilityRow(
         Switch(
             checked = enabled,
             onCheckedChange = onEnabledChanged,
+            enabled = switchEnabled,
         )
     }
 }
