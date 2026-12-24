@@ -19,6 +19,7 @@ actual object LiveTvStorage {
     private const val epgAutoDetectEnabledKey = "epg_auto_detect_enabled"
     private const val epgBrFallbackEnabledKey = "epg_br_fallback_enabled"
     private const val epgOverridesBlobKey = "epg_overrides_blob"
+    private const val addonChannelsEnabledKey = "addon_channels_enabled"
 
     private var preferences: SharedPreferences? = null
 
@@ -154,6 +155,19 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(epgBrFallbackEnabledKey), enabled)
+            ?.apply()
+    }
+
+    actual fun loadAddonChannelsEnabled(): Boolean? {
+        val preferences = preferences ?: return null
+        val key = ProfileScopedKey.of(addonChannelsEnabledKey)
+        return if (preferences.contains(key)) preferences.getBoolean(key, true) else null
+    }
+
+    actual fun saveAddonChannelsEnabled(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(addonChannelsEnabledKey), enabled)
             ?.apply()
     }
 

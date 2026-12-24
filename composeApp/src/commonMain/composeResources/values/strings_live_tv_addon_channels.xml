@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_settings_section_addon_channels">Addon channels</string>
+    <string name="live_tv_addon_channels_title">Channels from addons</string>
+    <string name="live_tv_addon_channels_description">Live channels from installed addons that offer TV appear in Live TV, grouped by addon, with the guide when it matches.</string>
+</resources>

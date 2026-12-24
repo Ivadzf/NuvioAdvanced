@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_settings_section_addon_channels">Canais de addons</string>
+    <string name="live_tv_addon_channels_title">Canais dos addons</string>
+    <string name="live_tv_addon_channels_description">Os canais ao vivo dos addons instalados que oferecem TV aparecem na TV ao vivo, agrupados por addon, com a grade quando casa.</string>
+</resources>

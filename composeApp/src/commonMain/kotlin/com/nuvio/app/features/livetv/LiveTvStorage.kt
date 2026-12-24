@@ -28,4 +28,6 @@ internal expect object LiveTvStorage {
     fun saveEpgBrFallbackEnabled(enabled: Boolean)
     fun loadEpgOverridesBlob(): String?
     fun saveEpgOverridesBlob(blob: String)
+    fun loadAddonChannelsEnabled(): Boolean?
+    fun saveAddonChannelsEnabled(enabled: Boolean)
 }

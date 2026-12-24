@@ -182,6 +182,7 @@ fun LiveTvScreen(
     var vodKind by rememberSaveable { mutableStateOf(LiveTvVodKind.Movies) }
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var seriesSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { LiveTvRepository.refreshAddonChannelsIfStale() }
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
     val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
     val onDemandState by LiveTvOnDemandRepository.uiState.collectAsStateWithLifecycle()
@@ -496,8 +497,9 @@ fun LiveTvScreen(
         }
     }
 
+    val hasLiveTvContent = uiState.hasPlaylist || uiState.hasAddonChannels
     val showChannelControls = !(uiState.isLoading && uiState.channels.isEmpty()) &&
-        uiState.hasPlaylist &&
+        hasLiveTvContent &&
         !(!uiState.errorMessage.isNullOrBlank() && uiState.channels.isEmpty()) &&
         uiState.channels.isNotEmpty()
 
@@ -563,7 +565,7 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
-                            if (uiState.hasPlaylist) {
+                            if (hasLiveTvContent) {
                                 NuvioIconActionButton(
                                     icon = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(Res.string.action_retry),
@@ -573,7 +575,7 @@ fun LiveTvScreen(
                                         pendingRefreshSection = section
                                         sawRefreshLoading = false
                                         when (section) {
-                                            LiveTvSection.Channels -> LiveTvRepository.refresh()
+                                            LiveTvSection.Channels -> LiveTvRepository.reloadChannels()
                                             LiveTvSection.Guide -> LiveTvRepository.reloadEpg()
                                             LiveTvSection.Sports -> {
                                                 LiveTvSportsRepository.refresh()
@@ -586,7 +588,7 @@ fun LiveTvScreen(
                             }
                         },
                     )
-                    if (uiState.hasPlaylist) {
+                    if (hasLiveTvContent) {
                         LiveTvSectionTabs(
                             selected = section,
                             onSelected = { selected ->
@@ -679,7 +681,7 @@ fun LiveTvScreen(
                 }
             }
 
-            if (uiState.hasPlaylist && section == LiveTvSection.Guide && uiState.channels.isNotEmpty()) {
+            if (hasLiveTvContent && section == LiveTvSection.Guide && uiState.channels.isNotEmpty()) {
                 when {
                     guideChannels.isNotEmpty() -> liveTvGuideRows(
                         channels = guideChannels,
@@ -706,7 +708,7 @@ fun LiveTvScreen(
                         )
                     }
                 }
-            } else if (uiState.hasPlaylist && section == LiveTvSection.Sports) {
+            } else if (hasLiveTvContent && section == LiveTvSection.Sports) {
                 when {
                     sportsState.events.isEmpty() && (sportsState.isLoading || !sportsState.hasLoaded) -> liveTvLoadingItem()
 
@@ -791,7 +793,7 @@ fun LiveTvScreen(
                     }
                 }
 
-                !uiState.hasPlaylist -> {
+                !hasLiveTvContent -> {
                     item {
                         HomeEmptyStateCard(
                             title = stringResource(Res.string.live_tv_no_playlist_title),

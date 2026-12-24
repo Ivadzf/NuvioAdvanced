@@ -15,7 +15,13 @@ data class LiveTvChannel(
     val stalkerCommand: String? = null,
     val epgId: String? = null,
     val drm: PlaybackDrm? = null,
-)
+    // Canal vindo de addon: a stream resolve pelo addon ao tocar.
+    val addonManifestUrl: String? = null,
+    val addonType: String? = null,
+    val addonMetaId: String? = null,
+) {
+    val isAddonChannel: Boolean get() = addonManifestUrl != null && addonMetaId != null
+}
 
 data class LiveTvEpgProgram(
     val title: String,
@@ -98,11 +104,15 @@ data class LiveTvUiState(
     val epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
+    val isAddonChannelsEnabled: Boolean = true,
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||
             stalkerSettings.isConfigured || xtreamSettings.isConfigured
 
+    val hasAddonChannels: Boolean
+        get() = isAddonChannelsEnabled && channels.any { it.isAddonChannel }
+
     val showInNavigation: Boolean
-        get() = hasPlaylist && isNavigationEnabled
+        get() = (hasPlaylist || hasAddonChannels) && isNavigationEnabled
 }

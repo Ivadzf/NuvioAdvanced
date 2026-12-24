@@ -1,0 +1,214 @@
+package com.nuvio.app.features.livetv
+
+import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.buildAddonResourceUrl
+import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.catalog.buildCatalogUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+// Canais de addon no guia: addons instalados que expoem catalogo de TV ao
+// vivo (type tv/channel + recurso stream) entram no LiveTV como fonte
+// propria, agrupados por addon/categoria, sem misturar com a playlist do
+// usuario. Ideia adaptada das forks NuvioPlusIPTV/Nuvio-One-M (GPL-3.0);
+// implementacao propria sobre o modelo de canais existente.
+
+internal data class LiveTvAddonCatalogRef(
+    val manifestUrl: String,
+    val addonName: String,
+    val type: String,
+    val catalogId: String,
+    val catalogName: String,
+)
+
+private val liveTvAddonChannelTypes = setOf("tv", "channel")
+private const val LIVE_TV_ADDON_CATALOG_TIMEOUT_MS = 20_000L
+private const val LIVE_TV_ADDON_MAX_CHANNELS_PER_ADDON = 3_000
+private val liveTvAddonJson = Json { ignoreUnknownKeys = true }
+private val liveTvAddonFetchPermits = Semaphore(4)
+
+/** Catalogos de TV ao vivo de um addon; vazio se ele nao expoe TV. */
+internal fun liveTvAddonCatalogsOf(addon: ManagedAddon): List<LiveTvAddonCatalogRef> {
+    val manifest = addon.manifest ?: return emptyList()
+    if (!addon.isActive) return emptyList()
+    val candidates = manifest.catalogs.filter { catalog ->
+        catalog.type.lowercase() in liveTvAddonChannelTypes &&
+            catalog.extra.none { it.isRequired } &&
+            catalog.extraRequired.none { it != "genre" && it != "search" && it != "skip" } &&
+            manifest.resources.any { resource ->
+                resource.name == "stream" &&
+                    (resource.types.isEmpty() || catalog.type in resource.types)
+            }
+    }
+    if (candidates.isEmpty()) return emptyList()
+    // Addon com catalogo principal por genero (ex.: King Cine TV) tambem
+    // expoe um catalogo por categoria com os mesmos canais; usar so o
+    // principal evita duplicar a lista inteira.
+    val withGenreOptions = candidates.filter { catalog ->
+        catalog.extra.any { it.name == "genre" && it.options.isNotEmpty() }
+    }
+    val selected = withGenreOptions.ifEmpty { candidates }
+    return selected.map { catalog ->
+        LiveTvAddonCatalogRef(
+            manifestUrl = addon.manifestUrl,
+            addonName = addon.displayTitle,
+            type = catalog.type,
+            catalogId = catalog.id,
+            catalogName = catalog.name.ifBlank { catalog.id },
+        )
+    }
+}
+
+/** Todos os catalogos de TV dos addons ativos instalados. */
+internal fun liveTvAddonCatalogRefs(): List<LiveTvAddonCatalogRef> =
+    AddonRepository.uiState.value.addons.flatMap(::liveTvAddonCatalogsOf)
+
+internal fun liveTvAddonChannelId(manifestUrl: String, type: String, metaId: String): String =
+    "addon:$manifestUrl|$type|$metaId"
+
+internal fun parseLiveTvAddonCatalog(
+    payload: String,
+    catalog: LiveTvAddonCatalogRef,
+): List<LiveTvChannel> {
+    val root = runCatching { liveTvAddonJson.parseToJsonElement(payload) as? JsonObject }
+        .getOrNull() ?: return emptyList()
+    val metas = root["metas"] as? JsonArray ?: return emptyList()
+    return metas.mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        val metaId = item.addonText("id") ?: return@mapNotNull null
+        val name = item.addonText("name") ?: item.addonText("title") ?: return@mapNotNull null
+        val type = item.addonText("type") ?: catalog.type
+        val genre = (item["genres"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
+            ?.firstOrNull()
+            ?: item.addonText("description")?.takeIf { it.length <= 40 }
+        val group = listOfNotNull(catalog.addonName, genre ?: catalog.catalogName)
+            .distinct()
+            .joinToString(" · ")
+        LiveTvChannel(
+            id = liveTvAddonChannelId(catalog.manifestUrl, type, metaId),
+            name = name,
+            // URL real so existe ao tocar (resolve pelo addon); o
+            // placeholder unico evita deduplicacao por streamUrl.
+            streamUrl = "addon://${catalog.manifestUrl.hashCode()}/$type/$metaId",
+            logoUrl = item.addonText("poster") ?: item.addonText("logo") ?: item.addonText("background"),
+            group = group,
+            playlistId = "addon:${catalog.manifestUrl}",
+            playlistName = catalog.addonName,
+            addonManifestUrl = catalog.manifestUrl,
+            addonType = type,
+            addonMetaId = metaId,
+        )
+    }
+}
+
+/**
+ * Busca os canais de todos os addons com TV. Falha de um addon/catalogo
+ * nao derruba os outros nem o guia.
+ */
+internal suspend fun fetchLiveTvAddonChannels(
+    catalogs: List<LiveTvAddonCatalogRef> = liveTvAddonCatalogRefs(),
+): List<LiveTvChannel> {
+    if (catalogs.isEmpty()) return emptyList()
+    return coroutineScope {
+        catalogs.map { catalog ->
+            async { fetchLiveTvAddonCatalogChannels(catalog) }
+        }.awaitAll().flatten()
+    }.distinctBy { it.id }
+}
+
+private suspend fun fetchLiveTvAddonCatalogChannels(
+    catalog: LiveTvAddonCatalogRef,
+): List<LiveTvChannel> = liveTvAddonFetchPermits.withPermit {
+    val channels = mutableListOf<LiveTvChannel>()
+    var skip = 0
+    var firstPageSize = -1
+    while (channels.size < LIVE_TV_ADDON_MAX_CHANNELS_PER_ADDON) {
+        val page = try {
+            val url = buildCatalogUrl(catalog.manifestUrl, catalog.type, catalog.catalogId, null, null, skip)
+            val payload = withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
+                ?: break
+            parseLiveTvAddonCatalog(payload, catalog)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            InAppLogger.warn(
+                "LiveTvAddonChannels",
+                "Addon catalog ${catalog.addonName}/${catalog.catalogId} failed: ${error.message}",
+            )
+            break
+        }
+        if (page.isEmpty()) break
+        if (firstPageSize < 0) firstPageSize = page.size
+        val fresh = page.filter { candidate -> channels.none { it.id == candidate.id } }
+        channels += fresh
+        // Pagina menor que a primeira ou sem canal novo: fim do catalogo.
+        if (fresh.isEmpty() || page.size < firstPageSize) break
+        skip += page.size
+    }
+    channels
+}
+
+/**
+ * Resolve a stream do canal pelo addon na hora de tocar, com os headers
+ * declarados (headers + behaviorHints.proxyHeaders.request).
+ */
+internal suspend fun resolveLiveTvAddonChannel(channel: LiveTvChannel): LiveTvChannel {
+    val manifestUrl = channel.addonManifestUrl ?: return channel
+    val type = channel.addonType ?: return channel
+    val metaId = channel.addonMetaId ?: return channel
+    val url = buildAddonResourceUrl(manifestUrl, "stream", type, metaId)
+    val payload = withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
+        ?: error("Addon did not answer for channel ${channel.name}")
+    val resolved = parseLiveTvAddonStream(payload)
+        ?: error("Addon returned no playable stream for channel ${channel.name}")
+    return channel.copy(
+        streamUrl = resolved.first,
+        headers = resolved.second,
+        streamType = if (resolved.first.contains(".m3u8", ignoreCase = true)) "hls" else channel.streamType,
+    )
+}
+
+internal fun parseLiveTvAddonStream(payload: String): Pair<String, Map<String, String>>? {
+    val root = runCatching { liveTvAddonJson.parseToJsonElement(payload) as? JsonObject }
+        .getOrNull() ?: return null
+    val streams = root["streams"] as? JsonArray ?: return null
+    for (element in streams) {
+        val stream = element as? JsonObject ?: continue
+        val url = stream.addonText("url") ?: continue
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) {
+            continue
+        }
+        val headers = linkedMapOf<String, String>()
+        (stream["headers"] as? JsonObject)?.let { headers.putAddonHeaders(it) }
+        val proxyRequest = ((stream["behaviorHints"] as? JsonObject)
+            ?.get("proxyHeaders") as? JsonObject)
+            ?.get("request") as? JsonObject
+        proxyRequest?.let { headers.putAddonHeaders(it) }
+        return url to headers
+    }
+    return null
+}
+
+private fun MutableMap<String, String>.putAddonHeaders(source: JsonObject) {
+    source.forEach { (key, value) ->
+        (value as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)?.let { put(key, it) }
+    }
+}
+
+private fun JsonObject.addonText(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
