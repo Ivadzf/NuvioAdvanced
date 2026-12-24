@@ -1352,7 +1352,7 @@
     <string name="settings_trakt_features">FUNCIONALIDADES</string>
     <string name="settings_trakt_finish_sign_in">Concluir a aprovação da ligação</string>
     <string name="settings_trakt_intro_description">Sincroniza a tua lista de interesses, progresso de visualização, continuar a ver, registos (scrobbles) e listas pessoais com o Trakt.</string>
-    <string name="settings_trakt_missing_credentials">Falta TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET em local.properties.</string>
+    <string name="settings_trakt_missing_credentials">Falta TRAKT_CLIENT_ID em local.properties.</string>
     <string name="settings_trakt_open_login">Abrir início de sessão do Trakt</string>
     <string name="settings_trakt_save_actions_description">Sincroniza a tua lista de interesses, progresso de visualização, continuar a ver, registos (scrobbles) e listas pessoais com o Trakt.</string>
     <string name="settings_trakt_sign_in_description">Sincroniza a tua lista de interesses, progresso de visualização, continuar a ver, registos (scrobbles) e listas pessoais com o Trakt.</string>
