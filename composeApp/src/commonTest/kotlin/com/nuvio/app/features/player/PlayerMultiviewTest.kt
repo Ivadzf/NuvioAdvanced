@@ -81,6 +81,22 @@ class PlayerMultiviewTest {
     }
 
     @Test
+    fun windowLimitCountsTheMainWindow() {
+        // totalWindows conta o principal: teto 2 = principal + 1 janela.
+        // A guarda antiga na insercao (`secundarias + 1 > max`) deixava a
+        // 3a janela entrar com teto 2 quando a resolucao assincrona de
+        // duas selecoes terminava depois da trava inicial.
+        assertTrue(multiviewCanAddWindow(totalWindows = 1, maxWindows = 2))
+        assertFalse(multiviewCanAddWindow(totalWindows = 2, maxWindows = 2))
+        assertFalse(multiviewCanAddWindow(totalWindows = 3, maxWindows = 2))
+        assertTrue(multiviewCanAddWindow(totalWindows = 3, maxWindows = 4))
+        assertFalse(multiviewCanAddWindow(totalWindows = 4, maxWindows = 4))
+        // Teto que caiu durante a sessao nao derruba janela aberta, so
+        // bloqueia a proxima: total acima do teto novo nao adiciona.
+        assertFalse(multiviewCanAddWindow(totalWindows = 4, maxWindows = 2))
+    }
+
+    @Test
     fun secondaryHeightCapFollowsGridAndNetwork() {
         val strong = multiviewCapacity(diagnostics())
         assertEquals(720, multiviewSecondaryMaxHeightPx(2, strong))

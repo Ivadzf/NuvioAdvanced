@@ -9,7 +9,6 @@
     <string name="live_tv_multiview_tap_for_audio">Tap a window to hear it</string>
     <string name="live_tv_multiview_window_failed">This window could not play the channel</string>
     <string name="live_tv_multiview_limit_reached">Window limit for this device reached</string>
-    <string name="live_tv_multiview_max_windows">Up to %1$d windows on this device</string>
     <string name="live_tv_multiview_swap_channel">Swap channel</string>
     <string name="live_tv_multiview_already_in_grid">Channel is already in the grid</string>
 </resources>

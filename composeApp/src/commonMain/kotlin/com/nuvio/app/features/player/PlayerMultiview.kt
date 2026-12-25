@@ -58,7 +58,6 @@ import nuvio.composeapp.generated.resources.live_tv_multiview_audio_here
 import nuvio.composeapp.generated.resources.live_tv_multiview_close_window
 import nuvio.composeapp.generated.resources.live_tv_multiview_exit
 import nuvio.composeapp.generated.resources.live_tv_multiview_limit_reached
-import nuvio.composeapp.generated.resources.live_tv_multiview_max_windows
 import nuvio.composeapp.generated.resources.live_tv_multiview_swap_channel
 import nuvio.composeapp.generated.resources.live_tv_multiview_tap_for_audio
 import nuvio.composeapp.generated.resources.live_tv_multiview_window_failed
@@ -100,6 +99,10 @@ internal data class MultiviewCapacity(
     val weakNetwork: Boolean,
     val lowFreeRam: Boolean,
 )
+
+/** True se ainda cabe uma janela NOVA: [totalWindows] conta o principal. */
+internal fun multiviewCanAddWindow(totalWindows: Int, maxWindows: Int): Boolean =
+    totalWindows < maxWindows
 
 /**
  * Grade 4 so com prova medida: RAM total >= 6 GB, RAM livre >= 1,5 GB
@@ -263,15 +266,23 @@ internal fun multiviewIsSameChannel(
 // Acoes do runtime
 // ---------------------------------------------------------------------
 
-internal fun PlayerScreenRuntime.multiviewCapacityMeasured(): MultiviewCapacity {
-    multiviewCapacityCache?.let { return it }
+internal fun PlayerScreenRuntime.multiviewCapacityMeasured(
+    refresh: Boolean = false,
+): MultiviewCapacity {
+    // Sem refresh, devolve a ultima medida (a barra/overlay nao re-mede a
+    // cada recomposicao). Com refresh (abrir o painel, adicionar janela),
+    // mede de novo: o link do Wi-Fi pode ter mudado durante a sessao e o
+    // teto novo vale p/ janela NOVA — janela ja aberta nunca e derrubada.
+    if (!refresh) multiviewCapacityCache?.let { return it }
     val diagnostics = runCatching { readDeviceDiagnostics() }.getOrNull()
     val capacity = if (diagnostics != null) {
         multiviewCapacity(diagnostics)
     } else {
         MultiviewCapacity(maxWindows = 2, weakNetwork = false, lowFreeRam = false)
     }
+    val changed = capacity != multiviewCapacityCache
     multiviewCapacityCache = capacity
+    if (!changed) return capacity
     // So medidas agregadas do aparelho; nenhum identificador, URL ou conta.
     InAppLogger.info(
         "Player/Multiview",
@@ -294,8 +305,10 @@ internal fun PlayerScreenRuntime.multiviewCapacityMeasured(): MultiviewCapacity 
  */
 internal fun PlayerScreenRuntime.openMultiviewPicker(replaceWindowId: String? = null) {
     if (!isLiveTvPlayback) return
-    val capacity = multiviewCapacityMeasured()
-    if (replaceWindowId == null && multiviewWindows.size + 1 >= capacity.maxWindows) {
+    val capacity = multiviewCapacityMeasured(refresh = true)
+    if (replaceWindowId == null &&
+        !multiviewCanAddWindow(multiviewWindows.size + 1, capacity.maxWindows)
+    ) {
         scope.launch {
             NuvioToastController.show(getString(Res.string.live_tv_multiview_limit_reached))
         }
@@ -340,7 +353,7 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(
     channel: LiveTvChannel,
     replaceWindowId: String? = null,
 ) {
-    val capacity = multiviewCapacityMeasured()
+    val capacity = multiviewCapacityMeasured(refresh = true)
     // Mesmo canal do principal ou de outra janela nao entra de novo, nem
     // por copia de outra fonte (id diferente, mesmo nome/URL/copia).
     val mainKeys = multiviewMainIdentityKeys(activeVideoId, activeStreamTitle, activeSourceUrl)
@@ -358,10 +371,16 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(
         )
         return
     }
-    if (replaceWindowId == null && multiviewWindows.size + 1 >= capacity.maxWindows) {
+    if (replaceWindowId == null &&
+        !multiviewCanAddWindow(multiviewWindows.size + 1, capacity.maxWindows)
+    ) {
         scope.launch {
             NuvioToastController.show(getString(Res.string.live_tv_multiview_limit_reached))
         }
+        InAppLogger.info(
+            "Player/Multiview",
+            "add blocked at limit windows=${multiviewWindows.size + 1} max=${capacity.maxWindows}",
+        )
         return
     }
     scope.launch {
@@ -405,16 +424,51 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(
             return@launch
         }
         val window = MultiviewWindowState(channel = channel, playable = playable)
-        if (replaceWindowId != null && multiviewWindows.any { it.id == replaceWindowId }) {
+        // A resolucao acima e assincrona: enquanto ela rodava, outra
+        // selecao pode ter enchido a grade, a janela alvo da troca pode
+        // ter fechado e o teto medido pode ter mudado (Wi-Fi). A trava
+        // que vale e esta, na hora de inserir — a de antes do launch so
+        // evita abrir o painel/resolver a toa. Era aqui que vazava: a
+        // guarda antiga era `size + 1 > max` (size nao conta o
+        // principal), entao com teto 2 a 3a janela entrava.
+        val freshCapacity = multiviewCapacityMeasured(refresh = true)
+        if (replaceWindowId != null) {
+            if (multiviewWindows.none { it.id == replaceWindowId }) {
+                // Alvo da troca fechou durante a resolucao: trocar nao
+                // vira adicionar.
+                InAppLogger.info(
+                    "Player/Multiview",
+                    "swap dropped target gone channel=${channel.id} replace=$replaceWindowId",
+                )
+                return@launch
+            }
             // Troca so a janela alvo, na mesma posicao: principal e foco
             // nao mexem, o video da janela passa a ser o do canal novo.
+            // Substituir nunca soma, entao o teto nao barra a troca —
+            // nem se ele caiu abaixo do total ja aberto.
             multiviewWindows = multiviewWindows.map {
                 if (it.id == replaceWindowId) window else it
             }
             multiviewControllers.remove(replaceWindowId)
         } else {
-            if (multiviewWindows.any { it.id == channel.id }) return@launch
-            if (multiviewWindows.size + 1 > capacity.maxWindows) return@launch
+            val currentKeys = multiviewWindows.map { multiviewChannelIdentityKeys(it.channel) }
+            if (multiviewIsSameChannel(channel, currentKeys)) {
+                NuvioToastController.show(getString(Res.string.live_tv_multiview_already_in_grid))
+                InAppLogger.info(
+                    "Player/Multiview",
+                    "add skipped duplicate at insert channel=${channel.id} name=${channel.name}",
+                )
+                return@launch
+            }
+            if (!multiviewCanAddWindow(multiviewWindows.size + 1, freshCapacity.maxWindows)) {
+                NuvioToastController.show(getString(Res.string.live_tv_multiview_limit_reached))
+                InAppLogger.info(
+                    "Player/Multiview",
+                    "add blocked at limit on insert windows=${multiviewWindows.size + 1} " +
+                        "max=${freshCapacity.maxWindows}",
+                )
+                return@launch
+            }
             multiviewWindows = multiviewWindows + window
         }
         controlsVisible = true
@@ -422,7 +476,7 @@ internal fun PlayerScreenRuntime.addMultiviewChannel(
             "Player/Multiview",
             "window added channel=${channel.id} name=${channel.name} " +
                 "addon=${channel.isAddonChannel} alternates=${channel.alternates.size} " +
-                "windows=${multiviewWindows.size + 1} max=${capacity.maxWindows} " +
+                "windows=${multiviewWindows.size + 1} max=${freshCapacity.maxWindows} " +
                 "replace=$replaceWindowId mainId=$activeVideoId " +
                 "url=${InAppLogger.redactUrl(playable.streamUrl)} " +
                 "headers=${InAppLogger.headerKeys(playable.headers)}",
@@ -741,19 +795,16 @@ private fun MultiviewBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = stringResource(Res.string.live_tv_multiview_max_windows, maxWindows),
-            color = Color.White.copy(alpha = 0.85f),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 6.dp),
+        // Sem aviso fixo de teto sobre o video: o limite so aparece em
+        // toast curto ao tentar passar dele (o Adicionar continua
+        // visivel na grade cheia justamente p/ essa tentativa avisar,
+        // em vez de o botao sumir sem explicacao).
+        MultiviewBarButton(
+            icon = Icons.Rounded.Add,
+            label = stringResource(Res.string.live_tv_multiview_add_channel),
+            onClick = onAddChannel,
         )
-        if (totalWindows < maxWindows) {
-            MultiviewBarButton(
-                icon = Icons.Rounded.Add,
-                label = stringResource(Res.string.live_tv_multiview_add_channel),
-                onClick = onAddChannel,
-            )
-        } else {
+        if (totalWindows >= maxWindows) {
             // Grade cheia: trocar o canal da janela em vez de fechar e
             // reabrir a grade inteira.
             MultiviewBarButton(

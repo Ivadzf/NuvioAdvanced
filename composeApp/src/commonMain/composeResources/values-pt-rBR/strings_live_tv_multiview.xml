@@ -9,7 +9,6 @@
     <string name="live_tv_multiview_tap_for_audio">Toque numa janela para ouvir</string>
     <string name="live_tv_multiview_window_failed">Esta janela não conseguiu tocar o canal</string>
     <string name="live_tv_multiview_limit_reached">Limite de janelas deste aparelho atingido</string>
-    <string name="live_tv_multiview_max_windows">Até %1$d janelas neste aparelho</string>
     <string name="live_tv_multiview_swap_channel">Trocar canal</string>
     <string name="live_tv_multiview_already_in_grid">O canal já está na grade</string>
 </resources>
