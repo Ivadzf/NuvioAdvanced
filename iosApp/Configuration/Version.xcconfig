@@ -8,6 +8,10 @@
 // the scheme above out of necessity. 10003 adds a temporary
 // copy-log button on the profile selection screen; 10004 fixes the
 // root cause (static-init cycle in the video color presets).
-// 10005 fixes the video color panel (black screen / playback stall).
-CURRENT_PROJECT_VERSION=10005
+// 10005 fixes the video color panel (black screen / playback stall)
+// and the live TV guide without a playlist (addon channels only).
+// 10006 is the 1.0.1 release build: same fixes, temporary copy-log
+// button removed from the profile selection screen after the crash
+// was confirmed fixed on device (2026-12-25).
+CURRENT_PROJECT_VERSION=10006
 MARKETING_VERSION=1.0.1

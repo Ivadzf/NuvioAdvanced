@@ -32,9 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,18 +52,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioToastHost
@@ -74,8 +69,6 @@ import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.settings.AppBrandWordmark
 import com.nuvio.app.features.settings.SupporterBadgeIfPresent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -101,11 +94,6 @@ fun ProfileSelectionScreen(
     var pendingPinSelection by remember { mutableStateOf<Pair<NuvioProfile, Offset>?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
     var biometricAuthenticating by remember { mutableStateOf(false) }
-    // TEMPORARIO (crash ao entrar no perfil, 2026-12-25): copiar o
-    // recorte do crash sem entrar num perfil. Remover quando o crash
-    // fechar.
-    var logCopied by remember { mutableStateOf(false) }
-    val clipboardManager = LocalClipboardManager.current
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }
@@ -410,59 +398,6 @@ fun ProfileSelectionScreen(
                     .align(Alignment.TopStart)
                     .padding(LocalVerticalBarPadding.current)
                     .padding(start = 16.dp, top = statusBarTop + 8.dp),
-            )
-        }
-
-        // TEMPORARIO (crash ao entrar no perfil, 2026-12-25): engrenagem
-        // no canto copia so o recorte ao redor do crash mais recente
-        // (~220 entradas, sessao anterior inclusa) sem depender de
-        // entrar num perfil; sem crash no log, copia as ultimas
-        // entradas e diz isso no cabecalho. Remover quando o crash
-        // fechar. Configuracoes sem perfil nao e viavel: a navegacao
-        // de settings vive dentro do perfil selecionado.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 16.dp, top = statusBarTop + 8.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(24.dp),
-                )
-                .clickable {
-                    scope.launch {
-                        val copied = runCatching {
-                            val text = withContext(Dispatchers.Default) {
-                                InAppLogger.dumpForCrash()
-                            }
-                            clipboardManager.setText(AnnotatedString(text))
-                        }.isSuccess
-                        if (copied) {
-                            logCopied = true
-                            delay(3_000)
-                            logCopied = false
-                        }
-                    }
-                }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-        ) {
-            Icon(
-                imageVector = if (logCopied) Icons.Rounded.Check else Icons.Rounded.Settings,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = stringResource(
-                    if (logCopied) Res.string.diag_logs_copied else Res.string.diag_copy_logs,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
             )
         }
 
