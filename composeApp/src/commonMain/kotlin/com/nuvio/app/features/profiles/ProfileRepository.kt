@@ -196,54 +196,69 @@ object ProfileRepository {
 
     fun selectProfile(profileIndex: Int) {
         activeProfileIndex = profileIndex
-        CustomPosterUrlRepository.onProfileChanged()
+        profileStep("CustomPosterUrlRepository") { CustomPosterUrlRepository.onProfileChanged() }
         val selectedProfile = _state.value.profiles.find { it.profileIndex == profileIndex }
         _state.value = _state.value.copy(
             activeProfile = selectedProfile,
             hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
         )
         persist()
-        WatchedRepository.onProfileChanged(profileIndex)
-        TrackingSettingsRepository.onProfileChanged()
-        ensureTrackingProvidersRegistered()
-        TrackingProviderRegistry.onProfileChanged()
-        LibraryRepository.onProfileChanged(profileIndex)
-        LibraryDisplaySettingsRepository.onProfileChanged()
-        WatchProgressRepository.onProfileChanged(profileIndex)
-        AddonRepository.onProfileChanged(profileIndex)
+        profileStep("WatchedRepository") { WatchedRepository.onProfileChanged(profileIndex) }
+        profileStep("TrackingSettingsRepository") { TrackingSettingsRepository.onProfileChanged() }
+        profileStep("ensureTrackingProvidersRegistered") { ensureTrackingProvidersRegistered() }
+        profileStep("TrackingProviderRegistry") { TrackingProviderRegistry.onProfileChanged() }
+        profileStep("LibraryRepository") { LibraryRepository.onProfileChanged(profileIndex) }
+        profileStep("LibraryDisplaySettingsRepository") { LibraryDisplaySettingsRepository.onProfileChanged() }
+        profileStep("WatchProgressRepository") { WatchProgressRepository.onProfileChanged(profileIndex) }
+        profileStep("AddonRepository") { AddonRepository.onProfileChanged(profileIndex) }
         if (com.nuvio.app.core.build.AppFeaturePolicy.pluginsEnabled) {
-            PluginRepository.onProfileChanged(profileIndex)
+            profileStep("PluginRepository") { PluginRepository.onProfileChanged(profileIndex) }
         }
-        ThemeSettingsRepository.onProfileChanged()
-        PosterCardStyleRepository.onProfileChanged()
-        CardDepthStyleRepository.onProfileChanged()
-        PlayerSettingsRepository.onProfileChanged()
-        StreamBadgeSettingsRepository.onProfileChanged()
-        PinnedStreamSourcesRepository.onProfileChanged()
-        P2pSettingsRepository.onProfileChanged()
-        UsenetRepository.onProfileChanged()
-        HomeCatalogSettingsRepository.onProfileChanged()
-        HomeRepository.clear()
-        MetaScreenSettingsRepository.onProfileChanged()
-        com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged()
-        ContinueWatchingPreferencesRepository.onProfileChanged()
-        ContinueWatchingCardDisplayRepository.onProfileChanged()
-        com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
-        EpisodeReleaseNotificationsRepository.onProfileChanged()
-        TmdbSettingsRepository.onProfileChanged()
-        DebridSettingsRepository.onProfileChanged()
-        WebDavRepository.onProfileChanged()
-        CloudLibraryRepository.onProfileChanged(profileIndex)
-        MdbListSettingsRepository.onProfileChanged()
-        SearchHistoryRepository.onProfileChanged()
-        SearchRepository.reset()
-        CollectionRepository.onProfileChanged()
-        CollectionMobileSettingsRepository.onProfileChanged()
-        DownloadsRepository.onProfileChanged()
-        SmartDownloadsManager.clearLocalState()
-        BatchDownloadCoordinator.clearLocalState()
-        ServerRepository.onProfileChanged()
-        ProfileSettingsSync.onProfileChanged()
+        profileStep("ThemeSettingsRepository") { ThemeSettingsRepository.onProfileChanged() }
+        profileStep("PosterCardStyleRepository") { PosterCardStyleRepository.onProfileChanged() }
+        profileStep("CardDepthStyleRepository") { CardDepthStyleRepository.onProfileChanged() }
+        profileStep("PlayerSettingsRepository") { PlayerSettingsRepository.onProfileChanged() }
+        profileStep("StreamBadgeSettingsRepository") { StreamBadgeSettingsRepository.onProfileChanged() }
+        profileStep("PinnedStreamSourcesRepository") { PinnedStreamSourcesRepository.onProfileChanged() }
+        profileStep("P2pSettingsRepository") { P2pSettingsRepository.onProfileChanged() }
+        profileStep("UsenetRepository") { UsenetRepository.onProfileChanged() }
+        profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }
+        profileStep("HomeRepository") { HomeRepository.clear() }
+        profileStep("MetaScreenSettingsRepository") { MetaScreenSettingsRepository.onProfileChanged() }
+        profileStep("EpisodeShuffleRepository") { com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged() }
+        profileStep("ContinueWatchingPreferencesRepository") { ContinueWatchingPreferencesRepository.onProfileChanged() }
+        profileStep("ContinueWatchingCardDisplayRepository") { ContinueWatchingCardDisplayRepository.onProfileChanged() }
+        profileStep("ContinueWatchingEnrichmentCache") { com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged() }
+        profileStep("EpisodeReleaseNotificationsRepository") { EpisodeReleaseNotificationsRepository.onProfileChanged() }
+        profileStep("TmdbSettingsRepository") { TmdbSettingsRepository.onProfileChanged() }
+        profileStep("DebridSettingsRepository") { DebridSettingsRepository.onProfileChanged() }
+        profileStep("WebDavRepository") { WebDavRepository.onProfileChanged() }
+        profileStep("CloudLibraryRepository") { CloudLibraryRepository.onProfileChanged(profileIndex) }
+        profileStep("MdbListSettingsRepository") { MdbListSettingsRepository.onProfileChanged() }
+        profileStep("SearchHistoryRepository") { SearchHistoryRepository.onProfileChanged() }
+        profileStep("SearchRepository") { SearchRepository.reset() }
+        profileStep("CollectionRepository") { CollectionRepository.onProfileChanged() }
+        profileStep("CollectionMobileSettingsRepository") { CollectionMobileSettingsRepository.onProfileChanged() }
+        profileStep("DownloadsRepository") { DownloadsRepository.onProfileChanged() }
+        profileStep("SmartDownloadsManager") { SmartDownloadsManager.clearLocalState() }
+        profileStep("BatchDownloadCoordinator") { BatchDownloadCoordinator.clearLocalState() }
+        profileStep("ServerRepository") { ServerRepository.onProfileChanged() }
+        profileStep("ProfileSettingsSync") { ProfileSettingsSync.onProfileChanged() }
+    }
+
+    /**
+     * Um elo quebrado (dado salvo de versao antiga, storage tipado, plataforma)
+     * nao pode derrubar a entrada no perfil: loga e segue pros outros elos.
+     * O log nomeia o elo p/ diagnostico no aparelho.
+     */
+    private inline fun profileStep(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log.e(e) { "Profile switch step failed: $name" }
+        }
     }
 
     private suspend fun pushProfiles(profiles: List<ProfilePushPayload>): Boolean {

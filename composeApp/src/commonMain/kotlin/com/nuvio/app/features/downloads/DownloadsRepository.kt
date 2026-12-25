@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import co.touchlab.kermit.Logger
+
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
@@ -30,6 +32,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
+    private val log = Logger.withTag("DownloadsRepository")
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
@@ -522,7 +525,13 @@ object DownloadsRepository {
         var shouldPersistNormalized = false
         val normalized = decoded.items
             .map { item ->
-                val statusNormalized = DownloadsPlatformDownloader.restoreItem(item)
+                // Restore de plataforma que falha num item nao derruba a
+                // entrada no perfil nem os outros itens.
+                val statusNormalized = runCatching {
+                    DownloadsPlatformDownloader.restoreItem(item)
+                }.onFailure { error ->
+                    log.e(error) { "Download restore failed for item" }
+                }.getOrDefault(item)
 
                 val localUriNormalized = normalizeCompletedLocalFileUri(statusNormalized)
                 if (localUriNormalized != item) {
@@ -541,7 +550,8 @@ object DownloadsRepository {
                     item
                 } else {
                     shouldPersistNormalized = true
-                    DownloadsPlatformDownloader.pauseRestoredItem(item)
+                    runCatching { DownloadsPlatformDownloader.pauseRestoredItem(item) }
+                        .onFailure { error -> log.e(error) { "Download pause-restore failed for item" } }
                     item.copy(status = DownloadStatus.Queued)
                 }
             } else {
@@ -564,7 +574,10 @@ object DownloadsRepository {
     private fun startDownload(item: DownloadItem) {
         val request = DownloadPlatformRequest(item)
 
-        val handle = DownloadsPlatformDownloader.start(
+        // Falha sincrona da plataforma (scheduler/store) vira item Failed,
+        // nunca crash de quem chamou (entrada no perfil, fila).
+        val handle = runCatching {
+            DownloadsPlatformDownloader.start(
             request = request,
             onProgress = { downloadedBytes, totalBytes ->
                 scope.launch {
@@ -642,7 +655,18 @@ object DownloadsRepository {
                     }
                 }
             },
-        )
+            )
+        }.getOrElse { error ->
+            log.e(error) { "Download start failed for item" }
+            mutateItem(item.id) { current ->
+                current.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = runBlocking { getString(Res.string.download_failed) },
+                    updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                )
+            }
+            return
+        }
 
         activeHandles[item.id] = handle
     }

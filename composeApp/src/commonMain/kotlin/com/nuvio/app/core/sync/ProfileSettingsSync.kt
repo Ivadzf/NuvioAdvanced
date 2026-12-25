@@ -100,7 +100,7 @@ object ProfileSettingsSync {
 
     fun onProfileChanged() {
         if (observeJob?.isActive != true) return
-        skipNextPushSignature = currentObservedStateSignature()
+        skipNextPushSignature = currentObservedStateSignatureOrNull()
         ProviderCredentialSync.onProfileChanged()
     }
 
@@ -147,7 +147,7 @@ object ProfileSettingsSync {
 
                     if (ProfileRepository.activeProfileId != profileId) return@withLock false
                     applyRemoteBlob(remoteBlob)
-                    skipNextPushSignature = currentObservedStateSignature()
+                    skipNextPushSignature = currentObservedStateSignatureOrNull()
                 } finally {
                     isApplyingRemoteBlob = false
                 }
@@ -204,12 +204,12 @@ object ProfileSettingsSync {
         )
 
         observeJob = scope.launch {
-            var lastSyncedSignature = currentObservedStateSignature()
+            var lastSyncedSignature = currentObservedStateSignatureOrNull()
             combine(signatureFlows) { }
                 .drop(1)
                 .debounce(PUSH_DEBOUNCE_MS)
                 .collect {
-                    val signature = currentObservedStateSignature()
+                    val signature = currentObservedStateSignatureOrNull() ?: return@collect
                     if (signature == lastSyncedSignature) return@collect
                     if (signature == skipNextPushSignature) {
                         skipNextPushSignature = null
@@ -376,6 +376,15 @@ object ProfileSettingsSync {
         json.encodeToString(MobileProfileSettingsBlob.serializer(), blob)
 
     private fun currentObservedStateSignature(): String = buildSignature(exportSettingsBlob())
+
+    /**
+     * Assinatura fora do pull protegido (troca de perfil, observer): storage
+     * quebrado vira null e o push e pulado, nunca crash na entrada do perfil.
+     */
+    private fun currentObservedStateSignatureOrNull(): String? =
+        runCatching { currentObservedStateSignature() }
+            .onFailure { error -> log.e(error) { "Profile settings signature failed" } }
+            .getOrNull()
 
 }
 

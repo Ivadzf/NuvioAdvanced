@@ -8,9 +8,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private const val TYPE_KEY = "type"
@@ -48,42 +45,42 @@ internal fun encodeSyncStringSet(values: Set<String>): JsonObject = buildJsonObj
 
 internal fun JsonObject.decodeSyncString(key: String): String? =
     get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_STRING }
+        ?.let { it as? JsonObject }
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == TYPE_STRING }
         ?.get(VALUE_KEY)
-        ?.jsonPrimitive
+        ?.let { it as? JsonPrimitive }
         ?.contentOrNull
 
 internal fun JsonObject.decodeSyncBoolean(key: String): Boolean? =
     get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_BOOLEAN }
+        ?.let { it as? JsonObject }
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == TYPE_BOOLEAN }
         ?.get(VALUE_KEY)
-        ?.jsonPrimitive
+        ?.let { it as? JsonPrimitive }
         ?.booleanOrNull
 
 internal fun JsonObject.decodeSyncInt(key: String): Int? =
     get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_INT }
+        ?.let { it as? JsonObject }
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == TYPE_INT }
         ?.get(VALUE_KEY)
-        ?.jsonPrimitive
+        ?.let { it as? JsonPrimitive }
         ?.intOrNull
 
 internal fun JsonObject.decodeSyncFloat(key: String): Float? =
     get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_FLOAT }
+        ?.let { it as? JsonObject }
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == TYPE_FLOAT }
         ?.get(VALUE_KEY)
-        ?.jsonPrimitive
+        ?.let { it as? JsonPrimitive }
         ?.floatOrNull
 
 internal fun JsonObject.decodeSyncStringSet(key: String): Set<String>? =
     get(key)
-        ?.jsonObject
-        ?.takeIf { it[TYPE_KEY]?.jsonPrimitive?.contentOrNull == TYPE_STRING_SET }
+        ?.let { it as? JsonObject }
+        ?.takeIf { (it[TYPE_KEY] as? JsonPrimitive)?.contentOrNull == TYPE_STRING_SET }
         ?.get(VALUE_KEY)
-        ?.jsonArray
-        ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim() }
+        ?.let { it as? JsonArray }
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
         ?.filter(String::isNotBlank)
         ?.toSet()
