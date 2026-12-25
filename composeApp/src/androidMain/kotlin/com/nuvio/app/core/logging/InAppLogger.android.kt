@@ -2,6 +2,7 @@ package com.nuvio.app.core.logging
 
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
@@ -109,9 +110,21 @@ internal actual fun installInAppCrashHandler() {
     crashHandlerInstalled = true
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-        runCatching { InAppLogger.logCrash(thread.name, throwable) }
+        // Grava o crash (stack completo, flush imediato: nivel Error)
+        // numa thread separada com teto de espera: se o lock do log
+        // estiver preso por outra thread, o processo ainda morre pelo
+        // handler original em vez de ficar pendurado sem log nem fim.
+        val writer = Thread {
+            runCatching { InAppLogger.logCrash(thread.name, throwable) }
+        }
+        writer.start()
+        runCatching { writer.join(3_000) }
         // O handler original (sistema/Sentry) continua encerrando o processo.
-        previous?.uncaughtException(thread, throwable)
+        if (previous != null) {
+            previous.uncaughtException(thread, throwable)
+        } else {
+            Process.killProcess(Process.myPid())
+        }
     }
 }
 
