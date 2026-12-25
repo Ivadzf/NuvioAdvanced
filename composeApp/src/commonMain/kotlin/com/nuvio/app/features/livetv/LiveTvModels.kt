@@ -132,6 +132,7 @@ data class LiveTvUiState(
     val isEpgLoading: Boolean = false,
     val epgErrorMessage: String? = null,
     val isAddonChannelsEnabled: Boolean = true,
+    val isAddonChannelsLoading: Boolean = false,
     val isGroupDuplicatesEnabled: Boolean = true,
 ) {
     val hasPlaylist: Boolean

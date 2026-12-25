@@ -64,6 +64,26 @@ class LiveTvAddonChannelsTest {
     }
 
     @Test
+    fun catalogSignatureChangesWhenManifestArrives() {
+        val ref = LiveTvAddonCatalogRef(
+            manifestUrl = "https://example.com/manifest.json",
+            addonName = "Example TV",
+            type = "tv",
+            catalogId = "main",
+            catalogName = "Example TV",
+        )
+        assertEquals("", liveTvAddonCatalogSignature(emptyList()))
+        assertEquals(
+            liveTvAddonCatalogSignature(listOf(ref)),
+            liveTvAddonCatalogSignature(listOf(ref.copy())),
+        )
+        assertTrue(
+            liveTvAddonCatalogSignature(listOf(ref)) !=
+                liveTvAddonCatalogSignature(listOf(ref.copy(catalogId = "other"))),
+        )
+    }
+
+    @Test
     fun parsesCatalogMetasIntoGroupedChannels() {
         val ref = LiveTvAddonCatalogRef(
             manifestUrl = "https://example.com/manifest.json",

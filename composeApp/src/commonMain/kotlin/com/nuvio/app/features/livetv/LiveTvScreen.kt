@@ -717,7 +717,8 @@ fun LiveTvScreen(
         }
     }
 
-    val hasLiveTvContent = uiState.hasPlaylist || uiState.hasAddonChannels
+    val hasLiveTvContent = uiState.hasPlaylist || uiState.hasAddonChannels ||
+        uiState.isAddonChannelsLoading
     val showChannelControls = !(uiState.isLoading && uiState.channels.isEmpty()) &&
         hasLiveTvContent &&
         !(!uiState.errorMessage.isNullOrBlank() && uiState.channels.isEmpty()) &&
@@ -1017,7 +1018,8 @@ fun LiveTvScreen(
                     )
                 }
             } else when {
-                uiState.isLoading && uiState.channels.isEmpty() -> {
+                (uiState.isLoading || uiState.isAddonChannelsLoading) &&
+                    uiState.channels.isEmpty() -> {
                     item {
                         Box(
                             modifier = Modifier
@@ -1050,7 +1052,7 @@ fun LiveTvScreen(
                             title = stringResource(Res.string.live_tv_load_failed),
                             message = uiState.errorMessage.orEmpty(),
                             actionLabel = stringResource(Res.string.action_retry),
-                            onActionClick = LiveTvRepository::refresh,
+                            onActionClick = LiveTvRepository::reloadChannels,
                         )
                     }
                 }
@@ -1061,7 +1063,7 @@ fun LiveTvScreen(
                             title = stringResource(Res.string.live_tv_empty_title),
                             message = stringResource(Res.string.live_tv_empty_message),
                             actionLabel = stringResource(Res.string.action_retry),
-                            onActionClick = LiveTvRepository::refresh,
+                            onActionClick = LiveTvRepository::reloadChannels,
                         )
                     }
                 }

@@ -84,6 +84,17 @@ internal fun liveTvAddonCatalogsOf(addon: ManagedAddon): List<LiveTvAddonCatalog
 internal fun liveTvAddonCatalogRefs(): List<LiveTvAddonCatalogRef> =
     AddonRepository.uiState.value.addons.flatMap(::liveTvAddonCatalogsOf)
 
+/**
+ * Assinatura estavel do conjunto de catalogos de TV: muda quando um
+ * manifesto chega, um addon entra/sai ou o perfil troca. Vazia quando
+ * nenhum catalogo de TV e conhecido ainda.
+ */
+internal fun liveTvAddonCatalogSignature(catalogs: List<LiveTvAddonCatalogRef>): String =
+    catalogs
+        .map { "${it.manifestUrl}|${it.type}|${it.catalogId}" }
+        .sorted()
+        .joinToString("\n")
+
 internal fun liveTvAddonChannelId(manifestUrl: String, type: String, metaId: String): String =
     "addon:$manifestUrl|$type|$metaId"
 

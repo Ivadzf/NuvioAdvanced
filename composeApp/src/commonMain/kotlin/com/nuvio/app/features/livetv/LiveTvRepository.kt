@@ -1,6 +1,7 @@
 package com.nuvio.app.features.livetv
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.player.PlaybackDrm
 import com.nuvio.app.features.player.PlaybackDrmRegistry
@@ -14,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -49,6 +52,11 @@ object LiveTvRepository {
     private var playlistChannelsRaw: List<LiveTvChannel> = emptyList()
     private var addonChannelsLoadedAtMs = 0L
     private var addonChannelsJob: Job? = null
+    private var addonCatalogWatcherJob: Job? = null
+    // Assinatura dos catalogos de TV ja buscados com sucesso; quando os
+    // manifestos chegam (ou o perfil troca) e a assinatura muda, busca
+    // de novo sem depender de playlist nem de reabrir a aba.
+    private var addonCatalogSignatureLoaded: String? = null
     private val epgGuideCache = mutableMapOf<String, LiveTvCachedEpgGuide>()
 
     fun ensureLoaded() {
@@ -80,6 +88,7 @@ object LiveTvRepository {
         if (channelsRequested) return
         channelsRequested = true
         val state = _uiState.value
+        watchAddonCatalogs()
         refreshAddonChannels(force = false)
         if (!state.hasPlaylist) return
         val signature = liveTvChannelSourceSignature(state)
@@ -324,6 +333,7 @@ object LiveTvRepository {
         playlistChannelsRaw = emptyList()
         addonChannels = emptyList()
         addonChannelsLoadedAtMs = 0L
+        addonCatalogSignatureLoaded = null
         detectedEpgUrls = emptyList()
         restoredEpg = null
         epgGuideCache.clear()
@@ -343,7 +353,11 @@ object LiveTvRepository {
             addonChannelsJob?.cancel()
             addonChannels = emptyList()
             addonChannelsLoadedAtMs = 0L
-            _uiState.value = _uiState.value.copy(isAddonChannelsEnabled = false)
+            addonCatalogSignatureLoaded = null
+            _uiState.value = _uiState.value.copy(
+                isAddonChannelsEnabled = false,
+                isAddonChannelsLoading = false,
+            )
             scope.launch { publishChannels() }
             publishNavigationVisibility()
             refreshEpg(force = false)
@@ -401,8 +415,39 @@ object LiveTvRepository {
         refreshAddonChannels(force = false)
     }
 
+    // Os manifestos dos addons carregam depois da abertura da aba (e
+    // trocam com o perfil): sem observar, a primeira descoberta roda
+    // com zero catalogos de TV e o guia sem playlist fica vazio ate
+    // reabrir. Assinatura nova = busca nova.
+    private fun watchAddonCatalogs() {
+        if (addonCatalogWatcherJob?.isActive == true) return
+        addonCatalogWatcherJob = scope.launch {
+            AddonRepository.uiState
+                .map { liveTvAddonCatalogSignature(liveTvAddonCatalogRefs()) }
+                .distinctUntilChanged()
+                .collect { signature ->
+                    if (signature.isNotEmpty() && signature != addonCatalogSignatureLoaded) {
+                        refreshAddonChannels(force = true)
+                    }
+                }
+        }
+    }
+
     private fun refreshAddonChannels(force: Boolean) {
         if (!_uiState.value.isAddonChannelsEnabled) return
+        val catalogs = liveTvAddonCatalogRefs()
+        if (catalogs.isEmpty()) {
+            // Manifestos ainda carregando: mostra carregando (o watcher
+            // re-dispara quando chegarem) em vez do estado vazio de
+            // setup, que parecia exigir lista IPTV.
+            val manifestsPending = AddonRepository.uiState.value.addons.any {
+                it.enabled && it.manifest == null && it.isRefreshing
+            }
+            if (_uiState.value.isAddonChannelsLoading != manifestsPending) {
+                _uiState.value = _uiState.value.copy(isAddonChannelsLoading = manifestsPending)
+            }
+            return
+        }
         val now = Clock.System.now().toEpochMilliseconds()
         if (!force && addonChannelsLoadedAtMs > 0L &&
             now - addonChannelsLoadedAtMs < LIVE_TV_ADDON_CHANNELS_TTL_MILLIS
@@ -410,23 +455,37 @@ object LiveTvRepository {
             return
         }
         if (addonChannelsJob?.isActive == true) return
+        val signature = liveTvAddonCatalogSignature(catalogs)
+        _uiState.value = _uiState.value.copy(isAddonChannelsLoading = true)
         addonChannelsJob = scope.launch {
-            val fetched = runCatching {
-                withContext(Dispatchers.Default) { fetchLiveTvAddonChannels(forceRefresh = force) }
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                log.w(error) { "Failed to load addon live TV channels" }
-                return@launch
+            try {
+                val fetched = runCatching {
+                    withContext(Dispatchers.Default) {
+                        fetchLiveTvAddonChannels(catalogs = catalogs, forceRefresh = force)
+                    }
+                }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    log.w(error) { "Failed to load addon live TV channels" }
+                    return@launch
+                }
+                // Falha transitoria no mesmo conjunto de catalogos nao
+                // apaga os canais que ja estavam no guia.
+                if (fetched.isNotEmpty() || signature != addonCatalogSignatureLoaded) {
+                    addonChannels = fetched
+                }
+                // So carimba cache/assinatura com canal de verdade:
+                // resultado vazio (rede, backoff, addon fora) nao pode
+                // travar o guia por 30 min nem bloquear o retry.
+                if (fetched.isNotEmpty()) {
+                    addonChannelsLoadedAtMs = Clock.System.now().toEpochMilliseconds()
+                    addonCatalogSignatureLoaded = signature
+                }
+                publishChannels()
+                publishNavigationVisibility()
+                refreshEpg(force = false)
+            } finally {
+                _uiState.value = _uiState.value.copy(isAddonChannelsLoading = false)
             }
-            addonChannels = fetched
-            // Sem catalogo de TV conhecido ainda (manifestos carregando),
-            // nao carimba o cache: a proxima abertura tenta de novo.
-            if (fetched.isNotEmpty() || liveTvAddonCatalogRefs().isNotEmpty()) {
-                addonChannelsLoadedAtMs = Clock.System.now().toEpochMilliseconds()
-            }
-            publishChannels()
-            publishNavigationVisibility()
-            refreshEpg(force = false)
         }
     }
 
