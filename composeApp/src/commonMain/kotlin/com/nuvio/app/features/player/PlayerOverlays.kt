@@ -414,8 +414,10 @@ internal fun ErrorModal(
                     )
                 }
             }
-            // Copiar log do erro em destaque (log completo redigido + o
-            // erro exibido no fim); relatorio do aparelho depois, discreto.
+            // Copiar log do erro em destaque (recorte redigido ao redor
+            // do ultimo erro + o erro exibido no fim, cabendo numa
+            // mensagem; o completo fica nas configuracoes); relatorio
+            // do aparelho depois, discreto.
             Surface(
                 modifier = Modifier
                     .padding(top = 4.dp)
@@ -423,8 +425,8 @@ internal fun ErrorModal(
                     .clickable {
                         clipboardManager.setText(
                             AnnotatedString(
-                                InAppLogger.dumpWithHeader() +
-                                    "\n[Erro exibido] " + message + "\n",
+                                InAppLogger.dumpForError() +
+                                    "\n[Erro exibido] " + InAppLogger.redact(message) + "\n",
                             ),
                         )
                         NuvioToastController.show(logsCopiedMessage)

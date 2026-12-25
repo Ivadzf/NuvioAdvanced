@@ -5,6 +5,9 @@ import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
 import co.touchlab.kermit.platformLogWriter
 import com.nuvio.app.core.build.AppVersionConfig
+import kotlin.time.Clock
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +64,15 @@ data class InAppLogEntry(
  *
  * Privacidade: todo texto passa por [InAppLogRedaction] antes de ir pra
  * memoria ou pro arquivo — sem IP, token, chave, credencial de playlist,
- * MAC ou conta. O arquivo fica no aparelho, com teto/rotação.
+ * MAC, conta ou config de addon no caminho da URL. O arquivo fica no
+ * aparelho, com teto/rotação.
+ *
+ * Volume: [InAppLogDedupe] agrega repeticao identica/equivalente na
+ * escrita com contagem (primeira ocorrencia sempre entra; erro,
+ * transicao, Player, navegacao, sessao, crash e saude de addon nunca
+ * sao agregados). Exportacao completa colapsa repeticao consecutiva
+ * que tenha sobrado de sessao antiga; o copiar do erro e um recorte
+ * ao redor do ultimo erro (ver [InAppLogExport]).
  */
 object InAppLogger {
     val maxRetainedEntries: Int = DEFAULT_MAX_LOG_LINES
@@ -80,6 +91,9 @@ object InAppLogger {
     @Volatile
     private var sessionInitialized = false
 
+    private val logLock = SynchronizedObject()
+    private val dedupe = InAppLogDedupe()
+
     /**
      * Uma vez por processo: carrega a sessao anterior do arquivo, instala
      * a ponte do Kermit e o handler de crash, e marca o comeco da sessao
@@ -89,6 +103,7 @@ object InAppLogger {
     fun initializeSession() {
         if (sessionInitialized) return
         sessionInitialized = true
+        synchronized(logLock) { dedupe.clear() }
         runCatching { installInAppCrashHandler() }
         runCatching {
             Logger.setLogWriters(listOf(platformLogWriter(), KermitInAppLogWriter))
@@ -151,12 +166,37 @@ object InAppLogger {
 
         val timestamp = currentInAppLogTimestamp()
         val safeTag = InAppLogRedaction.redact(tag.trim()).ifEmpty { "App" }
+        synchronized(logLock) {
+            val decision = dedupe.onEntry(
+                level = level,
+                tag = safeTag,
+                message = trimmedMessage,
+                hasThrowable = throwable != null,
+                nowMs = Clock.System.now().toEpochMilliseconds(),
+                timestampLabel = timestamp,
+            )
+            decision.summariesBefore.forEach { summary ->
+                writeEntryLocked(summary.level, summary.tag, summary.message, timestamp)
+            }
+            if (decision.writeEntry) {
+                writeEntryLocked(level, safeTag, body, timestamp)
+            }
+        }
+    }
+
+    /** Escreve sem passar pelo dedupe. Chamador segura [logLock]. */
+    private fun writeEntryLocked(
+        level: InAppLogLevel,
+        tag: String,
+        body: String,
+        timestamp: String,
+    ) {
         val line = buildString {
             append(timestamp)
             append(" [")
             append(level.label)
             append("] [")
-            append(safeTag)
+            append(tag)
             append("] ")
             append(body)
         }
@@ -164,8 +204,8 @@ object InAppLogger {
             InAppLogEntry(
                 timestamp = timestamp,
                 level = level,
-                tag = safeTag,
-                category = deriveCategory(safeTag),
+                tag = tag,
+                category = deriveCategory(tag),
                 message = body,
                 line = line,
             ),
@@ -175,6 +215,20 @@ object InAppLogger {
                 line = line,
                 flush = level == InAppLogLevel.Warn || level == InAppLogLevel.Error,
             )
+        }
+    }
+
+    /**
+     * Fecha os resumos de repeticao pendentes como linhas do log.
+     * Chamado na exportacao/copia e ao abrir o visualizador, p/ a
+     * contagem aparecer; repeticao futura volta a contar do zero.
+     */
+    fun flushPendingSummaries() {
+        synchronized(logLock) {
+            val timestamp = currentInAppLogTimestamp()
+            dedupe.flushSuppressed().forEach { summary ->
+                writeEntryLocked(summary.level, summary.tag, summary.message, timestamp)
+            }
         }
     }
 
@@ -235,23 +289,57 @@ object InAppLogger {
         return InAppLogRedaction.redact(if (message.isBlank()) type else "$type: $message")
     }
 
-    fun dump(): String = entries.value.joinToString(separator = "\n") { it.line }
+    fun dump(): String {
+        flushPendingSummaries()
+        return InAppLogExport.collapseConsecutiveDuplicates(entries.value)
+            .joinToString(separator = "\n") { it.line }
+    }
+
+    private fun headerLines(): List<String> = listOf(
+        "Nuvio Advanced log",
+        "App: ${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE})",
+        "Platform: ${inAppLogPlatformLabel()}",
+        "Exported: ${currentInAppLogTimestamp()}",
+    )
 
     /** Log completo com cabecalho, pronto p/ colar/compartilhar. */
-    fun dumpWithHeader(): String = buildString {
-        appendLine("Nuvio Advanced log")
-        appendLine("App: ${AppVersionConfig.VERSION_NAME} (${AppVersionConfig.VERSION_CODE})")
-        appendLine("Platform: ${inAppLogPlatformLabel()}")
-        appendLine("Exported: ${currentInAppLogTimestamp()}")
-        appendLine("Entries: ${entries.value.size} (session + previous, redacted: no IP/token/playlist credential/account)")
-        appendLine("----")
-        append(dump())
+    fun dumpWithHeader(): String {
+        flushPendingSummaries()
+        val current = entries.value
+        val collapsed = InAppLogExport.collapseConsecutiveDuplicates(current)
+        return buildString {
+            headerLines().forEach { appendLine(it) }
+            appendLine(
+                "Entries: ${current.size} (session + previous, redacted: " +
+                    "no IP/token/playlist credential/account/addon config)",
+            )
+            if (collapsed.size < current.size) {
+                appendLine(
+                    "Repeated identical lines collapsed: ${current.size - collapsed.size}",
+                )
+            }
+            appendLine("----")
+            append(collapsed.joinToString(separator = "\n") { it.line })
+        }
+    }
+
+    /**
+     * Recorte p/ o "Copiar log do erro": janela ao redor do ultimo
+     * erro + sessao/crash, com o que foi omitido dito no cabecalho.
+     * O log completo continua em [dumpWithHeader].
+     */
+    fun dumpForError(): String {
+        flushPendingSummaries()
+        return InAppLogExport.buildErrorDump(entries.value, headerLines())
     }
 
     fun clear() {
-        _entries.value = emptyList()
-        syncLines(emptyList())
-        runCatching { InAppLogPersistence.clear() }
+        synchronized(logLock) {
+            dedupe.clear()
+            _entries.value = emptyList()
+            syncLines(emptyList())
+            runCatching { InAppLogPersistence.clear() }
+        }
     }
 
     private fun appendEntry(entry: InAppLogEntry) {

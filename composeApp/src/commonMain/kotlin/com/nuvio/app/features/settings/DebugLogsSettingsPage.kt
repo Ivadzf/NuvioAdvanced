@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,9 @@ internal fun LazyListScope.debugLogsSettingsContent(
 
 @Composable
 private fun DebugLogsSection(isTablet: Boolean) {
+    // Abrir o visualizador fecha os resumos de repeticao pendentes,
+    // p/ a contagem aparecer na tela e na copia filtrada.
+    LaunchedEffect(Unit) { InAppLogger.flushPendingSummaries() }
     val clipboardManager = LocalClipboardManager.current
     val logEntries by InAppLogger.entries.collectAsState()
     var selectedCategory by rememberSaveable { mutableStateOf(ALL_FILTER_VALUE) }
