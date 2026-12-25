@@ -333,6 +333,17 @@ object InAppLogger {
         return InAppLogExport.buildErrorDump(entries.value, headerLines())
     }
 
+    /**
+     * Recorte p/ o botao temporario na selecao de perfis: janela ao
+     * redor do crash mais recente (ou ultimas entradas, sem crash),
+     * com cabecalho de sessao/versao. O log completo continua em
+     * [dumpWithHeader].
+     */
+    fun dumpForCrash(): String {
+        flushPendingSummaries()
+        return InAppLogExport.buildCrashDump(entries.value, headerLines())
+    }
+
     fun clear() {
         synchronized(logLock) {
             dedupe.clear()

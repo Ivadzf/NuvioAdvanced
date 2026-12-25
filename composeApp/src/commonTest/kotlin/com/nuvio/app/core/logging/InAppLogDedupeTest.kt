@@ -199,4 +199,53 @@ class InAppLogExportTest {
         assertTrue(dump.contains("erro ancora"))
         assertTrue(dump.length <= 10_000 + 2_000, "dump com ${dump.length} chars")
     }
+
+    @Test
+    fun crashDumpWindowsAroundMostRecentCrash() {
+        val entries = (0 until 1_000).map { index ->
+            when (index) {
+                0 -> logEntry(index, tag = "App/Session", message = "Session started app=1.0.1")
+                200 -> logEntry(index, level = InAppLogLevel.Error, tag = "App/Crash", message = "crash antigo stack")
+                500 -> logEntry(index, level = InAppLogLevel.Error, tag = "App/Crash", message = "crash recente stack")
+                900 -> logEntry(index, level = InAppLogLevel.Error, tag = "Player", message = "erro depois do crash")
+                else -> logEntry(index)
+            }
+        }
+        val dump = InAppLogExport.buildCrashDump(entries, listOf("Nuvio Advanced log"))
+        assertTrue(dump.contains("most recent crash"), dump.take(500))
+        assertTrue(dump.contains("Session started"), dump.take(500))
+        assertTrue(dump.contains("crash recente stack"), dump.takeLast(500))
+        assertFalse(dump.contains("crash antigo"), "crash antigo fora do recorte")
+        assertFalse(dump.contains("entry 100\n"), "janela nao pode trazer o meio antigo")
+        assertFalse(dump.contains("erro depois do crash"), "erro longe do crash fora do recorte")
+        assertTrue(dump.lines().size < 300, "recorte tem ${dump.lines().size} linhas")
+    }
+
+    @Test
+    fun crashDumpWithoutCrashShowsLastEntries() {
+        val entries = (0 until 1_000).map { index -> logEntry(index) }
+        val dump = InAppLogExport.buildCrashDump(entries, listOf("Nuvio Advanced log"))
+        assertTrue(dump.contains("no crash entry found"), dump.take(500))
+        assertTrue(dump.contains("entry 999"), dump.takeLast(500))
+        assertFalse(dump.contains("entry 100\n"), "sem crash mostra so as ultimas entradas")
+        assertTrue(dump.lines().size < 300, "recorte tem ${dump.lines().size} linhas")
+    }
+
+    @Test
+    fun crashDumpCharCapKeepsAnchorCrash() {
+        val entries = (0 until 300).map { index ->
+            if (index == 250) {
+                logEntry(index, level = InAppLogLevel.Error, tag = "App/Crash", message = "crash ancora stack")
+            } else {
+                logEntry(index, message = "entry $index " + "x".repeat(400))
+            }
+        }
+        val dump = InAppLogExport.buildCrashDump(
+            entries,
+            listOf("Nuvio Advanced log"),
+            maxChars = 10_000,
+        )
+        assertTrue(dump.contains("crash ancora stack"))
+        assertTrue(dump.length <= 10_000 + 2_000, "dump com ${dump.length} chars")
+    }
 }

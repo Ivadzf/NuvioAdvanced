@@ -101,8 +101,9 @@ fun ProfileSelectionScreen(
     var pendingPinSelection by remember { mutableStateOf<Pair<NuvioProfile, Offset>?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
     var biometricAuthenticating by remember { mutableStateOf(false) }
-    // TEMPORARIO (crash ao entrar no perfil, 2026-12-25): copiar o log
-    // completo sem entrar num perfil. Remover quando o crash fechar.
+    // TEMPORARIO (crash ao entrar no perfil, 2026-12-25): copiar o
+    // recorte do crash sem entrar num perfil. Remover quando o crash
+    // fechar.
     var logCopied by remember { mutableStateOf(false) }
     val clipboardManager = LocalClipboardManager.current
 
@@ -413,10 +414,12 @@ fun ProfileSelectionScreen(
         }
 
         // TEMPORARIO (crash ao entrar no perfil, 2026-12-25): engrenagem
-        // no canto copia o log completo (sessao atual + anterior, com o
-        // crash) sem depender de entrar num perfil. Remover quando o
-        // crash fechar. Configuracoes sem perfil nao e viavel: a
-        // navegacao de settings vive dentro do perfil selecionado.
+        // no canto copia so o recorte ao redor do crash mais recente
+        // (~220 entradas, sessao anterior inclusa) sem depender de
+        // entrar num perfil; sem crash no log, copia as ultimas
+        // entradas e diz isso no cabecalho. Remover quando o crash
+        // fechar. Configuracoes sem perfil nao e viavel: a navegacao
+        // de settings vive dentro do perfil selecionado.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -433,7 +436,7 @@ fun ProfileSelectionScreen(
                     scope.launch {
                         val copied = runCatching {
                             val text = withContext(Dispatchers.Default) {
-                                InAppLogger.dumpWithHeader()
+                                InAppLogger.dumpForCrash()
                             }
                             clipboardManager.setText(AnnotatedString(text))
                         }.isSuccess

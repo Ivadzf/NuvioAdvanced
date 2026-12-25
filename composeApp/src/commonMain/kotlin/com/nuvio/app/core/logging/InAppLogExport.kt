@@ -69,6 +69,80 @@ internal object InAppLogExport {
         headerLines: List<String>,
         maxWindowEntries: Int = ERROR_WINDOW_ENTRIES,
         maxChars: Int = ERROR_MAX_CHARS,
+    ): String = buildWindowDump(
+        entries = entries,
+        headerLines = headerLines,
+        maxWindowEntries = maxWindowEntries,
+        maxChars = maxChars,
+        anchorOf = { collapsed ->
+            collapsed.indexOfLast { it.level == InAppLogLevel.Error }
+                .takeIf { it >= 0 } ?: collapsed.lastIndex
+        },
+        excerptLabel = { included, total, omitted ->
+            "Error log excerpt: $included of $total entries " +
+                "(window around the last error + session/crash markers), " +
+                "$omitted omitted. Full log: Settings > Advanced > Debugging > Copy full log."
+        },
+        pinnedTags = setOf("App/Session", "App/Crash"),
+        includeOmittedErrors = true,
+    )
+
+    /**
+     * Recorte do crash (botao temporario na selecao de perfis): janela
+     * de [ERROR_WINDOW_ENTRIES] entradas ao redor do App/Crash mais
+     * recente, com o marcador de sessao anterior a janela fixado.
+     * Sem crash no log, mostra as ultimas entradas e diz isso no
+     * cabecalho. Mesmo teto de caracteres do recorte do erro; o
+     * crash ancora (stack) nunca e cortado.
+     */
+    fun buildCrashDump(
+        entries: List<InAppLogEntry>,
+        headerLines: List<String>,
+        maxWindowEntries: Int = ERROR_WINDOW_ENTRIES,
+        maxChars: Int = ERROR_MAX_CHARS,
+    ): String {
+        if (entries.isEmpty()) {
+            return (headerLines + listOf(
+                "Crash log excerpt: no crash entry found in the log (log is empty).",
+                "Entries: 0",
+                "----",
+            )).joinToString("\n")
+        }
+        val hasCrash = entries.any { it.tag == "App/Crash" }
+        return buildWindowDump(
+            entries = entries,
+            headerLines = headerLines,
+            maxWindowEntries = maxWindowEntries,
+            maxChars = maxChars,
+            anchorOf = { collapsed ->
+                collapsed.indexOfLast { it.tag == "App/Crash" }
+                    .takeIf { it >= 0 } ?: collapsed.lastIndex
+            },
+            excerptLabel = { included, total, omitted ->
+                if (hasCrash) {
+                    "Crash log excerpt: $included of $total entries " +
+                        "(window around the most recent crash + session marker), " +
+                        "$omitted omitted. Full log: Settings > Advanced > Debugging > Copy full log."
+                } else {
+                    "Crash log excerpt: no crash entry found in the log; " +
+                        "showing the last entries ($included of $total), " +
+                        "$omitted omitted. Full log: Settings > Advanced > Debugging > Copy full log."
+                }
+            },
+            pinnedTags = setOf("App/Session"),
+            includeOmittedErrors = false,
+        )
+    }
+
+    private fun buildWindowDump(
+        entries: List<InAppLogEntry>,
+        headerLines: List<String>,
+        maxWindowEntries: Int,
+        maxChars: Int,
+        anchorOf: (List<InAppLogEntry>) -> Int,
+        excerptLabel: (included: Int, total: Int, omitted: Int) -> String,
+        pinnedTags: Set<String>,
+        includeOmittedErrors: Boolean,
     ): String {
         val collapsed = collapseConsecutiveDuplicates(entries)
         val collapsedCount = entries.size - collapsed.size
@@ -76,8 +150,7 @@ internal object InAppLogExport {
             return (headerLines + listOf("Entries: 0", "----")).joinToString("\n")
         }
 
-        val anchor = collapsed.indexOfLast { it.level == InAppLogLevel.Error }
-            .takeIf { it >= 0 } ?: collapsed.lastIndex
+        val anchor = anchorOf(collapsed)
         var windowStart = maxOf(0, anchor - (maxWindowEntries - ENTRIES_AFTER_ERROR - 1))
         var windowEnd = minOf(collapsed.lastIndex, anchor + ENTRIES_AFTER_ERROR)
         // Completa a janela p/ tras ou p/ frente se um lado faltou.
@@ -93,9 +166,7 @@ internal object InAppLogExport {
         fun pinnedBefore(start: Int): List<Int> =
             collapsed.indices
                 .filter { index ->
-                    index < start &&
-                        (collapsed[index].tag == "App/Session" ||
-                            collapsed[index].tag == "App/Crash")
+                    index < start && collapsed[index].tag in pinnedTags
                 }
                 .takeLast(MAX_PINNED_MARKERS)
 
@@ -103,18 +174,18 @@ internal object InAppLogExport {
             val pinned = pinnedBefore(start)
             val included = pinned.toSet() + (start..windowEnd).toSet()
             val omitted = collapsed.size - included.size
-            val omittedErrors = collapsed.indices
-                .filter { index ->
-                    index !in included && collapsed[index].level == InAppLogLevel.Error
-                }
-                .takeLast(MAX_OMITTED_ERRORS_LISTED)
+            val omittedErrors = if (includeOmittedErrors) {
+                collapsed.indices
+                    .filter { index ->
+                        index !in included && collapsed[index].level == InAppLogLevel.Error
+                    }
+                    .takeLast(MAX_OMITTED_ERRORS_LISTED)
+            } else {
+                emptyList()
+            }
             return buildString {
                 headerLines.forEach { appendLine(it) }
-                appendLine(
-                    "Error log excerpt: ${included.size} of ${collapsed.size} entries " +
-                        "(window around the last error + session/crash markers), " +
-                        "$omitted omitted. Full log: Settings > Advanced > Debugging > Copy full log.",
-                )
+                appendLine(excerptLabel(included.size, collapsed.size, omitted))
                 if (collapsedCount > 0) {
                     appendLine("Repeated identical lines collapsed: $collapsedCount")
                 }
