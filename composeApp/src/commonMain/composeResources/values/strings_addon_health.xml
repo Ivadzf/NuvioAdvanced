@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="addon_health_ok">Responding OK</string>
+    <string name="addon_health_slow">Slow</string>
+    <string name="addon_health_unknown">Not checked yet</string>
+    <string name="addon_health_no_stream">No stream last time</string>
+    <string name="addon_health_http_error">HTTP error %1$d</string>
+    <string name="addon_health_network_error">Unreachable</string>
+    <string name="addon_health_manifest_error_http">Manifest unreachable (HTTP %1$d)</string>
+    <string name="addon_health_manifest_error">Manifest unreachable</string>
+    <string name="addon_health_manifest_invalid">Broken manifest</string>
+    <string name="addon_health_catalog_error_http">Catalog error (HTTP %1$d)</string>
+    <string name="addon_health_catalog_error">Catalog error</string>
+    <string name="addon_health_last_checked">Last check: %1$s</string>
+    <string name="addon_health_just_now">just now</string>
+    <string name="addon_health_minutes_ago">%1$d min ago</string>
+    <string name="addon_health_hours_ago">%1$d h ago</string>
+    <string name="addon_health_days_ago">%1$d d ago</string>
+    <string name="addon_health_response_ms">answered in %1$d ms</string>
+    <string name="addon_health_response_seconds">answered in %1$d s</string>
+    <string name="addon_health_retry_in">retries in ~%1$d min</string>
+    <string name="addon_health_test_now">Test now</string>
+</resources>

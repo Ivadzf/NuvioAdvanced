@@ -39,6 +39,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
+import kotlin.time.TimeSource
 
 @Serializable
 private data class AddonRow(
@@ -79,6 +80,7 @@ object AddonRepository {
         if (initialized) return
         initialized = true
         currentProfileId = effectiveProfileId
+        AddonHealthRepository.load(currentProfileId)
         log.d { "initialize() — loading local addons for profile $currentProfileId" }
 
         val storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))
@@ -115,6 +117,7 @@ object AddonRepository {
         )
         activeRefreshJobs.cancelAll()
         currentProfileId = effectiveProfileId
+        AddonHealthRepository.load(currentProfileId)
         initialized = false
         pulledFromServer = false
         _uiState.value = AddonsUiState()
@@ -126,6 +129,7 @@ object AddonRepository {
         pushJobsByProfile.values.forEach(Job::cancel)
         pushJobsByProfile.clear()
         currentProfileId = 1
+        AddonHealthRepository.clearInMemory()
         initialized = false
         pulledFromServer = false
         _uiState.value = AddonsUiState()
@@ -133,6 +137,7 @@ object AddonRepository {
 
     suspend fun pullFromServer(profileId: Int) {
         currentProfileId = resolveEffectiveProfileId(profileId)
+        AddonHealthRepository.load(currentProfileId)
         log.i { "pullFromServer() — profileId=$profileId, initialized=$initialized, pulledFromServer=$pulledFromServer" }
         InAppLogger.info("Addons/Repository", "pullFromServer profile=$currentProfileId initialized=$initialized pulled=$pulledFromServer")
         runCatching {
@@ -300,17 +305,39 @@ object AddonRepository {
             return AddAddonResult.Error(getString(Res.string.addon_already_installed))
         }
 
+        val manifestStartedAt = TimeSource.Monotonic.markNow()
+        var manifestFailureRecorded = false
         val manifest = try {
             withContext(Dispatchers.Default) {
                 InAppLogger.info("Addons/Manifest", "GET ${InAppLogger.redactUrl(manifestUrl)} reason=add")
                 val payload = fetchAddonResponseText(manifestUrl)
                 InAppLogger.info("Addons/Manifest", "GET ${InAppLogger.redactUrl(manifestUrl)} ok chars=${payload.length} reason=add")
-                AddonManifestParser.parse(
-                    manifestUrl = manifestUrl,
-                    payload = payload,
-                )
+                try {
+                    AddonManifestParser.parse(
+                        manifestUrl = manifestUrl,
+                        payload = payload,
+                    )
+                } catch (parseError: Throwable) {
+                    manifestFailureRecorded = true
+                    AddonHealthRepository.recordFailure(
+                        manifestUrl = manifestUrl,
+                        kind = AddonHealthKind.MANIFEST,
+                        error = parseError,
+                        outcome = AddonHealthOutcome.INVALID,
+                        responseMs = manifestStartedAt.elapsedNow().inWholeMilliseconds,
+                    )
+                    throw parseError
+                }
             }
         } catch (error: Throwable) {
+            if (error !is CancellationException && !manifestFailureRecorded) {
+                AddonHealthRepository.recordFailure(
+                    manifestUrl = manifestUrl,
+                    kind = AddonHealthKind.MANIFEST,
+                    error = error,
+                    responseMs = manifestStartedAt.elapsedNow().inWholeMilliseconds,
+                )
+            }
             InAppLogger.error("Addons/Manifest", "GET ${InAppLogger.redactUrl(manifestUrl)} failed reason=add: ${InAppLogger.throwableSummary(error)}")
             return AddAddonResult.Error(error.message ?: getString(Res.string.addon_load_manifest_failed))
         }
@@ -322,6 +349,7 @@ object AddonRepository {
     }
 
     private fun installManifest(manifestUrl: String, manifest: AddonManifest): AddAddonResult {
+        AddonHealthRepository.recordSuccess(manifestUrl, AddonHealthKind.MANIFEST)
         _uiState.update { current ->
             current.copy(
                 addons = current.addons + ManagedAddon(
@@ -352,6 +380,7 @@ object AddonRepository {
         }
         InAppLogger.info("Addons/Repository", "removeAddon removed=$changed url=${InAppLogger.redactUrl(manifestUrl)}")
         if (!changed) return
+        AddonHealthRepository.remove(manifestUrl)
         persist()
         pushToServer()
     }
@@ -413,7 +442,8 @@ object AddonRepository {
         persist()
         pushToServer()
         if (shouldRefresh) {
-            refreshAddon(manifestUrl)
+            // Ligar o addon e acao manual: fura a janela de backoff.
+            refreshAddon(manifestUrl, forceRefresh = true)
         }
     }
 
@@ -432,22 +462,80 @@ object AddonRepository {
         manifestUrl: String,
         forceRefresh: Boolean = false,
     ) {
+        if (forceRefresh) {
+            // Acao manual ("testar agora"/atualizar): fura a janela.
+            AddonHealthRepository.clearBackoff(manifestUrl)
+        } else {
+            // Manifest morto nao e re-tentado a cada abertura: erro
+            // cacheado ate a janela de backoff passar.
+            AddonHealthRepository.backoffFacet(manifestUrl, AddonHealthKind.MANIFEST)
+                ?.let { facet ->
+                    _uiState.update { current ->
+                        current.copy(
+                            addons = current.addons.map { addon ->
+                                if (addon.manifestUrl == manifestUrl) {
+                                    addon.copy(
+                                        isRefreshing = false,
+                                        errorMessage = facet.detail
+                                            ?: facet.httpCode?.let { "HTTP $it" }
+                                            ?: addon.errorMessage,
+                                    )
+                                } else {
+                                    addon
+                                }
+                            },
+                        )
+                    }
+                    return
+                }
+        }
         val refreshJob = scope.launch(start = CoroutineStart.LAZY) {
             val context = currentCoroutineContext()
             val job = context.job
             markRefreshing(manifestUrl, job)
+            val startedAt = TimeSource.Monotonic.markNow()
+            var parseFailure = false
             val result = runCatching {
                 val payload = fetchAddonResponseText(
                     url = manifestUrl,
                     forceRefresh = forceRefresh,
                 )
-                AddonManifestParser.parse(
-                    manifestUrl = manifestUrl,
-                    payload = payload,
-                )
+                try {
+                    AddonManifestParser.parse(
+                        manifestUrl = manifestUrl,
+                        payload = payload,
+                    )
+                } catch (parseError: Throwable) {
+                    parseFailure = true
+                    throw parseError
+                }
             }
+            val responseMs = startedAt.elapsedNow().inWholeMilliseconds
 
             context.ensureActive()
+            // Saude + log resumido: mesma falha repetida nao repete linha.
+            val previousFacet = AddonHealthRepository.stateFor(manifestUrl)
+                ?.facet(AddonHealthKind.MANIFEST)
+            result.fold(
+                onSuccess = {
+                    AddonHealthRepository.recordSuccess(
+                        manifestUrl = manifestUrl,
+                        kind = AddonHealthKind.MANIFEST,
+                        responseMs = responseMs,
+                    )
+                },
+                onFailure = { error ->
+                    if (error !is CancellationException) {
+                        AddonHealthRepository.recordFailure(
+                            manifestUrl = manifestUrl,
+                            kind = AddonHealthKind.MANIFEST,
+                            error = error,
+                            outcome = if (parseFailure) AddonHealthOutcome.INVALID else null,
+                            responseMs = responseMs,
+                        )
+                    }
+                },
+            )
             _uiState.update { current ->
                 if (!activeRefreshJobs.isCurrent(manifestUrl, job)) return@update current
                 current.copy(
@@ -465,7 +553,11 @@ object AddonRepository {
                                     )
                                 },
                                 onFailure = { error ->
-                                    InAppLogger.error("Addons/Manifest", "refresh failed url=${InAppLogger.redactUrl(manifestUrl)}: ${InAppLogger.throwableSummary(error)}")
+                                    val sameFailure = previousFacet?.isFailure == true &&
+                                        previousFacet.httpCode == addonHealthHttpCode(error)
+                                    if (!sameFailure) {
+                                        InAppLogger.error("Addons/Manifest", "refresh failed url=${InAppLogger.redactUrl(manifestUrl)}: ${InAppLogger.throwableSummary(error)}")
+                                    }
                                     addon.copy(
                                         isRefreshing = false,
                                         errorMessage = error.message ?: getString(Res.string.addon_load_manifest_failed),

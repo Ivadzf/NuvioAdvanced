@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="addon_health_ok">A responder OK</string>
+    <string name="addon_health_slow">Lento</string>
+    <string name="addon_health_unknown">Ainda sem verificação</string>
+    <string name="addon_health_no_stream">Sem stream na última pesquisa</string>
+    <string name="addon_health_http_error">Erro HTTP %1$d</string>
+    <string name="addon_health_network_error">Inacessível</string>
+    <string name="addon_health_manifest_error_http">Manifest inacessível (HTTP %1$d)</string>
+    <string name="addon_health_manifest_error">Manifest inacessível</string>
+    <string name="addon_health_manifest_invalid">Manifest quebrado</string>
+    <string name="addon_health_catalog_error_http">Catálogo com erro (HTTP %1$d)</string>
+    <string name="addon_health_catalog_error">Catálogo com erro</string>
+    <string name="addon_health_last_checked">Última verificação: %1$s</string>
+    <string name="addon_health_just_now">agora mesmo</string>
+    <string name="addon_health_minutes_ago">há %1$d min</string>
+    <string name="addon_health_hours_ago">há %1$d h</string>
+    <string name="addon_health_days_ago">há %1$d d</string>
+    <string name="addon_health_response_ms">respondeu em %1$d ms</string>
+    <string name="addon_health_response_seconds">respondeu em %1$d s</string>
+    <string name="addon_health_retry_in">tenta novamente em ~%1$d min</string>
+    <string name="addon_health_test_now">Testar agora</string>
+</resources>

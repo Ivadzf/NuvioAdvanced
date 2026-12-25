@@ -5,7 +5,15 @@ internal expect object AddonStorage {
     fun saveInstalledAddonUrls(profileId: Int, urls: List<String>)
     fun loadAddonEnabledStates(profileId: Int): Map<String, Boolean>
     fun saveAddonEnabledStates(profileId: Int, states: Map<String, Boolean>)
+    fun loadAddonHealth(profileId: Int): String?
+    fun saveAddonHealth(profileId: Int, payload: String)
 }
+
+/** Falha HTTP com o codigo junto; a mensagem segue a localizada de sempre. */
+class AddonHttpException(
+    val statusCode: Int,
+    message: String,
+) : IllegalStateException(message)
 
 data class RawHttpResponse(
     val status: Int,

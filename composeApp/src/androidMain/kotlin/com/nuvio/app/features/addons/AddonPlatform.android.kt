@@ -40,6 +40,7 @@ actual object AddonStorage {
     private const val preferencesName = "nuvio_addons"
     private const val addonUrlsKey = "installed_manifest_urls"
     private const val addonEnabledStatesKey = "installed_manifest_enabled_states"
+    private const val addonHealthKey = "addon_health"
 
     private var preferences: SharedPreferences? = null
 
@@ -78,6 +79,16 @@ actual object AddonStorage {
         preferences
             ?.edit()
             ?.putString("${addonEnabledStatesKey}_$profileId", payload)
+            ?.apply()
+    }
+
+    actual fun loadAddonHealth(profileId: Int): String? =
+        preferences?.getString("${addonHealthKey}_$profileId", null)
+
+    actual fun saveAddonHealth(profileId: Int, payload: String) {
+        preferences
+            ?.edit()
+            ?.putString("${addonHealthKey}_$profileId", payload)
             ?.apply()
     }
 }
@@ -257,7 +268,10 @@ private suspend fun executeTextRequest(
                         response.use { current ->
                             val payload = readResponseBody(current.body)
                             if (!current.isSuccessful) {
-                                error(runBlocking { getString(Res.string.network_request_failed_http, current.code) })
+                                throw AddonHttpException(
+                                    current.code,
+                                    runBlocking { getString(Res.string.network_request_failed_http, current.code) },
+                                )
                             }
                             if (payload.isBlank()) {
                                 throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })

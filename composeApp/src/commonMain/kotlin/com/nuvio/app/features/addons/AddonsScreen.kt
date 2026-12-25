@@ -28,7 +28,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +63,9 @@ import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.*
 import com.nuvio.app.features.usenet.UsenetNoticeDialog
 import com.nuvio.app.features.usenet.UsenetRepository
@@ -275,8 +279,10 @@ private fun InstalledAddonRow(
     val behaviorHints = addon.manifest?.behaviorHints
     val showConfigureAction = behaviorHints?.configurable == true || behaviorHints?.configurationRequired == true
     val configureUrl = addon.manifestUrl.toConfigureUrl()
+    val healthStates by AddonHealthRepository.states.collectAsStateWithLifecycle()
     InstalledAddonCard(
         addon = addon,
+        health = healthStates[addon.manifestUrl],
         dragHandleScope = dragHandleScope,
         modifier = modifier,
         compact = compact,
@@ -523,6 +529,7 @@ private fun EmptyStateCard(
 @Composable
 private fun InstalledAddonCard(
     addon: ManagedAddon,
+    health: AddonHealthState?,
     dragHandleScope: ReorderableCollectionItemScope?,
     onRefreshClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
@@ -631,6 +638,13 @@ private fun InstalledAddonCard(
                 }
             }
 
+            Spacer(modifier = Modifier.height(14.dp))
+            AddonHealthLine(
+                health = health,
+                isRefreshing = addon.isRefreshing,
+                onTestNowClick = onRefreshClick,
+            )
+
             when {
                 addon.isRefreshing -> {
                     Spacer(modifier = Modifier.height(16.dp))
@@ -679,6 +693,136 @@ private fun InstalledAddonCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * Saude do addon: estado geral (OK/lento/erro com codigo/sem stream),
+ * ultima checagem, tempo de resposta e janela de nova tentativa.
+ * "Testar agora" forca o manifest e fura o backoff; nada desativa sozinho.
+ */
+@Composable
+private fun AddonHealthLine(
+    health: AddonHealthState?,
+    isRefreshing: Boolean,
+    onTestNowClick: () -> Unit,
+) {
+    var nowMs by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = Clock.System.now().toEpochMilliseconds()
+        }
+    }
+    val status = health?.overallStatus() ?: AddonHealthStatus.UNKNOWN
+    val primary = health?.primaryFacet()
+    val statusText = when (status) {
+        AddonHealthStatus.UNKNOWN -> stringResource(Res.string.addon_health_unknown)
+        AddonHealthStatus.OK -> stringResource(Res.string.addon_health_ok)
+        AddonHealthStatus.SLOW -> stringResource(Res.string.addon_health_slow)
+        AddonHealthStatus.NO_STREAM -> stringResource(Res.string.addon_health_no_stream)
+        AddonHealthStatus.MANIFEST_ERROR -> when {
+            primary?.outcome == AddonHealthOutcome.INVALID ->
+                stringResource(Res.string.addon_health_manifest_invalid)
+            primary?.httpCode != null ->
+                stringResource(Res.string.addon_health_manifest_error_http, primary.httpCode)
+            else -> stringResource(Res.string.addon_health_manifest_error)
+        }
+        AddonHealthStatus.CATALOG_ERROR -> {
+            val base = if (primary?.httpCode != null) {
+                stringResource(Res.string.addon_health_catalog_error_http, primary.httpCode)
+            } else {
+                stringResource(Res.string.addon_health_catalog_error)
+            }
+            val detail = primary?.detail?.takeIf { it.isNotBlank() }
+            if (detail != null) "$base · $detail" else base
+        }
+        AddonHealthStatus.HTTP_ERROR -> if (primary?.httpCode != null) {
+            stringResource(Res.string.addon_health_http_error, primary.httpCode)
+        } else {
+            stringResource(Res.string.addon_health_network_error)
+        }
+    }
+    val statusColor = when (status) {
+        AddonHealthStatus.OK -> MaterialTheme.colorScheme.primary
+        AddonHealthStatus.MANIFEST_ERROR,
+        AddonHealthStatus.CATALOG_ERROR,
+        AddonHealthStatus.HTTP_ERROR,
+        -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val details = buildList {
+        health?.lastCheckedAtMs?.let { checkedAt ->
+            add(
+                stringResource(
+                    Res.string.addon_health_last_checked,
+                    addonHealthRelativeTime(checkedAt, nowMs),
+                ),
+            )
+        }
+        primary?.responseMs?.let { responseMs ->
+            add(
+                if (responseMs < 1_000L) {
+                    stringResource(Res.string.addon_health_response_ms, responseMs.toInt())
+                } else {
+                    stringResource(
+                        Res.string.addon_health_response_seconds,
+                        (responseMs / 1_000L).toInt(),
+                    )
+                },
+            )
+        }
+        val retryInMs = (primary?.nextRetryAtMs ?: 0L) - nowMs
+        if (primary?.isFailure == true && retryInMs > 0L) {
+            add(
+                stringResource(
+                    Res.string.addon_health_retry_in,
+                    ((retryInMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1),
+                ),
+            )
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodyLarge,
+                color = statusColor,
+            )
+            if (details.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = details.joinToString(separator = " · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        TextButton(
+            onClick = onTestNowClick,
+            enabled = !isRefreshing,
+        ) {
+            Text(text = stringResource(Res.string.addon_health_test_now))
+        }
+    }
+}
+
+@Composable
+private fun addonHealthRelativeTime(checkedAtMs: Long, nowMs: Long): String {
+    val elapsedMs = (nowMs - checkedAtMs).coerceAtLeast(0L)
+    val minutes = elapsedMs / 60_000L
+    return when {
+        minutes < 1L -> stringResource(Res.string.addon_health_just_now)
+        minutes < 60L -> stringResource(Res.string.addon_health_minutes_ago, minutes.toInt())
+        minutes < 60L * 24L ->
+            stringResource(Res.string.addon_health_hours_ago, (minutes / 60L).toInt())
+        else -> stringResource(
+            Res.string.addon_health_days_ago,
+            (minutes / (60L * 24L)).toInt(),
+        )
     }
 }
 

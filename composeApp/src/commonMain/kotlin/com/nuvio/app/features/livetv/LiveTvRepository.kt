@@ -412,7 +412,7 @@ object LiveTvRepository {
         if (addonChannelsJob?.isActive == true) return
         addonChannelsJob = scope.launch {
             val fetched = runCatching {
-                withContext(Dispatchers.Default) { fetchLiveTvAddonChannels() }
+                withContext(Dispatchers.Default) { fetchLiveTvAddonChannels(forceRefresh = force) }
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 log.w(error) { "Failed to load addon live TV channels" }

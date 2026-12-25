@@ -1,9 +1,12 @@
 package com.nuvio.app.features.livetv
 
-import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.addons.AddonHealthKind
+import com.nuvio.app.features.addons.AddonHealthOutcome
+import com.nuvio.app.features.addons.AddonHealthRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.addonHealthCatalogKey
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.catalog.buildCatalogUrl
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 data class LiveTvSportsAddonCatalog(
     val manifestUrl: String,
@@ -115,7 +119,7 @@ object LiveTvSportsAddonRepository {
         _uiState.update { it.copy(isLoading = true) }
         refreshJob = scope.launch {
             val events = selected.map { catalog ->
-                async { fetchCatalog(catalog) }
+                async { fetchCatalog(catalog, force) }
             }.awaitAll().flatten().distinctBy { "${it.type}:${it.id}" }
             loadedKeys = keys
             loadedAtMs = Clock.System.now().toEpochMilliseconds()
@@ -123,16 +127,57 @@ object LiveTvSportsAddonRepository {
         }
     }
 
-    private suspend fun fetchCatalog(catalog: LiveTvSportsAddonCatalog): List<LiveTvSportsAddonEvent> =
+    private suspend fun fetchCatalog(
+        catalog: LiveTvSportsAddonCatalog,
+        forceRefresh: Boolean = false,
+    ): List<LiveTvSportsAddonEvent> =
         fetchPermits.withPermit {
+            val catalogKey = addonHealthCatalogKey(catalog.type, catalog.catalogId)
+            if (forceRefresh) {
+                AddonHealthRepository.clearBackoff(catalog.manifestUrl)
+            } else if (!AddonHealthRepository.shouldAttempt(
+                    catalog.manifestUrl,
+                    AddonHealthKind.CATALOG,
+                    catalogKey,
+                )
+            ) {
+                return@withPermit emptyList()
+            }
+            val startedAt = TimeSource.Monotonic.markNow()
             try {
                 val url = buildCatalogUrl(catalog.manifestUrl, catalog.type, catalog.catalogId, null, null, null)
-                val payload = withTimeoutOrNull(CatalogTimeoutMs) { httpGetText(url) } ?: return@withPermit emptyList()
+                val payload = withTimeoutOrNull(CatalogTimeoutMs) { httpGetText(url) }
+                    ?: run {
+                        AddonHealthRepository.recordFailure(
+                            manifestUrl = catalog.manifestUrl,
+                            kind = AddonHealthKind.CATALOG,
+                            key = catalogKey,
+                            outcome = AddonHealthOutcome.UNREACHABLE,
+                            detail = catalog.catalogName,
+                            responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                        )
+                        return@withPermit emptyList()
+                    }
+                AddonHealthRepository.recordSuccess(
+                    manifestUrl = catalog.manifestUrl,
+                    kind = AddonHealthKind.CATALOG,
+                    key = catalogKey,
+                    responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                    detail = catalog.catalogName,
+                )
                 parseSportsAddonCatalog(payload, catalog)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                InAppLogger.warn("LiveTvSports", "Addon catalog ${catalog.addonName}/${catalog.catalogId} failed: ${error.message}")
+                // Log resumido sai da saude (so transicao).
+                AddonHealthRepository.recordFailure(
+                    manifestUrl = catalog.manifestUrl,
+                    kind = AddonHealthKind.CATALOG,
+                    key = catalogKey,
+                    error = error,
+                    detail = catalog.catalogName,
+                    responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                )
                 emptyList()
             }
         }

@@ -1,6 +1,11 @@
 package com.nuvio.app.features.catalog
 
 import com.nuvio.app.features.addons.AddonCatalog
+import com.nuvio.app.features.addons.AddonCatalogBackoffException
+import com.nuvio.app.features.addons.AddonHealthKind
+import com.nuvio.app.features.addons.AddonHealthOutcome
+import com.nuvio.app.features.addons.AddonHealthRepository
+import com.nuvio.app.features.addons.addonHealthCatalogKey
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.home.HomeCatalogParser
@@ -13,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.TimeSource
 
 const val CATALOG_PAGE_SIZE = 100
 private const val DUPLICATE_CATALOG_PAGE_ADVANCE_LIMIT = 3
@@ -35,6 +41,10 @@ private val inflightRequests = mutableMapOf<CatalogFetchKey, CompletableDeferred
 private suspend fun deduplicatedHttpGetText(
     url: String,
     forceRefresh: Boolean,
+    manifestUrl: String,
+    catalogKey: String,
+    catalogDetail: String,
+    applyBackoff: Boolean,
 ): String {
     val requestKey = CatalogFetchKey(
         url = url,
@@ -44,14 +54,25 @@ private suspend fun deduplicatedHttpGetText(
         inflightRequests[requestKey] ?: CompletableDeferred<String>().also { created ->
             inflightRequests[requestKey] = created
             inflightRequestScope.launch {
+                val startedAt = TimeSource.Monotonic.markNow()
                 try {
-                    created.complete(
-                        fetchAddonResponseText(
-                            url = url,
-                            forceRefresh = forceRefresh,
-                        ),
+                    val payload = fetchAddonResponseText(
+                        url = url,
+                        forceRefresh = forceRefresh,
                     )
+                    created.complete(payload)
                 } catch (error: Throwable) {
+                    if (applyBackoff && error !is kotlinx.coroutines.CancellationException) {
+                        AddonHealthRepository.recordFailure(
+                            manifestUrl = manifestUrl,
+                            kind = AddonHealthKind.CATALOG,
+                            key = catalogKey,
+                            error = error,
+                            detail = catalogDetail,
+                            responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                            applyBackoff = applyBackoff,
+                        )
+                    }
                     created.completeExceptionally(error)
                 } finally {
                     inflightMutex.withLock {
@@ -77,6 +98,28 @@ suspend fun fetchCatalogPage(
     maxItems: Int? = null,
     forceRefresh: Boolean = false,
 ): CatalogPage {
+    val catalogKey = addonHealthCatalogKey(type, catalogId)
+    val isSearch = !search.isNullOrBlank()
+    if (forceRefresh) {
+        // Recarregar manual fura a janela de backoff do addon.
+        AddonHealthRepository.clearBackoff(manifestUrl)
+    } else if (!isSearch) {
+        // Catalogo morto (ex.: 404) nao e re-tentado a cada abertura de
+        // aba/tela: devolve o erro cacheado ate a janela passar. Busca e
+        // acao do usuario e nunca e barrada.
+        AddonHealthRepository.backoffFacet(manifestUrl, AddonHealthKind.CATALOG, catalogKey)
+            ?.let { facet ->
+                throw AddonCatalogBackoffException(
+                    message = facet.detail?.takeIf { it.isNotBlank() }
+                        ?.let { detail ->
+                            facet.httpCode?.let { code -> "$detail (HTTP $code)" } ?: detail
+                        }
+                        ?: facet.httpCode?.let { code -> "HTTP $code" }
+                        ?: "Catalog unavailable",
+                    httpCode = facet.httpCode,
+                )
+            }
+    }
     val url = buildCatalogUrl(
         manifestUrl = manifestUrl,
         type = type,
@@ -85,13 +128,41 @@ suspend fun fetchCatalogPage(
         search = search,
         skip = skip,
     )
+    val fetchStartedAt = TimeSource.Monotonic.markNow()
     val payload = deduplicatedHttpGetText(
         url = url,
         forceRefresh = forceRefresh,
+        manifestUrl = manifestUrl,
+        catalogKey = catalogKey,
+        catalogDetail = catalogId,
+        applyBackoff = !isSearch,
     )
-    val parsed = HomeCatalogParser.parseCatalogResponse(
-        payload = payload,
-        maxItems = maxItems,
+    val parsed = try {
+        HomeCatalogParser.parseCatalogResponse(
+            payload = payload,
+            maxItems = maxItems,
+        )
+    } catch (parseError: Throwable) {
+        // Respondeu, mas o corpo nao e catalogo valido: quebrado, com
+        // backoff. Falha de busca nao marca o catalogo (404 de busca
+        // vazia e comum e nao quer dizer catalogo morto).
+        if (!isSearch) AddonHealthRepository.recordFailure(
+            manifestUrl = manifestUrl,
+            kind = AddonHealthKind.CATALOG,
+            key = catalogKey,
+            error = parseError,
+            outcome = AddonHealthOutcome.INVALID,
+            detail = catalogId,
+            applyBackoff = !isSearch,
+        )
+        throw parseError
+    }
+    AddonHealthRepository.recordSuccess(
+        manifestUrl = manifestUrl,
+        kind = AddonHealthKind.CATALOG,
+        key = catalogKey,
+        responseMs = fetchStartedAt.elapsedNow().inWholeMilliseconds,
+        detail = catalogId,
     )
     val nextSkip = if (parsed.rawItemCount > 0) {
         (skip ?: 0) + parsed.rawItemCount

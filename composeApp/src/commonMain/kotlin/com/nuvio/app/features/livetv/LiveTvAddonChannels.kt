@@ -5,8 +5,12 @@ import com.nuvio.app.core.playback.isPlayableStreamUrl
 import com.nuvio.app.core.playback.normalizeStreamUrl
 import com.nuvio.app.core.playback.streamProtocolRank
 import com.nuvio.app.core.playback.streamScheme
+import com.nuvio.app.features.addons.AddonHealthKind
+import com.nuvio.app.features.addons.AddonHealthOutcome
+import com.nuvio.app.features.addons.AddonHealthRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.addonHealthCatalogKey
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.catalog.buildCatalogUrl
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlin.time.TimeSource
 
 // Canais de addon no guia: addons instalados que expoem catalogo de TV ao
 // vivo (type tv/channel + recurso stream) entram no LiveTV como fonte
@@ -124,37 +129,84 @@ internal fun parseLiveTvAddonCatalog(
  */
 internal suspend fun fetchLiveTvAddonChannels(
     catalogs: List<LiveTvAddonCatalogRef> = liveTvAddonCatalogRefs(),
+    forceRefresh: Boolean = false,
 ): List<LiveTvChannel> {
     if (catalogs.isEmpty()) return emptyList()
     return coroutineScope {
         catalogs.map { catalog ->
-            async { fetchLiveTvAddonCatalogChannels(catalog) }
+            async { fetchLiveTvAddonCatalogChannels(catalog, forceRefresh) }
         }.awaitAll().flatten()
     }.distinctBy { it.id }
 }
 
 private suspend fun fetchLiveTvAddonCatalogChannels(
     catalog: LiveTvAddonCatalogRef,
+    forceRefresh: Boolean = false,
 ): List<LiveTvChannel> = liveTvAddonFetchPermits.withPermit {
+    val catalogKey = addonHealthCatalogKey(catalog.type, catalog.catalogId)
+    if (forceRefresh) {
+        AddonHealthRepository.clearBackoff(catalog.manifestUrl)
+    } else if (!AddonHealthRepository.shouldAttempt(
+            catalog.manifestUrl,
+            AddonHealthKind.CATALOG,
+            catalogKey,
+        )
+    ) {
+        // Catalogo em backoff (ex.: 404 do Meu Futebol): nao re-tenta nem
+        // repete a linha de erro a cada abertura do guia.
+        return@withPermit emptyList()
+    }
     val channels = mutableListOf<LiveTvChannel>()
     var skip = 0
     var firstPageSize = -1
+    var recordedOutcome = false
     while (channels.size < LIVE_TV_ADDON_MAX_CHANNELS_PER_ADDON) {
+        val startedAt = TimeSource.Monotonic.markNow()
         val page = try {
             val url = buildCatalogUrl(catalog.manifestUrl, catalog.type, catalog.catalogId, null, null, skip)
             val payload = withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
-                ?: break
-            parseLiveTvAddonCatalog(payload, catalog)
+            if (payload == null) {
+                if (!recordedOutcome) {
+                    AddonHealthRepository.recordFailure(
+                        manifestUrl = catalog.manifestUrl,
+                        kind = AddonHealthKind.CATALOG,
+                        key = catalogKey,
+                        outcome = AddonHealthOutcome.UNREACHABLE,
+                        detail = catalog.catalogName,
+                        responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                    )
+                }
+                null
+            } else parseLiveTvAddonCatalog(payload, catalog).also {
+                if (!recordedOutcome) {
+                    recordedOutcome = true
+                    AddonHealthRepository.recordSuccess(
+                        manifestUrl = catalog.manifestUrl,
+                        kind = AddonHealthKind.CATALOG,
+                        key = catalogKey,
+                        responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                        detail = catalog.catalogName,
+                    )
+                }
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            InAppLogger.warn(
-                "LiveTvAddonChannels",
-                "Addon catalog ${catalog.addonName}/${catalog.catalogId} failed: ${error.message}",
-            )
+            // Log resumido sai da saude (so transicao), sem repetir a
+            // mesma linha a cada abertura.
+            if (!recordedOutcome) {
+                AddonHealthRepository.recordFailure(
+                    manifestUrl = catalog.manifestUrl,
+                    kind = AddonHealthKind.CATALOG,
+                    key = catalogKey,
+                    error = error,
+                    detail = catalog.catalogName,
+                    responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+                )
+            }
             break
         }
-        if (page.isEmpty()) break
+        if (page.isNullOrEmpty()) break
         if (firstPageSize < 0) firstPageSize = page.size
         val fresh = page.filter { candidate -> channels.none { it.id == candidate.id } }
         channels += fresh
@@ -174,8 +226,27 @@ internal suspend fun resolveLiveTvAddonChannel(channel: LiveTvChannel): LiveTvCh
     val type = channel.addonType ?: return channel
     val metaId = channel.addonMetaId ?: return channel
     val url = buildAddonResourceUrl(manifestUrl, "stream", type, metaId)
-    val payload = withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
-        ?: run {
+    val startedAt = TimeSource.Monotonic.markNow()
+    val payloadOrNull = try {
+        withTimeoutOrNull(LIVE_TV_ADDON_CATALOG_TIMEOUT_MS) { httpGetText(url) }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        AddonHealthRepository.recordFailure(
+            manifestUrl = manifestUrl,
+            kind = AddonHealthKind.STREAM,
+            error = error,
+            responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+        )
+        throw error
+    }
+    val payload = payloadOrNull ?: run {
+            AddonHealthRepository.recordFailure(
+                manifestUrl = manifestUrl,
+                kind = AddonHealthKind.STREAM,
+                outcome = AddonHealthOutcome.UNREACHABLE,
+                responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+            )
             InAppLogger.error(
                 "LiveTv/AddonChannel",
                 "resolve timeout channel=${channel.name} addon=${channel.playlistName}",
@@ -184,6 +255,10 @@ internal suspend fun resolveLiveTvAddonChannel(channel: LiveTvChannel): LiveTvCh
         }
     val parsed = parseLiveTvAddonStreamResult(payload)
     val resolved = parsed.stream ?: run {
+        AddonHealthRepository.recordNoStream(
+            manifestUrl = manifestUrl,
+            responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+        )
         // Erro honesto: diz o(s) protocolo(s) que o addon devolveu. Host
         // nunca vai pro log (pode carregar credencial na URL).
         InAppLogger.error(
@@ -196,6 +271,11 @@ internal suspend fun resolveLiveTvAddonChannel(channel: LiveTvChannel): LiveTvCh
                 "(protocols: ${parsed.seenProtocols.joinToString(", ").ifBlank { "none" }})",
         )
     }
+    AddonHealthRepository.recordSuccess(
+        manifestUrl = manifestUrl,
+        kind = AddonHealthKind.STREAM,
+        responseMs = startedAt.elapsedNow().inWholeMilliseconds,
+    )
     InAppLogger.info(
         "LiveTv/AddonChannel",
         "resolve ok channel=${channel.name} addon=${channel.playlistName} " +

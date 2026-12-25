@@ -31,6 +31,7 @@ import platform.Foundation.NSUserDefaults
 actual object AddonStorage {
     private const val addonUrlsKey = "installed_manifest_urls"
     private const val addonEnabledStatesKey = "installed_manifest_enabled_states"
+    private const val addonHealthKey = "addon_health"
 
     actual fun loadInstalledAddonUrls(profileId: Int): List<String> =
         NSUserDefaults.standardUserDefaults
@@ -63,6 +64,16 @@ actual object AddonStorage {
         NSUserDefaults.standardUserDefaults.setObject(
             payload,
             forKey = "${addonEnabledStatesKey}_$profileId",
+        )
+    }
+
+    actual fun loadAddonHealth(profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey("${addonHealthKey}_$profileId")
+
+    actual fun saveAddonHealth(profileId: Int, payload: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            payload,
+            forKey = "${addonHealthKey}_$profileId",
         )
     }
 }
@@ -99,7 +110,10 @@ actual suspend fun httpGetText(url: String): String =
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                throw AddonHttpException(
+                    response.status.value,
+                    runBlocking { getString(Res.string.network_request_failed_http, response.status.value) },
+                )
             }
             if (payload.isBlank()) {
                 throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
@@ -117,7 +131,10 @@ actual suspend fun httpPostJson(url: String, body: String): String =
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                throw AddonHttpException(
+                    response.status.value,
+                    runBlocking { getString(Res.string.network_request_failed_http, response.status.value) },
+                )
             }
             if (payload.isBlank()) {
                 throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
@@ -139,7 +156,10 @@ actual suspend fun httpGetTextWithHeaders(
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                throw AddonHttpException(
+                    response.status.value,
+                    runBlocking { getString(Res.string.network_request_failed_http, response.status.value) },
+                )
             }
             if (payload.isBlank()) {
                 throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
@@ -164,7 +184,10 @@ actual suspend fun httpPostJsonWithHeaders(
         .let { response ->
             val payload = response.bodyAsText()
             if (!response.status.isSuccess()) {
-                error(runBlocking { getString(Res.string.network_request_failed_http, response.status.value) })
+                throw AddonHttpException(
+                    response.status.value,
+                    runBlocking { getString(Res.string.network_request_failed_http, response.status.value) },
+                )
             }
             if (payload.isBlank()) {
                 throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })

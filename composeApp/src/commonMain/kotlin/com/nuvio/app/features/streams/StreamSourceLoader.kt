@@ -3,6 +3,8 @@ package com.nuvio.app.features.streams
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.features.addons.AddonHealthKind
+import com.nuvio.app.features.addons.AddonHealthRepository
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
@@ -142,7 +144,20 @@ internal object StreamSourceLoader {
             )
         }.fold(
             onSuccess = { streams ->
-                InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=$displayName count=${streams.size} elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds}")
+                val elapsedMs = startedAt.elapsedNow().inWholeMilliseconds
+                if (streams.isEmpty()) {
+                    AddonHealthRepository.recordNoStream(
+                        manifestUrl = addon.manifest.transportUrl,
+                        responseMs = elapsedMs,
+                    )
+                } else {
+                    AddonHealthRepository.recordSuccess(
+                        manifestUrl = addon.manifest.transportUrl,
+                        kind = AddonHealthKind.STREAM,
+                        responseMs = elapsedMs,
+                    )
+                }
+                InAppLogger.info("Streams/AddonFetch", "Loaded streams addon=$displayName count=${streams.size} elapsedMs=$elapsedMs")
                 AddonStreamGroup(
                     addonName = displayName,
                     addonId = addon.addonId,
@@ -151,7 +166,16 @@ internal object StreamSourceLoader {
                 )
             },
             onFailure = { err ->
-                InAppLogger.warn("Streams/AddonFetch", "Failed addon=$displayName elapsedMs=${startedAt.elapsedNow().inWholeMilliseconds} error=${InAppLogger.throwableSummary(err)}", err)
+                val elapsedMs = startedAt.elapsedNow().inWholeMilliseconds
+                if (err !is CancellationException) {
+                    AddonHealthRepository.recordFailure(
+                        manifestUrl = addon.manifest.transportUrl,
+                        kind = AddonHealthKind.STREAM,
+                        error = err,
+                        responseMs = elapsedMs,
+                    )
+                }
+                InAppLogger.warn("Streams/AddonFetch", "Failed addon=$displayName elapsedMs=$elapsedMs error=${InAppLogger.throwableSummary(err)}", err)
                 AddonStreamGroup(
                     addonName = displayName,
                     addonId = addon.addonId,
