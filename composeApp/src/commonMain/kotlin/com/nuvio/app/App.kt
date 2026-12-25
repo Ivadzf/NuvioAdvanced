@@ -111,8 +111,16 @@ internal fun AppEnvironment(
     }.collectAsStateWithLifecycle()
 
     val customThemeColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
+    val customPaletteColors by ThemeSettingsRepository.customPaletteColors.collectAsStateWithLifecycle()
+    val interfaceScale by ThemeSettingsRepository.interfaceScale.collectAsStateWithLifecycle()
 
-    NuvioTheme(appTheme = selectedTheme, amoled = amoledEnabled, customThemeColors = customThemeColors) {
+    NuvioTheme(
+        appTheme = selectedTheme,
+        amoled = amoledEnabled,
+        customThemeColors = customThemeColors,
+        customPaletteColors = customPaletteColors,
+        interfaceScale = interfaceScale,
+    ) {
         if (drawAppBackground) {
             AppBackgroundHost {
                 content()

@@ -17,6 +17,8 @@ actual object ThemeSettingsStorage {
     private const val preferencesName = "nuvio_theme_settings"
     private const val selectedThemeKey = "selected_theme"
     private const val customThemeColorsKey = "custom_theme_colors"
+    private const val customThemePaletteColorsKey = "custom_theme_palette_colors"
+    private const val interfaceScaleKey = "interface_scale"
     private const val amoledEnabledKey = "amoled_enabled"
     private const val liquidGlassNativeTabBarEnabledKey = "liquid_glass_native_tab_bar_enabled"
     private const val dynamicArtworkBackgroundEnabledKey = "dynamic_artwork_background_enabled"
@@ -39,6 +41,8 @@ actual object ThemeSettingsStorage {
     private val profileScopedSyncKeys = listOf(
         selectedThemeKey,
         customThemeColorsKey,
+        customThemePaletteColorsKey,
+        interfaceScaleKey,
         amoledEnabledKey,
         navBarGlowEnabledKey,
         liquidGlassNativeTabBarEnabledKey,
@@ -70,6 +74,26 @@ actual object ThemeSettingsStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(customThemeColorsKey), colors)
+            ?.apply()
+    }
+
+    actual fun loadCustomThemePaletteColors(profileId: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(customThemePaletteColorsKey, profileId), null)
+
+    actual fun saveCustomThemePaletteColors(colors: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(customThemePaletteColorsKey), colors)
+            ?.apply()
+    }
+
+    actual fun loadInterfaceScale(profileId: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(interfaceScaleKey, profileId), null)
+
+    actual fun saveInterfaceScale(scaleKey: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(interfaceScaleKey), scaleKey)
             ?.apply()
     }
 
@@ -261,6 +285,8 @@ actual object ThemeSettingsStorage {
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadSelectedTheme()?.let { put(selectedThemeKey, encodeSyncString(it)) }
         loadCustomThemeColors()?.let { put(customThemeColorsKey, encodeSyncString(it)) }
+        loadCustomThemePaletteColors()?.let { put(customThemePaletteColorsKey, encodeSyncString(it)) }
+        loadInterfaceScale()?.let { put(interfaceScaleKey, encodeSyncString(it)) }
         loadNavBarGlowEnabled()?.let { put(navBarGlowEnabledKey, encodeSyncBoolean(it)) }
         loadAmoledEnabled()?.let { put(amoledEnabledKey, encodeSyncBoolean(it)) }
         loadLiquidGlassNativeTabBarEnabled()?.let { put(liquidGlassNativeTabBarEnabledKey, encodeSyncBoolean(it)) }
@@ -275,6 +301,8 @@ actual object ThemeSettingsStorage {
 
         payload.decodeSyncString(selectedThemeKey)?.let(::saveSelectedTheme)
         payload.decodeSyncString(customThemeColorsKey)?.let(::saveCustomThemeColors)
+        payload.decodeSyncString(customThemePaletteColorsKey)?.let(::saveCustomThemePaletteColors)
+        payload.decodeSyncString(interfaceScaleKey)?.let(::saveInterfaceScale)
         payload.decodeSyncBoolean(navBarGlowEnabledKey)?.let(::saveNavBarGlowEnabled)
         payload.decodeSyncBoolean(amoledEnabledKey)?.let(::saveAmoledEnabled)
         payload.decodeSyncBoolean(liquidGlassNativeTabBarEnabledKey)?.let(::saveLiquidGlassNativeTabBarEnabled)

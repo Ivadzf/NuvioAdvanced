@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_default">Default</string>
+    <string name="theme_netflixy">Netflixy</string>
+    <string name="theme_cyberpunk">Cyberpunk</string>
+    <string name="theme_primefly">Primefly</string>
+    <string name="theme_amoled_pure">Pure AMOLED</string>
+    <string name="theme_white_light">White</string>
+    <string name="theme_glass">Glass</string>
+    <string name="theme_dark_subtitle">Dark theme</string>
+    <string name="theme_light_subtitle">Light theme</string>
+    <string name="settings_appearance_amoled_unavailable_light">Not available with a light theme — it applies again on dark themes.</string>
+    <string name="settings_appearance_interface_scale">Interface scale</string>
+    <string name="settings_appearance_interface_scale_description">Changes the size of EVERYTHING: player controls, buttons, progress bar, panels, lists and text.</string>
+    <string name="settings_appearance_scale_small">Small</string>
+    <string name="settings_appearance_scale_default">Default</string>
+    <string name="settings_appearance_scale_large">Large</string>
+    <string name="custom_theme_section_title">CUSTOM THEME</string>
+    <string name="custom_theme_only_when_selected">These colors only apply when the Custom theme is selected.</string>
+    <string name="custom_theme_role_accent">Accent</string>
+    <string name="custom_theme_role_accent_secondary">Secondary accent</string>
+    <string name="custom_theme_role_background">Background</string>
+    <string name="custom_theme_role_background_elevated">Elevated background</string>
+    <string name="custom_theme_role_cards">Cards</string>
+    <string name="custom_theme_role_text_primary">Primary text</string>
+    <string name="custom_theme_role_text_secondary">Secondary text</string>
+</resources>

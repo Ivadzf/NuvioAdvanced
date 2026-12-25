@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_default">Padrão</string>
+    <string name="theme_netflixy">Netflixy</string>
+    <string name="theme_cyberpunk">Cyberpunk</string>
+    <string name="theme_primefly">Primefly</string>
+    <string name="theme_amoled_pure">AMOLED puro</string>
+    <string name="theme_white_light">Branco</string>
+    <string name="theme_glass">Vidro</string>
+    <string name="theme_dark_subtitle">Tema escuro</string>
+    <string name="theme_light_subtitle">Tema claro</string>
+    <string name="settings_appearance_amoled_unavailable_light">Indisponível com tema claro — volta a valer nos temas escuros.</string>
+    <string name="settings_appearance_interface_scale">Escala da interface</string>
+    <string name="settings_appearance_interface_scale_description">Muda o tamanho de TUDO: controles do player, botões, barra de progresso, painéis, listas e textos.</string>
+    <string name="settings_appearance_scale_small">Pequeno</string>
+    <string name="settings_appearance_scale_default">Padrão</string>
+    <string name="settings_appearance_scale_large">Grande</string>
+    <string name="custom_theme_section_title">TEMA PERSONALIZADO</string>
+    <string name="custom_theme_only_when_selected">Estas cores só valem quando o tema Personalizado está selecionado.</string>
+    <string name="custom_theme_role_accent">Destaque</string>
+    <string name="custom_theme_role_accent_secondary">Destaque secundário</string>
+    <string name="custom_theme_role_background">Fundo</string>
+    <string name="custom_theme_role_background_elevated">Fundo elevado</string>
+    <string name="custom_theme_role_cards">Cartões</string>
+    <string name="custom_theme_role_text_primary">Texto principal</string>
+    <string name="custom_theme_role_text_secondary">Texto secundário</string>
+</resources>

@@ -121,6 +121,7 @@ fun NuvioNavigationBar(
     compactSize: Boolean = false,
     content: @Composable NuvioNavigationBarScope.() -> Unit,
 ) {
+    val tokens = MaterialTheme.nuvio
     val labelFraction by animateFloatAsState(
         targetValue = scrollState?.labelVisibility ?: 1f,
         animationSpec = tween(
@@ -153,8 +154,8 @@ fun NuvioNavigationBar(
             .liquidGlassSurface(
                 backdrop = backdrop,
                 shape = RoundedCornerShape(NuvioTokens.Radius.full),
-                tint = Color(0xFF1C1C1E).copy(alpha = 0.55f),
-                fallback = Color(0xFF1C1C1E).copy(alpha = 0.82f),
+                tint = tokens.colors.surfaceElevated.copy(alpha = 0.55f),
+                fallback = tokens.colors.surfaceElevated.copy(alpha = 0.82f),
                 blurRadius = 24.dp,
                 refractionHeight = 24.dp,
             )

@@ -745,8 +745,8 @@
     <string name="settings_account_status">Status</string>
     <string name="settings_account_status_anonymous">Anonymous</string>
     <string name="settings_account_status_signed_in">Signed in</string>
-    <string name="settings_appearance_amoled_black">AMOLED Black</string>
-    <string name="settings_appearance_amoled_description">Use pure black backgrounds for OLED screens.</string>
+    <string name="settings_appearance_amoled_black">Pure black (AMOLED)</string>
+    <string name="settings_appearance_amoled_description">Background #000000 and near-black cards over the theme — saves battery on OLED screens.</string>
     <string name="settings_appearance_dynamic_artwork_background">Dynamic background color</string>
     <string name="settings_appearance_catalog_accent">Catalog accent underline</string>
     <string name="settings_appearance_catalog_accent_description">Show a small accent-colored bar under each catalog title on the home screen, matching your theme.</string>
@@ -1811,7 +1811,7 @@
     <string name="theme_ocean">Ocean</string>
     <string name="theme_rose">Rose</string>
     <string name="theme_violet">Violet</string>
-    <string name="theme_white">White</string>
+    <string name="theme_white">White on dark</string>
     <string name="theme_custom">Custom</string>
     <string name="custom_theme_title">Your custom gradient</string>
     <string name="custom_theme_subtitle">Choose three colors for your theme. Select a color to edit it.</string>
@@ -3223,7 +3223,7 @@
     <string name="settings_playback_page_buffer_description">Memory, buffering, and disk cache</string>
     <string name="settings_playback_page_p2p">P2P streaming</string>
     <string name="settings_playback_page_p2p_description">Torrent playback, profile, and cache</string>
-    <string name="settings_appearance_description">Themes, app icon, and language</string>
+    <string name="settings_appearance_description">Theme and device</string>
     <string name="settings_appearance_title">Appearance</string>
     <string name="subtitle_appearance">Appearance</string>
     <string name="subtitle_preview">Preview</string>

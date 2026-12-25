@@ -1,116 +1,71 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.AppTheme
-import com.nuvio.app.core.ui.CustomThemeColors
+import com.nuvio.app.core.ui.InterfaceScale
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.ThemeColorPalette
 import com.nuvio.app.core.ui.ThemeColors
-import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.labelRes
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.availableAppThemes
-import com.nuvio.app.features.profiles.ProfileRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.cd_selected
-import nuvio.composeapp.generated.resources.custom_theme_edit
+import nuvio.composeapp.generated.resources.theme_dark_subtitle
+import nuvio.composeapp.generated.resources.theme_light_subtitle
 import org.jetbrains.compose.resources.stringResource
 
-@Composable
-internal fun AppearanceThemeSelector(
-    isTablet: Boolean,
-    selectedTheme: AppTheme,
-    onThemeSelected: (AppTheme) -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val customColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
-    val palette = remember(selectedTheme, customColors) { ThemeColors.getColorPalette(selectedTheme, customColors) }
-    val chevronRotation by animateFloatAsState(if (expanded) 90f else 0f, label = "themeChevron")
-    Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(
-                    horizontal = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16,
-                    vertical = if (isTablet) NuvioTokens.Space.s16 else NuvioTokens.Space.s14,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (isTablet) 36.dp else 32.dp)
-                    .clip(CircleShape)
-                    .background(palette.accentBrush()),
-            )
-            Spacer(Modifier.width(NuvioTokens.Space.s16))
-            Text(
-                text = stringResource(selectedTheme.labelRes),
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = tokens.colors.textMuted,
-                modifier = Modifier.rotate(chevronRotation),
-            )
-        }
-        if (expanded) {
-            AppearanceThemePicker(
-                isTablet = isTablet,
-                selectedTheme = selectedTheme,
-                onThemeSelected = onThemeSelected,
-            )
-        }
-    }
-}
+/** Ordem da lista de temas (prints do AOTV); o resto disponivel vem depois. */
+private val ThemeDisplayOrder = listOf(
+    AppTheme.DEFAULT,
+    AppTheme.NETFLIXY,
+    AppTheme.CYBERPUNK,
+    AppTheme.PRIMEFLY,
+    AppTheme.AMOLED_PURE,
+    AppTheme.WHITE_LIGHT,
+    AppTheme.CRIMSON,
+    AppTheme.OCEAN,
+    AppTheme.VIOLET,
+    AppTheme.EMERALD,
+    AppTheme.AMBER,
+    AppTheme.ROSE,
+    AppTheme.GLASS,
+    AppTheme.CUSTOM,
+)
 
 @Composable
-internal fun AppearanceThemePicker(
+internal fun AppearanceThemeList(
     isTablet: Boolean,
     selectedTheme: AppTheme,
     onThemeSelected: (AppTheme) -> Unit,
@@ -120,109 +75,132 @@ internal fun AppearanceThemePicker(
         MemberAccessRepository.access
     }.collectAsStateWithLifecycle()
     val customColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
-    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
-    val profileId = profileState.activeProfile?.profileIndex
-    val gradientEnabled = memberAccess.tier != null
-    var showEditor by rememberSaveable(profileId, gradientEnabled) { mutableStateOf(false) }
-    val themes = availableAppThemes(memberAccess.entitlements)
-    val themeSpacing = if (isTablet) NuvioTokens.Space.s16 else NuvioTokens.Space.s12
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16,
-                vertical = if (isTablet) NuvioTokens.Space.s18 else NuvioTokens.Space.s14,
-            ),
+    val customPaletteColors by ThemeSettingsRepository.customPaletteColors.collectAsStateWithLifecycle()
+    val available = availableAppThemes(memberAccess.entitlements)
+    val themes = ThemeDisplayOrder.filter { it in available } +
+        available.filter { it !in ThemeDisplayOrder }
+    Column(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
     ) {
-        val preferredColumns = if (isTablet) 4 else 3
-        val minThemeCellWidth = if (isTablet) 92.dp else 78.dp
-        val themeColumns = ((maxWidth + themeSpacing) / (minThemeCellWidth + themeSpacing))
-            .toInt().coerceIn(1, preferredColumns)
-        Column(verticalArrangement = Arrangement.spacedBy(themeSpacing)) {
-            themes.chunked(themeColumns).forEach { rowThemes ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(themeSpacing),
-                ) {
-                    rowThemes.forEach { theme ->
-                        ThemeChip(
-                            theme = theme,
-                            customColors = customColors,
-                            isSelected = theme == selectedTheme,
-                            onClick = {
-                                if (theme == AppTheme.CUSTOM) showEditor = true else onThemeSelected(theme)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(themeColumns - rowThemes.size) { Spacer(Modifier.weight(1f)) }
-                }
+        themes.forEach { theme ->
+            val palette = remember(theme, customColors, customPaletteColors) {
+                ThemeColors.getColorPalette(theme, customColors, customPaletteColors)
             }
+            ThemeCard(
+                theme = theme,
+                palette = palette,
+                isSelected = theme == selectedTheme,
+                isTablet = isTablet,
+                onClick = { onThemeSelected(theme) },
+            )
         }
-    }
-    if (showEditor) {
-        CustomThemeEditor(
-            initialColors = customColors,
-            allowGradient = gradientEnabled,
-            onSave = ThemeSettingsRepository::setCustomTheme,
-            onDismiss = { showEditor = false },
-        )
     }
 }
 
 @Composable
-private fun ThemeChip(
+private fun ThemeCard(
     theme: AppTheme,
-    customColors: CustomThemeColors,
+    palette: ThemeColorPalette,
     isSelected: Boolean,
+    isTablet: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
-    val palette = remember(theme, customColors) { ThemeColors.getColorPalette(theme, customColors) }
-    Column(
-        modifier = modifier
-            .clip(tokens.shapes.compactCard)
+    val shape = RoundedCornerShape(NuvioTokens.Radius.xl)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(tokens.colors.surfaceCard)
+            .border(
+                width = if (isSelected) tokens.borders.medium else tokens.borders.hairline,
+                color = if (isSelected) tokens.colors.accent else tokens.colors.borderSubtle,
+                shape = shape,
+            )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = NuvioTokens.Space.s4, vertical = NuvioTokens.Space.s8),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier.size(NuvioTokens.Space.s56).then(
-                if (isSelected) Modifier.border(tokens.borders.medium, palette.focusRing, CircleShape)
-                else Modifier,
+            .padding(
+                horizontal = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16,
+                vertical = if (isTablet) NuvioTokens.Space.s18 else NuvioTokens.Space.s16,
             ),
-            contentAlignment = Alignment.Center,
-        ) {
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6)) {
+            ThemeDot(palette.secondary)
+            ThemeDot(palette.secondaryVariant)
+            ThemeDot(palette.background)
+        }
+        Spacer(Modifier.width(NuvioTokens.Space.s16))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(theme.labelRes),
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(
+                    if (palette.isLight) Res.string.theme_light_subtitle else Res.string.theme_dark_subtitle,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textMuted,
+            )
+        }
+        if (isSelected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = stringResource(Res.string.cd_selected),
+                tint = tokens.colors.accent,
+                modifier = Modifier.size(NuvioTokens.Space.s24),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeDot(color: Color) {
+    val tokens = MaterialTheme.nuvio
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(tokens.borders.hairline, tokens.colors.borderDefault, CircleShape),
+    )
+}
+
+@Composable
+internal fun InterfaceScaleSelector(isTablet: Boolean) {
+    val tokens = MaterialTheme.nuvio
+    val selected by ThemeSettingsRepository.interfaceScale.collectAsStateWithLifecycle()
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+    ) {
+        InterfaceScale.entries.forEach { scale ->
+            val isSelected = scale == selected
             Box(
                 modifier = Modifier
-                    .size(NuvioTokens.Space.s40 + NuvioTokens.Space.s4)
-                    .clip(CircleShape)
-                    .background(palette.accentBrush()),
+                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                    .background(if (isSelected) tokens.colors.accent else tokens.colors.surfaceCard)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = { ThemeSettingsRepository.setInterfaceScale(scale) },
+                    )
+                    .padding(
+                        horizontal = if (isTablet) NuvioTokens.Space.s24 else NuvioTokens.Space.s20,
+                        vertical = NuvioTokens.Space.s12,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isSelected || theme == AppTheme.CUSTOM) {
-                    Icon(
-                        imageVector = if (isSelected) Icons.Default.Check else Icons.Default.Edit,
-                        contentDescription = stringResource(
-                            if (isSelected) Res.string.cd_selected else Res.string.custom_theme_edit,
-                        ),
-                        tint = palette.onSecondary,
-                        modifier = Modifier.size(NuvioTokens.Space.s22),
-                    )
-                }
+                Text(
+                    text = stringResource(scale.labelRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSelected) tokens.colors.onAccent else tokens.colors.textSecondary,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                )
             }
         }
-        Spacer(Modifier.height(NuvioTokens.Space.s6))
-        Text(
-            text = stringResource(theme.labelRes),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isSelected) tokens.colors.textPrimary else tokens.colors.textSecondary,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

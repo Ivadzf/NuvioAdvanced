@@ -732,8 +732,8 @@
     <string name="settings_account_status">Status</string>
     <string name="settings_account_status_anonymous">Anônimo</string>
     <string name="settings_account_status_signed_in">Conectado</string>
-    <string name="settings_appearance_amoled_black">Preto AMOLED</string>
-    <string name="settings_appearance_amoled_description">Usar fundos pretos puros para telas OLED.</string>
+    <string name="settings_appearance_amoled_black">Preto puro (AMOLED)</string>
+    <string name="settings_appearance_amoled_description">Fundo #000000 e cartões quase pretos por cima do tema — economia de bateria em tela OLED.</string>
     <string name="settings_appearance_dynamic_artwork_background">Cor de fundo dinâmica</string>
     <string name="settings_appearance_catalog_accent">Sublinhado de destaque dos catálogos</string>
     <string name="settings_appearance_catalog_accent_description">Exibe uma pequena barra na cor de destaque do tema abaixo do título de cada catálogo na tela inicial.</string>
@@ -1762,7 +1762,7 @@
     <string name="theme_ocean">Oceano</string>
     <string name="theme_rose">Rosa</string>
     <string name="theme_violet">Violeta</string>
-    <string name="theme_white">Branco</string>
+    <string name="theme_white">Branco no escuro</string>
     <string name="theme_custom">Personalizado</string>
     <string name="custom_theme_title">Seu gradiente personalizado</string>
     <string name="custom_theme_subtitle">Escolha três cores para o seu tema. Selecione uma cor para editá-la.</string>
@@ -3035,7 +3035,7 @@
     <string name="subtitle_shadow">Sombra</string>
     <string name="settings_playback_page_audio">Áudio</string>
     <string name="settings_group_system">Sistema</string>
-    <string name="settings_appearance_description">Temas, ícone do app e idioma</string>
+    <string name="settings_appearance_description">Tema e aparelho</string>
     <string name="settings_playback_page_buffer_description">Memória, buffer e cache em disco</string>
     <string name="settings_playback_page_subtitles">Legendas</string>
     <string name="subtitle_font_import">Importar fonte</string>

@@ -248,6 +248,7 @@ private fun NuvioThemeTokens.withAppBackground(hasImage: Boolean, glass: GlassUi
         c = c.copy(
             background = Color.Transparent,
             backgroundAmoled = Color.Transparent,
+            textPrimary = Color.White,
             textSecondary = Color.White.copy(alpha = 0.88f),
             textMuted = Color.White.copy(alpha = 0.78f),
             textDisabled = Color.White.copy(alpha = 0.55f),
@@ -272,6 +273,8 @@ private fun ColorScheme.withAppBackground(hasImage: Boolean, glass: GlassUiStyle
     if (hasImage) {
         s = s.copy(
             background = Color.Transparent,
+            onBackground = Color.White,
+            onSurface = Color.White,
             onSurfaceVariant = Color.White.copy(alpha = 0.85f),
         )
     }

@@ -1,6 +1,9 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,9 +30,12 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
+import com.nuvio.app.core.ui.ThemeColors
 import com.nuvio.app.core.ui.labelRes
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.isIos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
@@ -46,6 +52,9 @@ import nuvio.composeapp.generated.resources.settings_appearance_app_language_res
 import nuvio.composeapp.generated.resources.settings_appearance_app_language_restart_title
 import nuvio.composeapp.generated.resources.settings_appearance_app_language_sheet_title
 import nuvio.composeapp.generated.resources.settings_appearance_section_display
+import nuvio.composeapp.generated.resources.settings_appearance_amoled_unavailable_light
+import nuvio.composeapp.generated.resources.settings_appearance_interface_scale
+import nuvio.composeapp.generated.resources.settings_appearance_interface_scale_description
 import nuvio.composeapp.generated.resources.settings_appearance_section_theme
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -67,13 +76,54 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_theme),
             isTablet = isTablet,
         ) {
+            AppearanceThemeList(
+                isTablet = isTablet,
+                selectedTheme = selectedTheme,
+                onThemeSelected = onThemeSelected,
+            )
+        }
+    }
+    item {
+        // Preto puro, escala e Personalizado (prints), logo apos a lista.
+        val tokens = MaterialTheme.nuvio
+        val customColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
+        val customPaletteColors by ThemeSettingsRepository.customPaletteColors.collectAsStateWithLifecycle()
+        val selectedPalette = remember(selectedTheme, customColors, customPaletteColors) {
+            ThemeColors.getColorPalette(selectedTheme, customColors, customPaletteColors)
+        }
+        Column {
             SettingsGroup(isTablet = isTablet) {
-                AppearanceThemeSelector(
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_appearance_amoled_black),
+                    description = stringResource(
+                        if (selectedPalette.isLight) {
+                            Res.string.settings_appearance_amoled_unavailable_light
+                        } else {
+                            Res.string.settings_appearance_amoled_description
+                        },
+                    ),
+                    checked = amoledEnabled && !selectedPalette.isLight,
+                    enabled = !selectedPalette.isLight,
                     isTablet = isTablet,
-                    selectedTheme = selectedTheme,
-                    onThemeSelected = onThemeSelected,
+                    onCheckedChange = onAmoledToggle,
                 )
             }
+            Spacer(Modifier.height(NuvioTokens.Space.s24))
+            SettingsSection(
+                title = stringResource(Res.string.settings_appearance_interface_scale),
+                isTablet = isTablet,
+            ) {
+                InterfaceScaleSelector(isTablet = isTablet)
+                Spacer(Modifier.height(NuvioTokens.Space.s12))
+                Text(
+                    text = stringResource(Res.string.settings_appearance_interface_scale_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = NuvioTokens.Radius.card),
+                )
+            }
+            Spacer(Modifier.height(NuvioTokens.Space.s24))
+            CustomThemeRoleEditor(isTablet = isTablet)
         }
     }
     appBackgroundSettingsItem(isTablet = isTablet)
@@ -88,15 +138,7 @@ internal fun LazyListScope.appearanceSettingsContent(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_appearance_amoled_black),
-                    description = stringResource(Res.string.settings_appearance_amoled_description),
-                    checked = amoledEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = onAmoledToggle,
-                )
                 if (isLiquidGlassAvailable()) {
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_appearance_liquid_glass_effects),
                         description = stringResource(Res.string.settings_appearance_liquid_glass_effects_description),
@@ -104,8 +146,8 @@ internal fun LazyListScope.appearanceSettingsContent(
                         isTablet = isTablet,
                         onCheckedChange = ThemeSettingsRepository::setLiquidGlassEffectsEnabled,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
                 }
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_appearance_app_icon),
                     description = stringResource(appIconState.selected.labelResource),

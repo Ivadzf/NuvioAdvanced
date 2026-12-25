@@ -10,7 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
@@ -109,15 +111,29 @@ open class MainActivity : AppCompatActivity() {
     private val startupScope = MainScope()
     private var contentReady = false
 
-    private fun applyEdgeToEdge() {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(
-                scrim = android.graphics.Color.TRANSPARENT,
-            ),
-            navigationBarStyle = SystemBarStyle.dark(
-                scrim = 0xFF020404.toInt(),
-            ),
-        )
+    private fun applyEdgeToEdge(lightTheme: Boolean = false) {
+        // Tema claro pede icones escuros na barra de status/navegacao.
+        if (lightTheme) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(
+                    scrim = android.graphics.Color.TRANSPARENT,
+                    darkScrim = android.graphics.Color.TRANSPARENT,
+                ),
+                navigationBarStyle = SystemBarStyle.light(
+                    scrim = android.graphics.Color.TRANSPARENT,
+                    darkScrim = android.graphics.Color.TRANSPARENT,
+                ),
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(
+                    scrim = android.graphics.Color.TRANSPARENT,
+                ),
+                navigationBarStyle = SystemBarStyle.dark(
+                    scrim = 0xFF020404.toInt(),
+                ),
+            )
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -236,6 +252,9 @@ open class MainActivity : AppCompatActivity() {
     private fun showContent() {
         handleIncomingAppIntent(intent)
         setContent {
+            val isLightTheme by com.nuvio.app.features.settings.ThemeSettingsRepository.isLightTheme
+                .collectAsStateWithLifecycle()
+            androidx.compose.runtime.SideEffect { applyEdgeToEdge(isLightTheme) }
             val sheetBackdropSource = rememberNuvioBackdrop()
             val sheetBackdrop = remember(sheetBackdropSource) { NuvioSheetBackdrop(sheetBackdropSource) }
             NuvioSheetBackdropHost(sheetBackdrop = sheetBackdrop) {

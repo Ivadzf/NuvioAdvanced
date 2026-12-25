@@ -672,8 +672,8 @@
     <string name="settings_account_status">Estado</string>
     <string name="settings_account_status_anonymous">Anónimo</string>
     <string name="settings_account_status_signed_in">Com sessão iniciada</string>
-    <string name="settings_appearance_amoled_black">Preto AMOLED</string>
-    <string name="settings_appearance_amoled_description">Utilizar fundos pretos puros para ecrãs OLED.</string>
+    <string name="settings_appearance_amoled_black">Preto puro (AMOLED)</string>
+    <string name="settings_appearance_amoled_description">Fundo #000000 e cartões quase pretos por cima do tema — economia de bateria em ecrã OLED.</string>
     <string name="settings_appearance_app_icon">Ícone da aplicação</string>
     <string name="settings_appearance_app_icon_arctic_blue">Azul Ártico</string>
     <string name="settings_appearance_app_icon_android_confirmation_message">Mudar para %1$s irá fechar o Nuvio. Toca em OK para continuar.</string>
@@ -1467,7 +1467,7 @@
     <string name="theme_ocean">Oceano</string>
     <string name="theme_rose">Rosa</string>
     <string name="theme_violet">Violeta</string>
-    <string name="theme_white">Branco</string>
+    <string name="theme_white">Branco no escuro</string>
     <string name="theme_custom">Personalizado</string>
     <string name="custom_theme_title">O teu gradiente personalizado</string>
     <string name="custom_theme_subtitle">Escolhe três cores para o teu tema. Seleciona uma cor para a editar.</string>
@@ -2575,7 +2575,7 @@
     <string name="settings_playback_page_buffer_description">Memória, colocação em buffer e cache em disco</string>
     <string name="settings_playback_page_p2p">Transmissão P2P</string>
     <string name="settings_playback_page_p2p_description">Reprodução de torrents, perfil e cache</string>
-    <string name="settings_appearance_description">Temas, ícone da aplicação e idioma</string>
+    <string name="settings_appearance_description">Tema e aparelho</string>
     <string name="settings_appearance_title">Aparência</string>
     <string name="subtitle_appearance">Aparência</string>
     <string name="subtitle_preview">Pré-visualização</string>

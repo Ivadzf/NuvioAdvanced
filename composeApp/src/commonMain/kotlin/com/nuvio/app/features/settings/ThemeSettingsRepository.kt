@@ -3,6 +3,8 @@ package com.nuvio.app.features.settings
 import com.nuvio.app.AppScreenTab
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.CustomThemeColors
+import com.nuvio.app.core.ui.CustomThemePaletteColors
+import com.nuvio.app.core.ui.InterfaceScale
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.ThemeColors
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
@@ -43,6 +45,17 @@ object ThemeSettingsRepository {
 
     private val _amoledEnabled = MutableStateFlow(false)
     val amoledEnabled: StateFlow<Boolean> = _amoledEnabled.asStateFlow()
+
+    // Tema Personalizado por papel + escala da interface (Frente 1), por perfil.
+    private val _customPaletteColors = MutableStateFlow(CustomThemePaletteColors.Default)
+    val customPaletteColors: StateFlow<CustomThemePaletteColors> = _customPaletteColors.asStateFlow()
+
+    private val _interfaceScale = MutableStateFlow(InterfaceScale.DEFAULT)
+    val interfaceScale: StateFlow<InterfaceScale> = _interfaceScale.asStateFlow()
+
+    /** Tema efetivo claro (Branco ou Personalizado de fundo claro): barra de status. */
+    private val _isLightTheme = MutableStateFlow(false)
+    val isLightTheme: StateFlow<Boolean> = _isLightTheme.asStateFlow()
 
     private val _tabBarBehavior = MutableStateFlow(NuvioTabBarBehavior.Default)
     val tabBarBehavior: StateFlow<NuvioTabBarBehavior> = _tabBarBehavior.asStateFlow()
@@ -117,6 +130,9 @@ object ThemeSettingsRepository {
         _customThemePreference.value = CustomThemeColors.Default
         _customThemeColors.value = CustomThemeColors.solid(CustomThemeColors.Default.second)
         _amoledEnabled.value = false
+        _customPaletteColors.value = CustomThemePaletteColors.Default
+        _interfaceScale.value = InterfaceScale.DEFAULT
+        _isLightTheme.value = false
         _tabBarBehavior.value = NuvioTabBarBehavior.Default
         _liquidGlassNativeTabBarEnabled.value = NuvioTabBarBehavior.Default.isEnabled
         _dynamicArtworkBackgroundEnabled.value = false
@@ -146,7 +162,16 @@ object ThemeSettingsRepository {
     fun applyProfileTheme(profileId: Int) {
         val stored = ThemeSettingsStorage.loadSelectedTheme(profileId)
         _selectedThemePreference.value = AppTheme.entries.firstOrNull { it.name == stored }
-        _customThemePreference.value = CustomThemeColors.decode(ThemeSettingsStorage.loadCustomThemeColors(profileId))
+        val legacyCustom = ThemeSettingsStorage.loadCustomThemeColors(profileId)
+        _customThemePreference.value = CustomThemeColors.decode(legacyCustom)
+        // Personalizado por papel: salvo manda; sem salvo, semeia da cor
+        // personalizada antiga se existir, senao os padroes dos prints.
+        _customPaletteColors.value = CustomThemePaletteColors.decode(
+            ThemeSettingsStorage.loadCustomThemePaletteColors(profileId),
+        ) ?: legacyCustom?.let {
+            CustomThemePaletteColors.fromLegacy(CustomThemeColors.decode(it))
+        } ?: CustomThemePaletteColors.Default
+        _interfaceScale.value = InterfaceScale.fromKey(ThemeSettingsStorage.loadInterfaceScale(profileId))
         applyEffectiveTheme()
     }
 
@@ -211,6 +236,26 @@ object ThemeSettingsRepository {
         _selectedThemePreference.value = theme
         ThemeSettingsStorage.saveSelectedTheme(theme.name)
         applyEffectiveTheme()
+    }
+
+    /**
+     * Edita uma cor do Personalizado. Salva por perfil e so muda a tela se o
+     * Personalizado estiver selecionado (as cores so valem nele).
+     */
+    fun setCustomPaletteColor(index: Int, color: Int) {
+        ensureLoaded()
+        val updated = _customPaletteColors.value.withColor(index, color.coerceIn(0, 0xFFFFFF))
+        if (updated == _customPaletteColors.value) return
+        _customPaletteColors.value = updated
+        ThemeSettingsStorage.saveCustomThemePaletteColors(updated.encode())
+        if (_selectedTheme.value == AppTheme.CUSTOM) applyEffectiveTheme()
+    }
+
+    fun setInterfaceScale(scale: InterfaceScale) {
+        ensureLoaded()
+        if (_interfaceScale.value == scale) return
+        _interfaceScale.value = scale
+        ThemeSettingsStorage.saveInterfaceScale(scale.key)
     }
 
     fun setAmoled(enabled: Boolean) {
@@ -443,7 +488,8 @@ object ThemeSettingsRepository {
         )
         _customThemeColors.value = resolveCustomThemeColors(_customThemePreference.value, access.tier)
         _selectedTheme.value = effective
-        val palette = ThemeColors.getColorPalette(effective, _customThemeColors.value)
+        val palette = ThemeColors.getColorPalette(effective, _customThemeColors.value, _customPaletteColors.value)
+        _isLightTheme.value = palette.isLight
         NativeTabBridge.publishAccentColor(
             hexColor = palette.nativeAccentHex,
             gradientHexColors = palette.nativeAccentGradientHex(),

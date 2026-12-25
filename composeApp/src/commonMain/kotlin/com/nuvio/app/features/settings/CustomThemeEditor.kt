@@ -7,249 +7,192 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import com.nuvio.app.core.ui.CustomThemeColors
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioInputField
-import com.nuvio.app.core.ui.NuvioModalBottomSheet
-import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioTokens
-import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.formatHexColor
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.parseHexColor
-import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.action_cancel
-import nuvio.composeapp.generated.resources.custom_theme_color_number
 import nuvio.composeapp.generated.resources.custom_theme_hex_error
-import nuvio.composeapp.generated.resources.custom_theme_hex_title
-import nuvio.composeapp.generated.resources.custom_theme_mode_gradient
-import nuvio.composeapp.generated.resources.custom_theme_mode_solid
-import nuvio.composeapp.generated.resources.custom_theme_save
-import nuvio.composeapp.generated.resources.custom_theme_solid_subtitle
-import nuvio.composeapp.generated.resources.custom_theme_solid_title
-import nuvio.composeapp.generated.resources.custom_theme_subtitle
-import nuvio.composeapp.generated.resources.custom_theme_title
+import nuvio.composeapp.generated.resources.custom_theme_only_when_selected
+import nuvio.composeapp.generated.resources.custom_theme_role_accent
+import nuvio.composeapp.generated.resources.custom_theme_role_accent_secondary
+import nuvio.composeapp.generated.resources.custom_theme_role_background
+import nuvio.composeapp.generated.resources.custom_theme_role_background_elevated
+import nuvio.composeapp.generated.resources.custom_theme_role_cards
+import nuvio.composeapp.generated.resources.custom_theme_role_text_primary
+import nuvio.composeapp.generated.resources.custom_theme_role_text_secondary
+import nuvio.composeapp.generated.resources.custom_theme_section_title
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun CustomThemeEditor(
-    initialColors: CustomThemeColors,
-    allowGradient: Boolean,
-    onSave: (CustomThemeColors) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var encodedColors by rememberSaveable(allowGradient) { mutableStateOf(initialColors.encode()) }
-    var gradientEnabled by rememberSaveable(allowGradient) {
-        mutableStateOf(allowGradient && !initialColors.isSolid)
-    }
-    var selectedIndex by rememberSaveable(gradientEnabled) { mutableStateOf(0) }
-    val draftColors = CustomThemeColors.decode(encodedColors)
-    val colors = if (gradientEnabled) draftColors else CustomThemeColors.solid(draftColors.second)
-    var hexCode by rememberSaveable(selectedIndex, gradientEnabled) {
-        mutableStateOf(formatHexColor(colors.colors[selectedIndex]))
-    }
-    val validHex = parseHexColor(hexCode) != null
-    fun updateColor(color: Int) {
-        encodedColors = draftColors.withColor(if (gradientEnabled) selectedIndex else 1, color).encode()
-    }
-    fun dismiss() {
-        scope.launch { dismissNuvioBottomSheet(sheetState, onDismiss) }
-    }
+private val CustomThemeRoleLabels = listOf(
+    Res.string.custom_theme_role_accent,
+    Res.string.custom_theme_role_accent_secondary,
+    Res.string.custom_theme_role_background,
+    Res.string.custom_theme_role_background_elevated,
+    Res.string.custom_theme_role_cards,
+    Res.string.custom_theme_role_text_primary,
+    Res.string.custom_theme_role_text_secondary,
+)
 
-    NuvioModalBottomSheet(
-        scrollContent = false,
-        onDismissRequest = ::dismiss,
-        sheetState = sheetState,
-        fullHeight = true,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.94f)
-                .imePadding().navigationBarsPadding()
-                .padding(horizontal = tokens.spacing.sheetPadding),
-            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
-        ) {
-            Text(
-                text = stringResource(
-                    if (gradientEnabled) Res.string.custom_theme_title else Res.string.custom_theme_solid_title,
-                ),
-                style = MaterialTheme.typography.titleLarge,
-                color = tokens.colors.textPrimary,
+/** Paleta de cores rapidas (linha de bolinhas dos prints). */
+private val QuickSwatches = listOf(
+    0x00C2B8, 0x9E1B1B, 0x1E88E5, 0x9B5DE5, 0x2FA36B,
+    0xFB8C00, 0xEC407A, 0xFFFFFF, 0x222222, 0x000000,
+)
+
+/**
+ * Editor do tema Personalizado por papel, inline na tela de Aparencia.
+ * Editar salva por perfil na hora; as cores so valem com o Personalizado
+ * selecionado (com ele selecionado, a troca aplica sem reiniciar).
+ */
+@Composable
+internal fun CustomThemeRoleEditor(isTablet: Boolean) {
+    val tokens = MaterialTheme.nuvio
+    val colors by ThemeSettingsRepository.customPaletteColors.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12)) {
+        Text(
+            text = stringResource(Res.string.custom_theme_section_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.colors.textPrimary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = NuvioTokens.Radius.card),
+        )
+        Text(
+            text = stringResource(Res.string.custom_theme_only_when_selected),
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.colors.textSecondary,
+            modifier = Modifier.padding(horizontal = NuvioTokens.Radius.card),
+        )
+        colors.colors.forEachIndexed { index, color ->
+            CustomThemeRoleCard(
+                index = index,
+                labelRes = CustomThemeRoleLabels[index],
+                color = color,
+                isTablet = isTablet,
+                onColorChanged = { ThemeSettingsRepository.setCustomPaletteColor(index, it) },
             )
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s16),
-            ) {
-                if (allowGradient) {
-                    FlowRow(
-                        modifier = Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-                    ) {
-                        listOf(true, false).forEach { gradient ->
-                            FilterChip(
-                                selected = gradientEnabled == gradient,
-                                onClick = { gradientEnabled = gradient },
-                                label = {
-                                    Text(stringResource(
-                                        if (gradient) Res.string.custom_theme_mode_gradient else Res.string.custom_theme_mode_solid,
-                                    ))
-                                },
-                                modifier = Modifier.semantics { role = Role.RadioButton },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(
-                        if (gradientEnabled) Res.string.custom_theme_subtitle else Res.string.custom_theme_solid_subtitle,
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textSecondary,
-                )
-                CustomThemePreview(colors)
-                if (gradientEnabled) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-                        colors.colors.forEachIndexed { index, color ->
-                            ThemeColorSlot(
-                                index = index,
-                                color = color,
-                                selected = selectedIndex == index,
-                                onClick = { selectedIndex = index },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-                ThemeColorPicker(
-                    color = colors.colors[selectedIndex],
-                    colorIndex = selectedIndex,
-                    onColorChanged = {
-                        updateColor(it)
-                        hexCode = formatHexColor(it)
-                    },
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
-                    val hexLabel = stringResource(Res.string.custom_theme_hex_title)
-                    Text(
-                        text = hexLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tokens.colors.textPrimary,
-                    )
-                    NuvioInputField(
-                        value = hexCode,
-                        onValueChange = { value ->
-                            hexCode = value
-                            parseHexColor(value)?.let(::updateColor)
-                        },
-                        placeholder = "#B75AFF",
-                        modifier = Modifier.semantics { contentDescription = hexLabel },
-                    )
-                    if (!validHex) {
-                        Text(
-                            text = stringResource(Res.string.custom_theme_hex_error),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.colors.danger,
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.padding(bottom = NuvioTokens.Space.s12),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
-            ) {
-                TextButton(onClick = ::dismiss, modifier = Modifier.height(NuvioTokens.Space.s48 + NuvioTokens.Space.s4)) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
-                NuvioPrimaryButton(
-                    text = stringResource(Res.string.custom_theme_save),
-                    modifier = Modifier.weight(1f),
-                    enabled = validHex,
-                    onClick = {
-                        onSave(colors)
-                        dismiss()
-                    },
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun ThemeColorSlot(
+private fun CustomThemeRoleCard(
     index: Int,
+    labelRes: StringResource,
     color: Int,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    isTablet: Boolean,
+    onColorChanged: (Int) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(NuvioTokens.Radius.xl)
+    var hexCode by remember(index) { mutableStateOf(formatHexColor(color)) }
+    // Bolinha tocada (ou troca de perfil) atualiza o campo; digitar hex
+    // valido atualiza a cor sem o campo ser sobrescrito no meio da digitacao.
+    LaunchedEffect(color) {
+        if (parseHexColor(hexCode) != color) hexCode = formatHexColor(color)
+    }
+    val validHex = parseHexColor(hexCode) != null
+    val label = stringResource(labelRes)
     Column(
-        modifier = modifier
-            .clip(tokens.shapes.compactCard)
-            .border(
-                tokens.borders.medium,
-                if (selected) tokens.colors.textPrimary else tokens.colors.borderDefault,
-                tokens.shapes.compactCard,
-            )
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .padding(NuvioTokens.Space.s8),
-        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s6),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(tokens.colors.surfaceCard)
+            .border(tokens.borders.hairline, tokens.colors.borderSubtle, shape)
+            .padding(
+                horizontal = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16,
+                vertical = NuvioTokens.Space.s16,
+            ),
+        verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s14),
     ) {
-        Box(
-            Modifier.fillMaxWidth().height(NuvioTokens.Space.s32)
-                .clip(tokens.shapes.compactCard).background(Color(color or 0xFF000000.toInt())),
-        )
-        Text(
-            text = stringResource(Res.string.custom_theme_color_number, index + 1),
-            style = MaterialTheme.typography.labelMedium,
-            color = tokens.colors.textPrimary,
-            textAlign = TextAlign.Center,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(color or 0xFF000000.toInt()))
+                    .border(tokens.borders.hairline, tokens.colors.borderDefault, CircleShape),
+            )
+            Spacer(Modifier.width(NuvioTokens.Space.s12))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.colors.textPrimary,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            NuvioInputField(
+                value = hexCode,
+                onValueChange = { value ->
+                    hexCode = value
+                    parseHexColor(value)?.let(onColorChanged)
+                },
+                placeholder = "#00C2B8",
+                modifier = Modifier
+                    .width(132.dp)
+                    .semantics { contentDescription = label },
+            )
+        }
+        if (!validHex) {
+            Text(
+                text = stringResource(Res.string.custom_theme_hex_error),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.danger,
+            )
+        }
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = formatHexColor(color),
-            style = MaterialTheme.typography.labelSmall,
-            color = tokens.colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+        ) {
+            QuickSwatches.forEach { swatch ->
+                val isCurrent = swatch == color
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(swatch or 0xFF000000.toInt()))
+                        .border(
+                            width = if (isCurrent) tokens.borders.medium else tokens.borders.hairline,
+                            color = if (isCurrent) tokens.colors.accent else tokens.colors.borderDefault,
+                            shape = CircleShape,
+                        )
+                        .selectable(
+                            selected = isCurrent,
+                            role = Role.RadioButton,
+                            onClick = { onColorChanged(swatch) },
+                        )
+                        .semantics { contentDescription = formatHexColor(swatch) },
+                )
+            }
+        }
     }
 }

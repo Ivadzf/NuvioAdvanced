@@ -290,12 +290,16 @@ internal val GlassSurfaceColor = Color(0xFF1C1C1E)
  */
 @Composable
 internal fun SolidGlassBar(modifier: Modifier, edgeHighlight: Boolean = true) {
+    // Superficie do tema (antes fixa escura: quebrava o tema claro).
+    val tokens = MaterialTheme.nuvio
+    val surface = tokens.colors.surfaceElevated
+    val edgeBase = tokens.colors.textPrimary
     Box(
         modifier
             .drawWithCache {
-                val fill = GlassSurfaceColor.copy(alpha = 0.82f)
+                val fill = surface.copy(alpha = 0.82f)
                 val edge = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.27f), Color.White.copy(alpha = 0.02f)),
+                    listOf(edgeBase.copy(alpha = 0.27f), edgeBase.copy(alpha = 0.02f)),
                 )
                 val width = 0.75.dp.toPx()
                 onDrawBehind {

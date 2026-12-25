@@ -962,6 +962,8 @@ internal object SettingsConfigTransfer {
     private fun exportThemeSettings(): JsonObject = buildJsonObject {
         ThemeSettingsStorage.loadSelectedTheme()?.let { put("selected_theme", encodeSyncString(it)) }
         ThemeSettingsStorage.loadCustomThemeColors()?.let { put("custom_theme_colors", encodeSyncString(it)) }
+        ThemeSettingsStorage.loadCustomThemePaletteColors()?.let { put("custom_theme_palette_colors", encodeSyncString(it)) }
+        ThemeSettingsStorage.loadInterfaceScale()?.let { put("interface_scale", encodeSyncString(it)) }
         ThemeSettingsStorage.loadAmoledEnabled()?.let { put("amoled_enabled", encodeSyncBoolean(it)) }
         ThemeSettingsStorage.loadLiquidGlassNativeTabBarEnabled()?.let { put("liquid_glass_native_tab_bar_enabled", encodeSyncBoolean(it)) }
         ThemeSettingsStorage.loadTabBarBehavior()?.let { put("tab_bar_behavior", encodeSyncString(it)) }
@@ -982,6 +984,8 @@ internal object SettingsConfigTransfer {
     private fun importThemeSettings(payload: JsonObject) {
         payload.decodeSyncString("selected_theme")?.let { ThemeSettingsStorage.saveSelectedTheme(it) }
         payload.decodeSyncString("custom_theme_colors")?.let { ThemeSettingsStorage.saveCustomThemeColors(it) }
+        payload.decodeSyncString("custom_theme_palette_colors")?.let { ThemeSettingsStorage.saveCustomThemePaletteColors(it) }
+        payload.decodeSyncString("interface_scale")?.let { ThemeSettingsStorage.saveInterfaceScale(it) }
         payload.decodeSyncBoolean("amoled_enabled")?.let { ThemeSettingsStorage.saveAmoledEnabled(it) }
         payload.decodeSyncBoolean("liquid_glass_native_tab_bar_enabled")?.let { ThemeSettingsStorage.saveLiquidGlassNativeTabBarEnabled(it) }
         payload.decodeSyncString("tab_bar_behavior")?.let { ThemeSettingsStorage.saveTabBarBehavior(it) }
