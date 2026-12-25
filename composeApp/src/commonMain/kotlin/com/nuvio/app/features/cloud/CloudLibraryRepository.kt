@@ -5,6 +5,8 @@ import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.debrid.DebridServiceCredential
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.supports
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,7 +110,32 @@ object CloudLibraryRepository {
     private var loadedConnectionKeys: List<CloudConnectionKey> = emptyList()
     private var restoredConnectionKeys: List<CloudConnectionKey> = emptyList()
     private var providerSavedAt: Map<String, Long> = emptyMap()
+    private val profileLock = SynchronizedObject()
+    private var profileId: Int? = null
+    private var profileGeneration = 0L
     val uiState = _uiState.asStateFlow()
+
+    fun onProfileChanged(profileId: Int) = synchronized(profileLock) {
+        if (this.profileId != profileId) resetProfile(profileId)
+    }
+
+    /** Sign-out: the next account may reuse the same profile number, so the generation always moves. */
+    fun clearLocalState() = synchronized(profileLock) {
+        resetProfile(null)
+    }
+
+    // Caller holds profileLock. Bumping the generation discards every refresh and playback
+    // resolution started for the previous profile/account, cache restore included.
+    private fun resetProfile(profileId: Int?) {
+        profileGeneration++
+        this.profileId = profileId
+        loadedConnectionKeys = emptyList()
+        restoredConnectionKeys = emptyList()
+        providerSavedAt = emptyMap()
+        _uiState.value = CloudLibraryUiState()
+    }
+
+    private fun currentGeneration(): Long = synchronized(profileLock) { profileGeneration }
 
     fun ensureLoaded() {
         DebridSettingsRepository.ensureLoaded()
@@ -136,6 +163,11 @@ object CloudLibraryRepository {
             _uiState.value = CloudLibraryUiState(isLoaded = true, isEnabled = false)
             return
         }
+        val generation = beginRefresh()
+        scope.launch { refreshForCurrentProfile(generation, cachedKeys) }
+    }
+
+    private fun beginRefresh(): Long = synchronized(profileLock) {
         _uiState.update { current ->
             current.copy(
                 isEnabled = true,
@@ -143,26 +175,48 @@ object CloudLibraryRepository {
                 providers = current.providers.map { it.copy(isLoading = true, errorMessage = null) },
             )
         }
-        scope.launch {
-            val reuseFresh = cachedKeys != null
-            if (cachedKeys != null) {
-                restoreCachedState(cachedKeys)
-            }
-            val previous = _uiState.value
-            val now = Clock.System.now().toEpochMilliseconds()
-            val reused = mutableSetOf<String>()
-            val refreshed = store.refresh { providerId ->
-                if (!reuseFresh || !isWebDavProviderId(providerId)) return@refresh null
-                val savedAt = providerSavedAt[providerId] ?: return@refresh null
-                if (now - savedAt !in 0 until WebDavCacheMaxAgeMs) return@refresh null
-                previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
-                    ?.items
-                    ?.also { reused += providerId }
-            }.keepingItemsOnFailure(previous)
-            loadedConnectionKeys = connectedCloudConnectionKeys()
-            _uiState.value = refreshed
-            saveCache(refreshed, now, reused)
+        profileGeneration
+    }
+
+    /**
+     * Returns an empty library when the profile changed meanwhile, as the items belong to the old
+     * one. The WebDAV cache restore/reuse and the cache save are tied to the same generation, so
+     * nothing from the previous profile is published or persisted under the next one.
+     */
+    private suspend fun refreshForCurrentProfile(
+        generation: Long,
+        cachedKeys: List<CloudConnectionKey>? = null,
+    ): CloudLibraryUiState {
+        val reuseFresh = cachedKeys != null
+        if (cachedKeys != null) {
+            restoreCachedState(cachedKeys, generation)
         }
+        val previous = _uiState.value
+        val savedAtSnapshot = synchronized(profileLock) { providerSavedAt }
+        val now = Clock.System.now().toEpochMilliseconds()
+        val reused = mutableSetOf<String>()
+        val refreshed = store.refresh { providerId ->
+            if (!reuseFresh || !isWebDavProviderId(providerId)) return@refresh null
+            val savedAt = savedAtSnapshot[providerId] ?: return@refresh null
+            if (now - savedAt !in 0 until WebDavCacheMaxAgeMs) return@refresh null
+            previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
+                ?.items
+                ?.also { reused += providerId }
+        }.keepingItemsOnFailure(previous)
+        val published = synchronized(profileLock) {
+            if (generation != profileGeneration) return@synchronized null
+            loadedConnectionKeys = connectedCloudConnectionKeys()
+            providerSavedAt = refreshed.providers.associate { provider ->
+                val id = provider.providerId
+                id to if (id in reused) savedAtSnapshot[id] ?: now
+                else if (provider.errorMessage == null) now
+                else savedAtSnapshot[id] ?: 0L
+            }
+            _uiState.value = refreshed
+            loadedConnectionKeys to providerSavedAt
+        } ?: return CloudLibraryUiState()
+        CloudLibraryCacheStore.save(published.first.cacheSignature(), refreshed.providers, published.second)
+        return refreshed
     }
 
     suspend fun findPlaybackTargetForProgress(
@@ -207,7 +261,7 @@ object CloudLibraryRepository {
 
         val connectedKeys = connectedCloudConnectionKeys()
         if (connectedKeys != loadedConnectionKeys && connectedKeys != restoredConnectionKeys) {
-            restoreCachedState(connectedKeys)
+            restoreCachedState(connectedKeys, currentGeneration())
         }
 
         _uiState.value.findPlaybackTargetForProgress(
@@ -215,7 +269,7 @@ object CloudLibraryRepository {
             videoId = videoId,
         )?.let { target -> return CloudLibraryPlaybackTargetLookupResult.Found(target) }
 
-        val refreshed = refreshNow()
+        val refreshed = refreshForCurrentProfile(beginRefresh())
         val refreshedTarget = refreshed.findPlaybackTargetForProgress(
             contentId = contentId,
             videoId = videoId,
@@ -235,11 +289,17 @@ object CloudLibraryRepository {
         if (!DebridSettingsRepository.snapshot().cloudLibraryEnabled) {
             return CloudLibraryPlaybackResult.Failed(getString(Res.string.cloud_library_playback_disabled))
         }
+        val generation = currentGeneration()
         val result = store.resolvePlayback(item, file)
-        if (result is CloudLibraryPlaybackResult.Success) {
-            rememberResolvedPlaybackUrl(item = item, file = file, url = result.url)
+        return synchronized(profileLock) {
+            if (generation != profileGeneration) {
+                return@synchronized CloudLibraryPlaybackResult.MissingCredentials
+            }
+            if (result is CloudLibraryPlaybackResult.Success) {
+                rememberResolvedPlaybackUrl(item = item, file = file, url = result.url)
+            }
+            result
         }
-        return result
     }
 
     private fun rememberResolvedPlaybackUrl(
@@ -272,48 +332,27 @@ object CloudLibraryRepository {
             )
         }.sortedBy { it.providerId }
 
-    private suspend fun refreshNow(): CloudLibraryUiState {
-        _uiState.update { current ->
-            current.copy(
-                isEnabled = true,
-                isRefreshing = true,
-                providers = current.providers.map { it.copy(isLoading = true, errorMessage = null) },
-            )
-        }
-        val previous = _uiState.value
-        val refreshed = store.refresh().keepingItemsOnFailure(previous)
-        loadedConnectionKeys = connectedCloudConnectionKeys()
-        _uiState.value = refreshed
-        saveCache(refreshed, Clock.System.now().toEpochMilliseconds(), emptySet())
-        return refreshed
-    }
-
-    private fun saveCache(state: CloudLibraryUiState, now: Long, reused: Set<String>) {
-        providerSavedAt = state.providers.associate { provider ->
-            val id = provider.providerId
-            id to if (id in reused) providerSavedAt[id] ?: now else if (provider.errorMessage == null) now else providerSavedAt[id] ?: 0L
-        }
-        CloudLibraryCacheStore.save(loadedConnectionKeys.cacheSignature(), state.providers, providerSavedAt)
-    }
-
-    private suspend fun restoreCachedState(keys: List<CloudConnectionKey>) {
+    private suspend fun restoreCachedState(keys: List<CloudConnectionKey>, generation: Long) {
         if (keys.isEmpty()) return
         val webDavProviders = WebDavRepository.credentials().associate { it.provider.id to it.provider }
         val cached = withContext(Dispatchers.Default) {
             CloudLibraryCacheStore.load(keys.cacheSignature()) { providerId -> webDavProviders[providerId] }
         } ?: return
         val cachedProviders = cached.providers
-        if (connectedCloudConnectionKeys() != keys) return
-        providerSavedAt = cached.savedAtEpochMs
-        restoredConnectionKeys = keys
-        _uiState.update { current ->
-            current.copy(
-                isLoaded = true,
-                isEnabled = true,
-                providers = cachedProviders.map { providerState ->
-                    providerState.copy(isLoading = current.isRefreshing)
-                },
-            )
+        synchronized(profileLock) {
+            if (generation != profileGeneration) return@synchronized
+            if (connectedCloudConnectionKeys() != keys) return@synchronized
+            providerSavedAt = cached.savedAtEpochMs
+            restoredConnectionKeys = keys
+            _uiState.update { current ->
+                current.copy(
+                    isLoaded = true,
+                    isEnabled = true,
+                    providers = cachedProviders.map { providerState ->
+                        providerState.copy(isLoading = current.isRefreshing)
+                    },
+                )
+            }
         }
     }
 

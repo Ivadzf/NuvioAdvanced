@@ -13,8 +13,11 @@ import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.catalog.CatalogRepository
+import com.nuvio.app.features.cloud.CloudLibraryRepository
+import com.nuvio.app.features.cloud.WebDavRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
@@ -147,6 +150,11 @@ internal object LocalAccountDataCleaner {
         try {
             wipeStorage()
         } finally {
+            // Even when the storage wipe fails, the signed-out account's keys and cloud items
+            // must not stay in memory for the next account.
+            DebridSettingsRepository.clearLocalState()
+            CloudLibraryRepository.clearLocalState()
+            WebDavRepository.clearLocalState()
             ContinueWatchingEnrichmentCache.clearLocalState()
         }
     }

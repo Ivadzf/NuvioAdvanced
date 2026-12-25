@@ -66,6 +66,15 @@ object WebDavRepository {
         return loaded
     }
 
+    fun onProfileChanged() {
+        reload()
+    }
+
+    /** Forgets the signed-out account's connections in memory; the next use reads the storage again. */
+    fun clearLocalState() {
+        _connections.value = emptyList()
+    }
+
     fun connection(providerId: String): WebDavConnection? =
         reload().firstOrNull { it.providerId.equals(providerId, ignoreCase = true) }
 
