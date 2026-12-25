@@ -1,11 +1,12 @@
 // Nuvio Advanced versioning: MARKETING_VERSION is the public versionName;
 // CURRENT_PROJECT_VERSION is the Android versionCode, major*10000+minor*100+patch
 // (1.0.0 = 10000, 1.0.1 = 10001, 1.1.0 = 10100). It must only ever increase.
-// Exception: 10002/10003 are rebuilds of 1.0.1 for the profile-entry
+// Exception: 10002-10004 are rebuilds of 1.0.1 for the profile-entry
 // crash (the installed 10001 build crashed on entering a profile and
 // Android blocks downgrade, so fixes must ship with a higher
 // versionCode to install over it without losing data/logs) -- outside
 // the scheme above out of necessity. 10003 adds a temporary
-// copy-log button on the profile selection screen.
-CURRENT_PROJECT_VERSION=10003
+// copy-log button on the profile selection screen; 10004 fixes the
+// root cause (static-init cycle in the video color presets).
+CURRENT_PROJECT_VERSION=10004
 MARKETING_VERSION=1.0.1

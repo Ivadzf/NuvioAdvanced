@@ -94,19 +94,37 @@ data class VideoColorSettings(
     }
 }
 
-enum class VideoColorPreset(val storageId: String, val values: VideoColorSettings?) {
-    Default("default", VideoColorSettings()),
+/**
+ * Valores crus de uma predefinição, sem preset/daltonismo.
+ *
+ * NÃO trocar por [VideoColorSettings]: o padrão de `preset` em
+ * [VideoColorSettings] é [VideoColorPreset.Default], então construir um
+ * VideoColorSettings dentro das entradas deste enum fecha um ciclo de
+ * inicialização estática — a entrada Default ainda é null quando o
+ * construtor lê o padrão, e o check de não-nulo do Kotlin derruba a
+ * classe inteira com NPE (crash ao entrar no perfil, 1.0.1 10001–10003:
+ * ExceptionInInitializerError via PlayerSettingsRepository).
+ */
+data class VideoColorPresetValues(
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val hueDegrees: Float = 0f,
+)
+
+enum class VideoColorPreset(val storageId: String, val values: VideoColorPresetValues?) {
+    Default("default", VideoColorPresetValues()),
     Vivid(
         "vivid",
-        VideoColorSettings(brightness = 0.02f, contrast = 1.15f, saturation = 1.35f),
+        VideoColorPresetValues(brightness = 0.02f, contrast = 1.15f, saturation = 1.35f),
     ),
     Cinema(
         "cinema",
-        VideoColorSettings(brightness = -0.08f, contrast = 1.05f, saturation = 0.82f),
+        VideoColorPresetValues(brightness = -0.08f, contrast = 1.05f, saturation = 0.82f),
     ),
     BlackAndWhite(
         "bw",
-        VideoColorSettings(saturation = 0f),
+        VideoColorPresetValues(saturation = 0f),
     ),
     /** Só aparece como estado depois de mexer num slider; não é selecionável. */
     Custom("custom", null),

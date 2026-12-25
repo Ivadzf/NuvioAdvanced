@@ -27,6 +27,19 @@ class PlayerVideoColorTest {
     }
 
     @Test
+    fun presetEnumAndSettingsInitializeWithoutCycle() {
+        // Regressão do crash ao entrar no perfil (1.0.1 10001–10003): as
+        // entradas do enum construíam VideoColorSettings, cujo padrão de
+        // preset lê VideoColorPreset.Default ainda null na inicialização
+        // estática. Tocar nas duas classes tem que ser seguro em qualquer
+        // ordem; os valores da predefinição são crus, sem settings dentro.
+        assertEquals(VideoColorPreset.Default, VideoColorSettings.Default.preset)
+        assertEquals(VideoColorPresetValues(), VideoColorPreset.Default.values)
+        assertEquals(0f, VideoColorPreset.BlackAndWhite.values?.saturation)
+        assertEquals(null, VideoColorPreset.Custom.values)
+    }
+
+    @Test
     fun presetsApplyValuesAndSliderLeavesPreset() {
         val vivid = VideoColorSettings.Default.withPreset(VideoColorPreset.Vivid)
         assertEquals(VideoColorPreset.Vivid, vivid.preset)
