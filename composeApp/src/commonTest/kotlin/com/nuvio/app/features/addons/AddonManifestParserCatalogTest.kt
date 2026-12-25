@@ -72,4 +72,50 @@ class AddonManifestParserCatalogTest {
 
         assertEquals(listOf("genre"), catalog.extraRequired)
     }
+
+    @Test
+    fun `ignores behaviorHints that are not an object`() {
+        listOf("null", "[]", "\"yes\"").forEach { behaviorHints ->
+            val manifest = AddonManifestParser.parse(
+                manifestUrl = "https://example.test/manifest.json",
+                payload = """
+                    {
+                      "id": "test.addon", "name": "Test", "version": "1.0.0",
+                      "resources": ["stream"], "types": ["movie"], "behaviorHints": $behaviorHints
+                    }
+                """.trimIndent(),
+            )
+
+            assertEquals(AddonBehaviorHints(), manifest.behaviorHints)
+        }
+    }
+
+    @Test
+    fun `null and wrongly typed optional fields do not fail the manifest`() {
+        val manifest = AddonManifestParser.parse(
+            manifestUrl = "https://example.test/manifest.json",
+            payload = """
+                {
+                  "id": "test.addon", "name": "Test", "version": "1.0.0",
+                  "description": null, "logo": {"url": "x"},
+                  "resources": ["stream", null, {"name": "meta", "types": [null, "movie"], "idPrefixes": null}],
+                  "types": ["movie", null, {"x": 1}], "idPrefixes": null,
+                  "catalogs": [null, {
+                    "type": "movie", "id": "top", "name": null,
+                    "extra": [null, {"name": "genre", "isRequired": null, "options": null, "optionsLimit": {}}]
+                  }],
+                  "behaviorHints": {"configurable": null, "adult": "yes"}
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals("", manifest.description)
+        assertNull(manifest.logoUrl)
+        assertEquals(listOf("stream", "meta"), manifest.resources.map { it.name })
+        assertEquals(listOf("movie"), manifest.types)
+        assertEquals(1, manifest.catalogs.size)
+        assertEquals("top", manifest.catalogs.single().name)
+        assertEquals(1, manifest.catalogs.single().extra.size)
+        assertEquals(AddonBehaviorHints(), manifest.behaviorHints)
+    }
 }

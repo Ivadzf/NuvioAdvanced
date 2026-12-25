@@ -87,14 +87,23 @@ internal object StreamSourceLoader {
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
 
+        val alternateStreamVideoId = resolveAlternateStreamVideoId(
+            type = type,
+            videoId = videoId,
+        )
         val streamAddons = installedAddons.mapNotNull { addon ->
             val manifest = addon.manifest ?: return@mapNotNull null
-            if (!manifest.supportsStream(type, videoId)) return@mapNotNull null
+            val streamVideoId = manifest.streamRequestVideoId(
+                type = type,
+                videoId = videoId,
+                alternateVideoId = alternateStreamVideoId,
+            ) ?: return@mapNotNull null
 
             InstalledStreamAddonTarget(
                 addonName = addon.displayTitle.ifBlank { manifest.name },
                 addonId = addon.streamAddonInstanceId(manifest.id),
                 manifest = manifest,
+                streamVideoId = streamVideoId,
             )
         }
 
@@ -299,7 +308,12 @@ internal object StreamSourceLoader {
         val sources =
             targets.streamAddons.filter { includeAddon(it.addonName) }.map { addon ->
                 StreamSource(addon.addonName, addon.addonId) {
-                    val group = fetchAddonGroup(addon, type, videoId, forceRefresh = false)
+                    val group = fetchAddonGroup(
+                        addon,
+                        type,
+                        addon.streamVideoId.ifBlank { videoId },
+                        forceRefresh = false,
+                    )
                     checkDebridCache(group, targets.streamAddonIds)
                 }
             } + targets.pluginProviderGroups.flatMap { providerGroup ->

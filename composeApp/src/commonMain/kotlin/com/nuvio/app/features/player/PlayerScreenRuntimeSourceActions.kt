@@ -288,7 +288,7 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
         return
     }
     val leavingPlaceholder = isShortPlaceholderDuration(playbackSnapshot.durationMs)
-    val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    val reachedPositionMs = reachedPositionMs()
     flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.
@@ -322,15 +322,14 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
     if (!leavingPlaceholder) {
-        activeInitialPositionMs = currentPositionMs
-        activeInitialProgressFraction = null
+        continueFrom(reachedPositionMs)
     }
     showSourcesPanel = false
     controlsVisible = true
     InAppLogger.info(
         "Player/P2P",
         "switch source hash=$infoHash fileIdx=${stream.p2pFileIdx ?: -1} filename=${stream.behaviorHints.filename.orEmpty()} " +
-            "trackers=${stream.p2pTrackers.size} resumeMs=$currentPositionMs addon=${stream.addonName} stream=${stream.streamLabel}",
+            "trackers=${stream.p2pTrackers.size} resumeMs=$activeInitialPositionMs addon=${stream.addonName} stream=${stream.streamLabel}",
     )
 }
 
@@ -547,7 +546,7 @@ internal fun PlayerScreenRuntime.switchToSource(
         return
     }
     val leavingPlaceholder = isShortPlaceholderDuration(playbackSnapshot.durationMs)
-    val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    val reachedPositionMs = reachedPositionMs()
     // Escolha manual vence um fallback em andamento e ganha tentativas
     // novas; as fontes ja tentadas na sessao continuam fora (sem loop).
     sourceFallbackJob?.cancel()
@@ -582,8 +581,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     currentStreamFilename = stream.behaviorHints.filename
     currentStreamInfoHash = stream.infoHash
     if (!leavingPlaceholder) {
-        activeInitialPositionMs = currentPositionMs
-        activeInitialProgressFraction = null
+        continueFrom(reachedPositionMs)
     }
     showSourcesPanel = false
     controlsVisible = true
@@ -609,8 +607,7 @@ internal fun PlayerScreenRuntime.useStreamAsAudio(stream: StreamItem) {
         controlsVisible = true
         return
     }
-    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
-    activeInitialProgressFraction = null
+    continueFrom(reachedPositionMs())
     activeSourceAudioUrl = url
     activeAudioStreamLabel = listOf(stream.addonName, stream.streamLabel)
         .filter { it.isNotBlank() }
@@ -637,8 +634,7 @@ internal fun PlayerScreenRuntime.clearExternalAudioSource() {
         setAudioDelay(previousDelayMs)
         delayBeforeExternalAudioSyncMs = null
     }
-    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
-    activeInitialProgressFraction = null
+    continueFrom(reachedPositionMs())
     activeSourceAudioUrl = null
     activeAudioStreamLabel = null
     showSourcesPanel = false

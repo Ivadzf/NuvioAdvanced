@@ -160,6 +160,7 @@ import com.nuvio.app.features.shuffle.ShuffleSurface
 import com.nuvio.app.features.shuffle.rememberShuffleSave
 import com.nuvio.app.features.shuffle.shufflePrimaryAction
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.streams.alternateStreamVideoId
 import com.nuvio.app.features.streams.rememberPlaybackAvailability
 import com.nuvio.app.features.streams.StreamAutoPlayPolicy
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
@@ -818,6 +819,9 @@ fun MetaDetailsScreen(
                     }
                 }
                 val primaryVideoId = seriesStreamVideoId ?: seriesAction?.videoId ?: meta.id
+                val primaryAlternateStreamVideoId = remember(meta.id, meta.imdbId, meta.type, primaryVideoId) {
+                    meta.alternateStreamVideoId(meta.type, primaryVideoId, parentMetaId = meta.id)
+                }
                 val shufflePoolEmpty = shuffleSettings.enabled && seriesAction == null
                 val isPrimaryPlayEnabled = shufflePoolEmpty || playbackAvailability.canPlay(
                     type = meta.type,
@@ -825,6 +829,7 @@ fun MetaDetailsScreen(
                     parentMetaId = meta.id,
                     seasonNumber = seriesAction?.seasonNumber,
                     episodeNumber = seriesAction?.episodeNumber,
+                    alternateVideoId = primaryAlternateStreamVideoId,
                 )
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
@@ -970,7 +975,10 @@ fun MetaDetailsScreen(
                 val manualPlayHandler = onPlayManually
                 val showManualPlayOption = manualPlayHandler != null && StreamAutoPlayPolicy.isEffectivelyEnabled(playerSettingsUiState)
                 val onPrimaryPlayLongClick: (() -> Unit)? = manualPlayHandler
-                    ?.takeIf { !shufflePoolEmpty && showManualPlayOption && playbackAvailability.canStream(meta.type, primaryVideoId) }
+                    ?.takeIf {
+                        !shufflePoolEmpty && showManualPlayOption &&
+                            playbackAvailability.canStream(meta.type, primaryVideoId, primaryAlternateStreamVideoId)
+                    }
                     ?.let { manualPlay ->
                         {
                             stopHeroTrailerForNavigation()
@@ -1388,7 +1396,7 @@ fun MetaDetailsScreen(
                                             }
                                         },
                                         onLoadMoreComments = {
-                                            detailsScope.launch {
+                                            if (!isCommentsLoadingMore) detailsScope.launch {
                                                 isCommentsLoadingMore = true
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
@@ -1398,7 +1406,10 @@ fun MetaDetailsScreen(
                                                     comments = comments + newComments
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { }
+                                                } catch (_: Exception) {
+                                                    // The row asks again while more pages are left, so stop here.
+                                                    commentsPageCount = commentsCurrentPage
+                                                }
                                                 isCommentsLoadingMore = false
                                             }
                                         },
@@ -1823,7 +1834,11 @@ fun MetaDetailsScreen(
                                     if (nextIndex < comments.size) {
                                         selectedComment = comments[nextIndex]
                                     }
-                                    if (nextIndex >= comments.size - 3 && commentsCurrentPage < commentsPageCount) {
+                                    if (
+                                        nextIndex >= comments.size - 3 &&
+                                        commentsCurrentPage < commentsPageCount &&
+                                        !isCommentsLoadingMore
+                                    ) {
                                         detailsScope.launch {
                                             isCommentsLoadingMore = true
                                             try {
@@ -1834,7 +1849,9 @@ fun MetaDetailsScreen(
                                                 comments = comments + newComments
                                                 commentsCurrentPage = result.currentPage
                                                 commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
+                                            } catch (_: Exception) {
+                                                commentsPageCount = commentsCurrentPage
+                                            }
                                             isCommentsLoadingMore = false
                                         }
                                     }
@@ -2022,7 +2039,11 @@ fun MetaDetailsScreen(
                     if (
                         onPlayManually != null &&
                         StreamAutoPlayPolicy.isEffectivelyEnabled(playerSettingsUiState) &&
-                        playbackAvailability.canStream(meta.type, selectedEpisode.id)
+                        playbackAvailability.canStream(
+                            meta.type,
+                            selectedEpisode.id,
+                            meta.alternateStreamVideoId(meta.type, selectedEpisode.id, parentMetaId = meta.id),
+                        )
                     ) {
                         add(
                             PosterZoomOverlayAction(

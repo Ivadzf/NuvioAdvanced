@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 
 object TmdbService {
     private val log = Logger.withTag("TmdbService")
@@ -15,6 +16,10 @@ object TmdbService {
     private val imdbToTmdbCache = linkedMapOf<String, String>()
     private val tmdbToImdbCache = linkedMapOf<String, String>()
     private val cacheMutex = Mutex()
+
+    /** Lock-free copy of [tmdbToImdbCache] for callers that cannot suspend. */
+    @Volatile
+    private var tmdbToImdbSnapshot: Map<String, String> = emptyMap()
     private const val MaxSavedImdbIds = 2000
     private var savedImdbIdsLoaded = false
 
@@ -73,10 +78,30 @@ object TmdbService {
         cacheMutex.withLock {
             tmdbToImdbCache[cacheKey] = imdbId
             imdbToTmdbCache["$imdbId:${normalizeMediaType(mediaType)}"] = tmdbId.toString()
+            tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
             saveImdbIds()
         }
         InAppLogger.info("Metadata/TMDB", "tmdbToImdb tmdbId=$tmdbId type=${normalizeMediaType(mediaType)} imdb=$imdbId")
         return imdbId
+    }
+
+    /**
+     * The cached TMDB -> IMDb mapping, for callers that cannot suspend. Loads the ids saved on
+     * earlier launches on first use when the cache lock is free; a contended lock just answers
+     * from the snapshot instead of blocking a UI or search path.
+     */
+    fun cachedTmdbToImdb(tmdbId: Int, mediaType: String): String? {
+        val cacheKey = "$tmdbId:${normalizeMediaType(mediaType)}"
+        tmdbToImdbSnapshot[cacheKey]?.let { return it }
+        if (cacheMutex.tryLock()) {
+            try {
+                loadSavedImdbIds()
+                tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
+            } finally {
+                cacheMutex.unlock()
+            }
+        }
+        return tmdbToImdbSnapshot[cacheKey]
     }
 
     /** Called with [cacheMutex] held: fills the in-memory cache with the ids saved on earlier launches. */
@@ -128,6 +153,7 @@ object TmdbService {
             cacheMutex.withLock {
                 imdbToTmdbCache[cacheKey] = resultId
                 tmdbToImdbCache["$resultId:$normalizedType"] = imdbId
+                tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
             }
             InAppLogger.info("Metadata/TMDB", "imdbToTmdb imdb=$imdbId type=$normalizedType tmdb=$resultId")
         } else {

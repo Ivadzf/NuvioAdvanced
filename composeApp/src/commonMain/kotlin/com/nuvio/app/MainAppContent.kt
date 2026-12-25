@@ -194,6 +194,7 @@ import com.nuvio.app.features.settings.MetaScreenSettingsScreen
 import com.nuvio.app.features.settings.PluginsSettingsScreen
 import com.nuvio.app.features.settings.PluginProviderTestScreen
 import com.nuvio.app.features.plugins.PluginProviderTestNavigator
+import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.settings.SupportersContributorsSettingsScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.firstVisibleMenuTab
@@ -203,6 +204,7 @@ import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamAutoPlayPolicy
 import com.nuvio.app.features.streams.StreamLaunch
 import com.nuvio.app.features.streams.PlaybackAvailability
+import com.nuvio.app.features.streams.resolveAlternateStreamVideoId
 import com.nuvio.app.features.streams.rememberPlaybackAvailability
 import com.nuvio.app.features.streams.StreamLaunchStore
 import com.nuvio.app.features.streams.StreamsRepository
@@ -346,7 +348,12 @@ internal fun MainAppContent(
         var pickerError by remember { mutableStateOf<String?>(null) }
         var pendingTrackingRemoval by remember { mutableStateOf<PendingTrackingMembershipRemoval?>(null) }
         val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
-        remember { AddonRepository.initialize() }
+        remember {
+            AddonRepository.initialize()
+            if (AppFeaturePolicy.pluginsEnabled) {
+                PluginRepository.initialize()
+            }
+        }
         val librarySourceMode by remember {
             LibraryRepository.ensureLoaded()
             LibraryRepository.uiState
@@ -1311,7 +1318,16 @@ internal fun MainAppContent(
 
             val isPartyMedia = PartyRepository.state.value.party?.media?.key ==
                 partyMediaKey(parentMetaType, parentMetaId, seasonNumber, episodeNumber)
-            if (!isPartyMedia && !PlaybackAvailability.current().canPlay(type, videoId, parentMetaId, seasonNumber, episodeNumber)) {
+            if (
+                !isPartyMedia && !PlaybackAvailability.current().canPlay(
+                    type,
+                    videoId,
+                    parentMetaId,
+                    seasonNumber,
+                    episodeNumber,
+                    resolveAlternateStreamVideoId(type, videoId, parentMetaId),
+                )
+            ) {
                 NuvioToastController.show(playbackUnavailableMessage)
                 return
             }
@@ -1556,11 +1572,16 @@ internal fun MainAppContent(
                 parentMetaId = item.parentMetaId,
                 seasonNumber = item.seasonNumber,
                 episodeNumber = item.episodeNumber,
+                alternateVideoId = resolveAlternateStreamVideoId(item.parentMetaType, item.videoId, item.parentMetaId),
             )
 
         fun canSelectContinueWatchingStreams(item: ContinueWatchingItem): Boolean =
             !item.isCloudLibraryContinueWatchingItem() &&
-                playbackAvailability.canStream(item.parentMetaType, item.videoId)
+                playbackAvailability.canStream(
+                    item.parentMetaType,
+                    item.videoId,
+                    resolveAlternateStreamVideoId(item.parentMetaType, item.videoId, item.parentMetaId),
+                )
 
         val openContinueWatching: (ContinueWatchingItem, Boolean, Boolean) -> Unit = { item, manualSelection, startFromBeginning ->
             resumePromptItem = null

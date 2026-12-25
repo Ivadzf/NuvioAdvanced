@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.addons_manifest_missing_field
 import org.jetbrains.compose.resources.getString
@@ -45,7 +44,7 @@ internal object AddonManifestParser {
         defaultTypes: List<String>,
         defaultPrefixes: List<String>,
     ): List<AddonResource> =
-        array("resources").map { resource ->
+        array("resources").mapNotNull { resource ->
             when (resource) {
                 is JsonPrimitive -> AddonResource(
                     name = resource.contentOrNull.orEmpty(),
@@ -53,32 +52,33 @@ internal object AddonManifestParser {
                     idPrefixes = defaultPrefixes,
                 )
 
-                else -> {
-                    val obj = resource.jsonObject
-                    AddonResource(
-                        name = obj.requiredString("name"),
-                        types = obj.stringList("types").ifEmpty { defaultTypes },
-                        idPrefixes = obj.stringList("idPrefixes").ifEmpty { defaultPrefixes },
-                    )
-                }
+                // A null or non-object entry is skipped, not a reason to reject the whole manifest.
+                is JsonObject -> AddonResource(
+                    name = resource.requiredString("name"),
+                    types = resource.stringList("types").ifEmpty { defaultTypes },
+                    idPrefixes = resource.stringList("idPrefixes").ifEmpty { defaultPrefixes },
+                )
+
+                else -> null
             }
         }.filter { it.name.isNotBlank() }
 
     private fun JsonObject.catalogs(): List<AddonCatalog> =
-        array("catalogs").map { catalogElement ->
-            val catalog = catalogElement.jsonObject
+        array("catalogs").mapNotNull { catalogElement ->
+            val catalog = catalogElement as? JsonObject ?: return@mapNotNull null
             AddonCatalog(
                 type = catalog.requiredString("type"),
                 id = catalog.requiredString("id"),
                 name = catalog.optionalString("name").orEmpty().ifBlank { catalog.requiredString("id") },
                 extra = catalog.array("extra").mapNotNull { extraElement ->
-                    extraElement.jsonObject.optionalString("name")?.takeIf { it.isNotBlank() }?.let { name ->
+                    val extra = extraElement as? JsonObject ?: return@mapNotNull null
+                    extra.optionalString("name")?.takeIf { it.isNotBlank() }?.let { name ->
                         AddonExtraProperty(
                             name = name,
-                            isRequired = extraElement.jsonObject.boolean("isRequired"),
-                            options = extraElement.jsonObject.stringList("options"),
-                            optionsLimit = extraElement.jsonObject.int("optionsLimit"),
-                            defaultValue = extraElement.jsonObject.primitiveContent("default")
+                            isRequired = extra.boolean("isRequired"),
+                            options = extra.stringList("options"),
+                            optionsLimit = extra.int("optionsLimit"),
+                            defaultValue = extra.primitiveContent("default")
                                 ?.trim()
                                 ?.takeIf { it.isNotBlank() },
                         )
@@ -92,7 +92,7 @@ internal object AddonManifestParser {
         }
 
     private fun JsonObject.behaviorHints(): AddonBehaviorHints {
-        val hints = this["behaviorHints"]?.jsonObject ?: return AddonBehaviorHints()
+        val hints = this["behaviorHints"] as? JsonObject ?: return AddonBehaviorHints()
         return AddonBehaviorHints(
             configurable = hints.boolean("configurable"),
             configurationRequired = hints.boolean("configurationRequired"),
@@ -108,18 +108,18 @@ internal object AddonManifestParser {
             )
 
     private fun JsonObject.optionalString(name: String): String? =
-        this[name]?.jsonPrimitive?.contentOrNull
+        (this[name] as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.stringList(name: String): List<String> =
         array(name).mapNotNull { element ->
-            element.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+            (element as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         }
 
     private fun JsonObject.array(name: String): JsonArray =
         (this[name] as? JsonArray) ?: JsonArray(emptyList())
 
     private fun JsonObject.boolean(name: String): Boolean =
-        this[name]?.jsonPrimitive?.booleanOrNull == true
+        (this[name] as? JsonPrimitive)?.booleanOrNull == true
 
     /** String or number content of a primitive field. Booleans, null and non-primitives give null. */
     private fun JsonObject.primitiveContent(name: String): String? =
@@ -128,7 +128,7 @@ internal object AddonManifestParser {
             ?.contentOrNull
 
     private fun JsonObject.int(name: String): Int? =
-        this[name]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        (this[name] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
 }
 
 private fun String.resolveAgainstManifest(manifestUrl: String): String =
