@@ -81,6 +81,22 @@ internal object VersionUtils {
     fun isRemoteNewer(remote: String?, local: String?): Boolean {
         val remoteVersion = parse(remote) ?: return false
         val localVersion = parse(local) ?: return false
+        if (isAdvancedStableAfterInheritedBeta(remoteVersion, localVersion)) return true
         return remoteVersion > localVersion
     }
+
+    // Builds before the first Advanced release carried the Enhanced base
+    // version (1.1.0-beta.*). The Advanced line restarted at 1.0.0, which
+    // semver ranks below that beta, so without this bridge existing installs
+    // would never be offered the 1.0.x stable releases. Only the inherited
+    // 1.1.0 prerelease line is bridged; later Advanced prereleases compare
+    // normally and are never offered a downgrade to 1.0.x.
+    private fun isAdvancedStableAfterInheritedBeta(
+        remote: SemanticVersion,
+        local: SemanticVersion
+    ): Boolean =
+        local.major == 1L && local.minor == 1L && local.patch == 0L &&
+            local.prerelease.isNotEmpty() &&
+            remote.major == 1L && remote.minor == 0L &&
+            remote.prerelease.isEmpty()
 }

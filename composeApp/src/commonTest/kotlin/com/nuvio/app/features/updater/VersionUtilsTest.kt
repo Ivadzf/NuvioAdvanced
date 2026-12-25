@@ -47,4 +47,16 @@ class VersionUtilsTest {
     fun `current beta naming is recognized as prerelease`() {
         assertTrue(VersionUtils.isPrerelease("0.8.12-beta"))
     }
+
+    @Test
+    fun `advanced 1_0 stable is newer than inherited enhanced beta`() {
+        assertTrue(VersionUtils.isRemoteNewer("1.0.0", "1.1.0-beta.10"))
+        assertTrue(VersionUtils.isRemoteNewer("v1.0.1", "1.1.0-beta.10"))
+    }
+
+    @Test
+    fun `inherited beta bridge does not offer downgrades later`() {
+        assertFalse(VersionUtils.isRemoteNewer("1.0.0", "1.2.0-beta.1"))
+        assertFalse(VersionUtils.isRemoteNewer("1.0.0-beta.1", "1.1.0-beta.10"))
+    }
 }
