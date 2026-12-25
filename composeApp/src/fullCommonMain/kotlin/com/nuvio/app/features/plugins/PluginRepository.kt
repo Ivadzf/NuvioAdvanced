@@ -14,6 +14,7 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -394,16 +395,24 @@ actual object PluginRepository {
             mediaType = mediaType,
         )
 
-        return runCatching {
-            PluginRuntime.executePlugin(
-                code = scraper.code,
-                tmdbId = resolvedTmdbId,
-                mediaType = jsPluginMediaType(normalizePluginType(mediaType), scraper.supportedTypes, season, episode),
-                season = season,
-                episode = episode,
-                scraperId = scraper.id,
-                respectSearchPause = respectSearchPause,
+        // Cancellation must propagate: swallowing it as a failure result kept a cancelled search
+        // reporting completions and hid the timeout/cancel from the caller (#3000).
+        return try {
+            Result.success(
+                PluginRuntime.executePlugin(
+                    code = scraper.code,
+                    tmdbId = resolvedTmdbId,
+                    mediaType = jsPluginMediaType(normalizePluginType(mediaType), scraper.supportedTypes, season, episode),
+                    season = season,
+                    episode = episode,
+                    scraperId = scraper.id,
+                    respectSearchPause = respectSearchPause,
+                ),
             )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Result.failure(error)
         }
     }
 

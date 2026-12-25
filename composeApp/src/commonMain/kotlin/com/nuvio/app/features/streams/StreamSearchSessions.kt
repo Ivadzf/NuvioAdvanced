@@ -344,49 +344,60 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     "Streams/PluginFetch",
                     "Executing scraper=${scraper.name} provider=${providerGroup.addonName} type=${targets.type} id=${targets.videoId} season=${targets.season ?: -1} episode=${targets.episode ?: -1}",
                 )
-                val completion = pluginSlots.withSlot {
-                    if (skipPlugins()) {
-                        return@withSlot StreamLoadCompletion.PluginScraper(
-                            addonId = providerGroup.addonId,
-                            streams = emptyList(),
-                            error = null,
-                        )
-                    }
-                    PluginRepository.executeScraper(
-                        scraper = scraper,
-                        tmdbId = pluginContentId(
-                            videoId = targets.videoId,
-                            season = targets.season,
-                            episode = targets.episode,
-                        ),
-                        mediaType = targets.type,
-                        season = targets.season,
-                        episode = targets.episode,
-                    ).fold(
-                        onSuccess = { results ->
-                            InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
-                            StreamLoadCompletion.PluginScraper(
-                                addonId = providerGroup.addonId,
-                                streams = results.map { result ->
-                                    result.toStreamItem(
-                                        scraper = scraper,
-                                        addonName = providerGroup.addonName,
-                                        addonId = providerGroup.addonId,
-                                        includeScraperNameInSubtitle = false,
-                                    )
-                                },
-                                error = null,
-                            )
-                        },
-                        onFailure = { error ->
-                            log.w(error) { "Plugin scraper failed: ${scraper.name}" }
-                            InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}", error)
-                            StreamLoadCompletion.PluginScraper(
+                // One scraper throwing outside its Result (mapping, string lookup) must not cancel
+                // the coroutineScope siblings: that took every addon result down with it (#3000).
+                val completion = runCatchingUnlessCancelled {
+                    pluginSlots.withSlot {
+                        if (skipPlugins()) {
+                            return@withSlot StreamLoadCompletion.PluginScraper(
                                 addonId = providerGroup.addonId,
                                 streams = emptyList(),
-                                error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
+                                error = null,
                             )
-                        },
+                        }
+                        PluginRepository.executeScraper(
+                            scraper = scraper,
+                            tmdbId = pluginContentId(
+                                videoId = targets.videoId,
+                                season = targets.season,
+                                episode = targets.episode,
+                            ),
+                            mediaType = targets.type,
+                            season = targets.season,
+                            episode = targets.episode,
+                        ).fold(
+                            onSuccess = { results ->
+                                InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
+                                StreamLoadCompletion.PluginScraper(
+                                    addonId = providerGroup.addonId,
+                                    streams = results.map { result ->
+                                        result.toStreamItem(
+                                            scraper = scraper,
+                                            addonName = providerGroup.addonName,
+                                            addonId = providerGroup.addonId,
+                                            includeScraperNameInSubtitle = false,
+                                        )
+                                    },
+                                    error = null,
+                                )
+                            },
+                            onFailure = { error ->
+                                log.w(error) { "Plugin scraper failed: ${scraper.name}" }
+                                InAppLogger.warn("Streams/PluginFetch", "Scraper failed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}", error)
+                                StreamLoadCompletion.PluginScraper(
+                                    addonId = providerGroup.addonId,
+                                    streams = emptyList(),
+                                    error = error.message ?: getString(Res.string.streams_failed_to_load_scraper, scraper.name),
+                                )
+                            },
+                        )
+                    }
+                }.getOrElse { error ->
+                    InAppLogger.warn("Streams/PluginFetch", "Scraper crashed scraper=${scraper.name} provider=${providerGroup.addonName} error=${InAppLogger.throwableSummary(error)}", error)
+                    StreamLoadCompletion.PluginScraper(
+                        addonId = providerGroup.addonId,
+                        streams = emptyList(),
+                        error = error.message,
                     )
                 }
                 onCompletion(completion)

@@ -12,12 +12,16 @@ import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import `is`.xyz.mpv.MPV
+import com.nuvio.app.core.logging.InAppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -31,6 +35,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     protected val surfaceReady = CompletableDeferred<Unit>()
     protected val released = AtomicBoolean(false)
     private var destroyJob: Job? = null
+    private var fdWatchJob: Job? = null
     private var surfaceAttached = false
 
     protected abstract fun initOptions()
@@ -46,6 +51,32 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         mpv.setOptionString("idle", "yes")
         observeProperties()
         addView(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) createSurfaceView() else createTextureView())
+        startFdWatch()
+    }
+
+    // #2730 evidence: one redacted fd count a minute while this view lives (see MpvFdWatch).
+    // Listing /proc/self/fd opens one directory fd, so every sample carries the same +1.
+    private fun startFdWatch() {
+        if (fdWatchJob != null) return
+        fdWatchJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val startedAtMs = System.currentTimeMillis()
+            var baselineFdCount = -1
+            while (!released.get()) {
+                val fdCount = runCatching { File("/proc/self/fd").list()?.size }.getOrNull() ?: -1
+                if (baselineFdCount < 0) baselineFdCount = fdCount
+                val line = mpvFdWatchLine(
+                    fdCount = fdCount,
+                    baselineFdCount = baselineFdCount,
+                    elapsedMs = System.currentTimeMillis() - startedAtMs,
+                )
+                if (mpvFdWatchIsAlarming(fdCount, baselineFdCount)) {
+                    InAppLogger.warn("MPV/FdWatch", line)
+                } else {
+                    InAppLogger.info("MPV/FdWatch", line)
+                }
+                delay(MPV_FD_WATCH_INTERVAL_MS)
+            }
+        }
     }
 
     protected fun executeMpv(block: () -> Unit) {
@@ -87,6 +118,8 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun releaseMpv() {
         if (!released.compareAndSet(false, true)) return
+        fdWatchJob?.cancel()
+        fdWatchJob = null
         surfaceReady.cancel()
         destroyJob = mpvScope.launch {
             try {
