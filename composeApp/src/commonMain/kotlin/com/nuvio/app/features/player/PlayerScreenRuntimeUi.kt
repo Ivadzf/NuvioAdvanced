@@ -472,6 +472,22 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         checkAutoSubtitleRewindWatermark(snapshot.positionMs)
                         refreshAudioTracksIfChanged()
                         if (!snapshot.isLoading) initialLoadCompleted = true
+                        if (snapshot.isPlaying && !snapshot.isLoading) {
+                            noteEnginePlaying(currentPlaybackEngine(resolvedAutoEngine))
+                            // Frente 3: troca manual de motor deu certo.
+                            val manualRetry = manualEngineRetry
+                            if (manualRetry != null &&
+                                manualRetry.sourceIdentity == activePlaybackIdentity
+                            ) {
+                                manualEngineRetry = null
+                                InAppLogger.warn(
+                                    "Player/EngineRetry",
+                                    "manual engine retry succeeded from=${manualRetry.fromEngine.label} " +
+                                        "to=${manualRetry.toEngine.label} positionMs=${manualRetry.positionMs} " +
+                                        "live=$isLiveTvPlayback",
+                                )
+                            }
+                        }
                         if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
                         if (snapshot.isEnded) {
                             shouldPlay = false
@@ -480,6 +496,30 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     },
                     onError = { message ->
                         if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                        if (message != null) noteEngineFailure(currentPlaybackEngine(resolvedAutoEngine))
+                        // Frente 3: troca manual de motor pedida na tela de
+                        // erro e o outro motor tambem falhou na mesma fonte:
+                        // volta pra tela de erro dizendo que os dois
+                        // falharam. Sem loop e sem trocar de fonte por conta
+                        // propria — fallback/failover ja tiveram a chance
+                        // deles antes da tela aparecer.
+                        val manualRetry = manualEngineRetry
+                        if (message != null && manualRetry != null &&
+                            manualRetry.sourceIdentity == activePlaybackIdentity
+                        ) {
+                            manualEngineRetry = null
+                            InAppLogger.warn(
+                                "Player/EngineRetry",
+                                "manual engine retry failed from=${manualRetry.fromEngine.label} " +
+                                    "to=${manualRetry.toEngine.label} positionMs=${manualRetry.positionMs} " +
+                                    "live=$isLiveTvPlayback bothFailed=$bothEnginesFailedOnCurrentSource",
+                            )
+                            errorMessage = message
+                            scrubbingPositionMs = null
+                            controlsVisible = !playerControlsLocked
+                            removeFailedStreamFromCache()
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryRefreshExpiredLinkAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
@@ -1230,6 +1270,25 @@ private fun BoxScope.RenderPlaybackOverlays(
         onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
         onExitStillWatching = { exitFromStillWatching() },
         errorMessage = errorMessage,
+        // Frente 3: "Por que falhou?" so com evidencia + troca manual de
+        // motor na mesma fonte/posicao quando o outro motor pode abrir e
+        // ainda nao falhou nela. Cast nao oferece (quem toca e o destino).
+        errorExplanation = errorMessage?.let { message ->
+            explainPlaybackError(
+                message = message,
+                sourceUrl = if (activeTorrentInfoHash != null) {
+                    p2pResolvedSourceUrl
+                } else {
+                    activePlaybackSourceUrl ?: activeSourceUrl
+                },
+                hasRequestHeaders = activeSourceHeaders.isNotEmpty(),
+                deviceCodec = classifySourceFallbackError(message, activeStream) ==
+                    SourceFallbackErrorKind.DEVICE_CODEC,
+            )
+        },
+        errorRetryEngine = if (errorMessage != null) otherEngineRetryTarget() else null,
+        errorBothEnginesFailed = errorMessage != null && bothEnginesFailedOnCurrentSource,
+        onRetryOtherEngine = { retrySameSourceOnOtherEngine() },
             onDismissError = {
                 exitPlayer()
             },

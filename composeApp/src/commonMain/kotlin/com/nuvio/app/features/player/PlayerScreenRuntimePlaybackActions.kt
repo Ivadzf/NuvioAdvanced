@@ -903,6 +903,117 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     return true
 }
 
+/**
+ * Frente 3: motor que esta (ou estava) tocando a fonte atual, na mesma
+ * ordem de evidencia do failover automatico. Null quando nao da pra saber
+ * (ex.: Auto sem resolucao ainda) — a tela de erro nao oferece troca no
+ * escuro.
+ */
+internal fun PlayerScreenRuntime.currentPlaybackEngine(
+    resolvedAutoEngine: AndroidPlaybackEngine? = null,
+): AndroidPlaybackEngine? =
+    playerController?.playbackEngine
+        ?: playbackEngineOverride
+        ?: resolvedAutoEngine
+        ?: playerSettingsUiState.androidPlaybackEngine.takeIf { it != AndroidPlaybackEngine.Auto }
+
+/** Motores que ja falharam na fonte atual (conjunto de outra fonte nao conta). */
+internal val PlayerScreenRuntime.failedEnginesForCurrentSource: Set<AndroidPlaybackEngine>
+    get() = if (failedEnginesSourceIdentity == activePlaybackIdentity) failedEngines else emptySet()
+
+/** Os dois motores ja falharam nesta mesma fonte. */
+internal val PlayerScreenRuntime.bothEnginesFailedOnCurrentSource: Boolean
+    get() = failedEnginesForCurrentSource.containsAll(
+        listOf(AndroidPlaybackEngine.ExoPlayer, AndroidPlaybackEngine.Libmpv),
+    )
+
+internal fun PlayerScreenRuntime.noteEngineFailure(engine: AndroidPlaybackEngine?) {
+    if (engine == null || engine == AndroidPlaybackEngine.Auto) return
+    val identity = activePlaybackIdentity
+    failedEngines = if (failedEnginesSourceIdentity == identity) {
+        failedEngines + engine
+    } else {
+        setOf(engine)
+    }
+    failedEnginesSourceIdentity = identity
+}
+
+/** Motor que voltou a tocar sai do conjunto de falhados desta fonte. */
+internal fun PlayerScreenRuntime.noteEnginePlaying(engine: AndroidPlaybackEngine?) {
+    if (engine == null || failedEnginesSourceIdentity != activePlaybackIdentity) return
+    if (engine in failedEngines) failedEngines = failedEngines - engine
+}
+
+/**
+ * Motor que a tela de erro pode oferecer em "Tentar no outro motor", ou
+ * null quando nao faz sentido: cast ativo (quem toca e o aparelho de
+ * destino, trocar o motor local nao muda nada la), party sem controle,
+ * protocolo que o outro motor nao abre, HLS ClearKey (fica no Exo) ou
+ * outro motor que ja falhou nesta fonte (sem loop).
+ */
+internal fun PlayerScreenRuntime.otherEngineRetryTarget(
+    resolvedAutoEngine: AndroidPlaybackEngine? = null,
+): AndroidPlaybackEngine? {
+    if (playbackSnapshot.castDeviceName != null) return null
+    if (isPartyControlLocked) return null
+    val current = currentPlaybackEngine(resolvedAutoEngine) ?: return null
+    val target = current.switchTarget
+    if (target in failedEnginesForCurrentSource) return null
+    val sourceUrl = if (activeTorrentInfoHash != null) p2pResolvedSourceUrl else activePlaybackSourceUrl
+    if (!otherEngineCanOpenSource(target, sourceUrl, clearKeyHlsNeedsExoPlayer)) return null
+    return target
+}
+
+/**
+ * "Tentar no outro motor" da tela de erro: mesma fonte, mesma posicao
+ * (a do erro quando ja tocou, senao a retomada pendente), audio de outra
+ * fonte mantido. O resultado e logado redigido (so motores, posicao,
+ * protocolo e ao vivo/VOD — nunca URL/host). Se o outro motor tambem
+ * falhar, o onError devolve pra tela de erro dizendo que os dois
+ * falharam, sem trocar de fonte por conta propria.
+ */
+internal fun PlayerScreenRuntime.retrySameSourceOnOtherEngine(
+    resolvedAutoEngine: AndroidPlaybackEngine? = null,
+) {
+    val target = otherEngineRetryTarget(resolvedAutoEngine) ?: return
+    val from = currentPlaybackEngine(resolvedAutoEngine) ?: return
+    val positionMs = maxOf(
+        playbackSnapshot.positionMs,
+        if (initialLoadCompleted) 0L else activeInitialPositionMs,
+    ).coerceAtLeast(0L)
+    flushWatchProgress()
+    if (positionMs > 0L) {
+        activeInitialPositionMs = positionMs
+        activeInitialProgressFraction = null
+    }
+    rememberCurrentTrackPreferenceForEngineSwitch(target)
+    manualEngineRetry = ManualEngineRetry(
+        sourceIdentity = activePlaybackIdentity,
+        fromEngine = from,
+        toEngine = target,
+        positionMs = positionMs,
+    )
+    // Decisao explicita da pessoa: o failover automatico nao arrasta de
+    // volta pro motor que acabou de falhar.
+    engineFailoverDisarmed = true
+    errorMessage = null
+    shouldPlay = true
+    controlsVisible = !playerControlsLocked
+    InAppLogger.warn(
+        "Player/EngineRetry",
+        "manual engine retry from=${from.label} to=${target.label} positionMs=$positionMs " +
+            "live=$isLiveTvPlayback scheme=${com.nuvio.app.core.playback.streamScheme(activeSourceUrl) ?: "none"} " +
+            "externalAudio=${activeSourceAudioUrl != null}",
+    )
+    playbackEngineOverride = target
+    showGestureFeedback(
+        GestureFeedbackState(
+            messageRes = Res.string.player_engine_switching_manual_message,
+            messageArgs = listOf(target.label),
+        ),
+    )
+}
+
 internal fun PlayerScreenRuntime.openStreamInfo() {
     refreshTracks()
     val controller = playerController

@@ -10,4 +10,21 @@
     <string name="player_error_device_report_copied">Relatório do aparelho copiado</string>
     <string name="player_error_unsupported_protocol">Esta stream usa o protocolo %1$s, que o player não consegue abrir. Tente outra fonte ou canal.</string>
     <string name="player_error_addon_channel_unresolved">O addon não devolveu uma stream tocável para este canal. O log do erro mostra o protocolo que ele devolveu.</string>
+
+    <string name="player_error_why_title">Por que falhou?</string>
+    <string name="player_error_try_other_engine">Tentar no outro motor (%1$s)</string>
+    <string name="player_error_both_engines_failed">Os dois motores (ExoPlayer e libmpv) já falharam nesta mesma fonte, então tentar o outro de novo não ajudaria. Tente outra fonte ou canal.</string>
+    <string name="player_error_why_http_forbidden">O servidor da fonte respondeu HTTP 403 (proibido): ele recusou entregar esta stream. O link pode estar bloqueado ou restrito. Tente outra fonte.</string>
+    <string name="player_error_why_http_forbidden_headers">O servidor da fonte respondeu HTTP 403 (proibido) mesmo esta fonte declarando um header de acesso (como Referer ou User-Agent). O servidor pode não ter aceitado esse header, ou o link pode estar bloqueado. Tente outra fonte.</string>
+    <string name="player_error_why_http_not_found">O servidor da fonte respondeu HTTP 404 (não encontrado): esta stream não existe mais lá. Tente outra fonte.</string>
+    <string name="player_error_why_http_expired">O servidor da fonte respondeu HTTP %1$d: o link desta stream expirou. Tente outra fonte.</string>
+    <string name="player_error_why_http_rate_limited">O servidor da fonte respondeu HTTP 429 (pedidos demais): ele está limitando o acesso agora. Espere um pouco ou tente outra fonte.</string>
+    <string name="player_error_why_http_server">O servidor da fonte respondeu HTTP %1$d: o próprio servidor está com problema agora. Tente mais tarde ou escolha outra fonte.</string>
+    <string name="player_error_why_http_other">O servidor da fonte respondeu HTTP %1$d e recusou entregar esta stream. Tente outra fonte.</string>
+    <string name="player_error_why_codec">Esta stream usa um formato de vídeo ou áudio que seu aparelho não consegue decodificar. O outro motor pode dar conta por software; senão, escolha outra fonte.</string>
+    <string name="player_error_why_protocol">Esta stream usa o protocolo %1$s, que nenhum dos motores consegue abrir. Tente outra fonte ou canal.</string>
+    <string name="player_error_why_addon_no_stream">O addon respondeu sem nenhuma stream tocável para este canal. Ele pode não ter nada para este canal agora, ou pode precisar de uma chave de acesso ou conta configurada no próprio addon. Tente outro canal ou confira o addon.</string>
+    <string name="player_error_why_network">O player não conseguiu alcançar a fonte: a conexão falhou ou demorou demais. Confira sua internet e tente de novo, ou escolha outra fonte.</string>
+    <string name="player_error_why_invalid_content">O servidor devolveu algo que não é vídeo tocável, como uma página de erro no lugar da stream. O link pode ter expirado. Tente outra fonte.</string>
+    <string name="player_error_why_unknown">Não deu para identificar a causa pelo que o player relatou. Copie o log do erro abaixo e envie para quem mantém o app ou a fonte.</string>
 </resources>

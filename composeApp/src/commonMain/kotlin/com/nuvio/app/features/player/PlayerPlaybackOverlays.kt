@@ -81,6 +81,10 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onContinueStillWatching: () -> Unit,
     onExitStillWatching: () -> Unit,
     errorMessage: String?,
+    errorExplanation: PlayerErrorExplanation? = null,
+    errorRetryEngine: AndroidPlaybackEngine? = null,
+    errorBothEnginesFailed: Boolean = false,
+    onRetryOtherEngine: () -> Unit = {},
     onDismissError: () -> Unit,
 ) {
     var skipHeightPx by remember { mutableIntStateOf(0) }
@@ -202,6 +206,10 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     if (errorMessage != null) {
         ErrorModal(
             message = errorMessage,
+            explanation = errorExplanation,
+            retryEngine = errorRetryEngine,
+            bothEnginesFailed = errorBothEnginesFailed,
+            onRetryOtherEngine = onRetryOtherEngine,
             onDismiss = onDismissError,
         )
     }

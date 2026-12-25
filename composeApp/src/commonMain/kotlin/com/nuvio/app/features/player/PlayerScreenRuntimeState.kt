@@ -46,6 +46,14 @@ internal data class PendingEngineSwitchTrackPreference(
     val subtitleApplied: Boolean = false,
 )
 
+/** Troca manual de motor a partir da tela de erro, mesma fonte e posicao. */
+internal data class ManualEngineRetry(
+    val sourceIdentity: String,
+    val fromEngine: AndroidPlaybackEngine,
+    val toEngine: AndroidPlaybackEngine,
+    val positionMs: Long,
+)
+
 internal class PlayerScreenRuntime(
     args: PlayerScreenArgs,
 ) {
@@ -392,6 +400,19 @@ internal class PlayerScreenRuntime(
     var pendingSeekTarget: Pair<Long, TimeMark>? = null
     var streamMediaInfo by mutableStateOf(PlayerMediaInfo())
     var playbackEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
+
+    // Frente 3: motores que ja falharam NESTA fonte (identidade = URL ou
+    // torrent; nunca vai pro log crua). E o que decide se a tela de erro
+    // oferece "tentar no outro motor" ou diz que os dois ja falharam.
+    // Motor que volta a tocar sai do conjunto (ver onSnapshot).
+    var failedEnginesSourceIdentity: String? = null
+    var failedEngines by mutableStateOf<Set<AndroidPlaybackEngine>>(emptySet())
+
+    // Troca manual de motor pedida na tela de erro, aguardando resultado:
+    // se o outro motor tambem falhar, volta pra tela de erro dizendo que
+    // os dois falharam — sem loop e sem trocar de fonte por conta propria
+    // (o fallback automatico ja teve a chance dele antes da tela).
+    var manualEngineRetry by mutableStateOf<ManualEngineRetry?>(null)
     var engineFailoverTriggered by mutableStateOf(false)
     var engineFailoverDisarmed by mutableStateOf(false)
     var engineFailoverSourceIdentity: String? = null
