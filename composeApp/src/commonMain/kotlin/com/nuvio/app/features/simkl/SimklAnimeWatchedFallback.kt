@@ -1,5 +1,8 @@
 package com.nuvio.app.features.simkl
 
+import com.nuvio.app.features.tracking.WatchProgressSource
+import com.nuvio.app.features.watched.WatchedRepository
+
 /**
  * Provides a fallback watched check for anime franchise-parent content IDs.
  *
@@ -14,10 +17,25 @@ package com.nuvio.app.features.simkl
 object SimklAnimeWatchedFallback {
     private val optimisticallyRemoved = mutableSetOf<String>()
 
-    fun isWatched(videoId: String, episode: Int): Boolean {
+    fun isWatched(videoId: String, episode: Int): Boolean = isWatched(
+        source = WatchedRepository.activeSource,
+        snapshot = SimklSyncRepository.state.value.snapshot,
+        videoId = videoId,
+        episode = episode,
+    )
+
+    internal fun isWatched(
+        source: WatchProgressSource,
+        snapshot: SimklSyncSnapshot,
+        videoId: String,
+        episode: Int,
+    ): Boolean {
+        // The Simkl history only counts while Simkl is the active watched source;
+        // otherwise it leaks into badges/calendar/reconciliation of another source.
+        if (source != WatchProgressSource.SIMKL) return false
         if (videoId in optimisticallyRemoved) return false
         return isWatchedByAnimeVideoId(
-            snapshot = SimklSyncRepository.state.value.snapshot,
+            snapshot = snapshot,
             videoId = videoId,
             episode = episode,
         )
