@@ -854,6 +854,9 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         // Info expandida: so com os controles na tela (o shell some junto
         // com eles); a linha mede e atualiza sozinha, 1x/s. Multiview: o
         // shell e da janela principal, as secundarias nao tem controles.
+        // Mesma derivacao de RenderPlayerRuntimeUi: o val de la e local
+        // daquela funcao e nao alcanca RenderPlayerControls.
+        val isP2pPlaybackActive = activeTorrentInfoHash != null
         val expandedInfo = if (controlsVisible || folded) {
             PlayerExpandedInfoInput(
                 controller = playerController,
