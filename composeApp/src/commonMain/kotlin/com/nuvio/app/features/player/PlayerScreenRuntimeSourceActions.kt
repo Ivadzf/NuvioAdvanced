@@ -548,6 +548,12 @@ internal fun PlayerScreenRuntime.switchToSource(
     }
     val leavingPlaceholder = isShortPlaceholderDuration(playbackSnapshot.durationMs)
     val currentPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    // Escolha manual vence um fallback em andamento e ganha tentativas
+    // novas; as fontes ja tentadas na sessao continuam fora (sem loop).
+    sourceFallbackJob?.cancel()
+    sourceFallbackJob = null
+    sourceFallbackAttempts = 0
+    sourceFallbackKeptExternalAudioForUrl = null
     flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.

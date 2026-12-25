@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.streams.StreamAutoPlayMode
+import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import kotlinx.coroutines.CoroutineScope
@@ -103,32 +105,132 @@ class PlayerSourceFallbackTest {
     }
 
     @Test
-    fun sourcePickedByTheUserNeverFallsBack() {
-        assertFalse(runtime(autoSelected = false).tryFallbackToNextSourceAfterError("failed"))
+    fun sourcePickedByTheUserFallsBackToo() {
+        val runtime = runtime(autoSelected = false)
+
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("HTTP 404 [ERROR_CODE_IO_BAD_HTTP_STATUS]"))
+        assertEquals(candidates[0].url, runtime.activeSourceUrl)
     }
 
     @Test
-    fun engineSwitchOnErrorExcludesTheFallback() {
+    fun engineSwitchOnErrorDoesNotBlockDeadSourceFallback() {
         val runtime = runtime()
         runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(autoSwitchPlaybackEngineOnError = true)
 
-        assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("HTTP 403 [ERROR_CODE_IO_BAD_HTTP_STATUS]"))
+        assertEquals(candidates[0].url, runtime.activeSourceUrl)
     }
 
     @Test
-    fun failureAfterPlaybackStartedNeverFallsBack() {
+    fun failureAfterPlaybackStartedFallsBackKeepingPosition() {
         val runtime = runtime()
         runtime.initialLoadCompleted = true
+        runtime.playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false, isPlaying = true, positionMs = 754_000L)
 
-        assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("Source error [ERROR_CODE_IO_NETWORK_CONNECTION_FAILED]"))
+        assertEquals(candidates[0].url, runtime.activeSourceUrl)
+        assertEquals(754_000L, runtime.activeInitialPositionMs)
     }
 
     @Test
-    fun manualSourceSelectionModeNeverFallsBack() {
+    fun manualSourceSelectionModeFallsBack() {
         val runtime = runtime()
         runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(streamAutoPlayMode = StreamAutoPlayMode.MANUAL)
 
-        assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("failed"))
+        assertEquals(candidates[0].url, runtime.activeSourceUrl)
+    }
+
+    @Test
+    fun startupTimeoutOnlyFallsBackForAutoSelectedSource() {
+        assertFalse(runtime(autoSelected = false).tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
+        assertTrue(runtime(autoSelected = true).tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
+    }
+
+    @Test
+    fun fallbackOffInSettingsNeverFallsBack() {
+        val runtime = runtime()
+        runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(streamAutoPlayFallbackOnFailure = false)
+
+        assertFalse(runtime.tryFallbackToNextSourceAfterError("HTTP 404"))
+    }
+
+    @Test
+    fun errorClassificationSeparatesDeadSourceFromDeviceCodec() {
+        assertEquals(
+            SourceFallbackErrorKind.DEAD_SOURCE,
+            classifySourceFallbackError("HTTP 404 [ERROR_CODE_IO_BAD_HTTP_STATUS]", null),
+        )
+        assertEquals(
+            SourceFallbackErrorKind.DEVICE_CODEC,
+            classifySourceFallbackError("Decoder init failed [ERROR_CODE_DECODER_INIT_FAILED]", null),
+        )
+        assertEquals(
+            SourceFallbackErrorKind.DEVICE_CODEC,
+            classifySourceFallbackError(
+                "Esta stream usa um formato que seu dispositivo pode não suportar. Tente outra fonte. []",
+                null,
+            ),
+        )
+    }
+
+    @Test
+    fun deadSourceCandidateKeepsTheAudioGroupOfTheFailedSource() {
+        val failed = StreamItem(
+            name = "Filme 720p Dublado",
+            url = failedUrl,
+            addonName = "Test",
+            addonId = "test",
+        )
+        val subtitled = StreamItem(
+            name = "Filme 1080p Legendado",
+            url = "https://example.com/sub.mkv",
+            addonName = "Test",
+            addonId = "test",
+        )
+        val dubbed = StreamItem(
+            name = "Filme 480p Dublado",
+            url = "https://example.com/dub.mkv",
+            addonName = "Test",
+            addonId = "test",
+        )
+
+        val next = nextDeadSourceFallbackCandidate(
+            streams = listOf(subtitled, dubbed),
+            triedKeys = emptySet(),
+            failedUrls = setOf(failedUrl),
+            failedAddonId = "test",
+            failedInfoHash = null,
+            failedStream = failed,
+            isEpisode = false,
+            debridEnabled = false,
+        )
+
+        assertEquals(dubbed, next)
+    }
+
+    @Test
+    fun deadSourceCandidateSkipsTriedAndUnsupportedProtocol() {
+        val tried = candidates[0]
+        val acestream = StreamItem(
+            name = "Ace 1080p",
+            url = "acestream://0123456789abcdef0123456789abcdef01234567",
+            addonName = "Test",
+            addonId = "test",
+        )
+
+        val next = nextDeadSourceFallbackCandidate(
+            streams = listOf(tried, acestream, candidates[1]),
+            triedKeys = setOfNotNull(tried.playerSourceIdentityKey()),
+            failedUrls = setOf(failedUrl),
+            failedAddonId = "test",
+            failedInfoHash = null,
+            failedStream = null,
+            isEpisode = false,
+            debridEnabled = false,
+        )
+
+        assertEquals(candidates[1], next)
     }
 
     @Test
@@ -147,16 +249,19 @@ class PlayerSourceFallbackTest {
     }
 
     @Test
-    fun anEpisodeTheUserPickedHasNothingToFallBackFrom() {
+    fun anEpisodeTheUserPickedRestartsTheFallbackSession() {
         val runtime = runtime()
         val pickedUrl = "https://example.com/picked-episode.mkv"
         runtime.activeSourceUrl = pickedUrl
+        runtime.sourceFallbackAttempts = 2
 
         runtime.restartSourceFallback(pickedUrl, autoSelection = null)
 
         assertNull(runtime.autoSelectedSourceUrl)
         assertEquals(0, runtime.sourceFallbackAttempts)
-        assertFalse(runtime.tryFallbackToNextSourceAfterError("failed"))
+        // Erro duro ainda troca; so o relogio de abertura nao vale pra ele.
+        assertFalse(runtime.tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("HTTP 404"))
     }
 
     private fun settings() = PlayerSettingsUiState(
@@ -224,6 +329,9 @@ class PlayerSourceFallbackTest {
     ).apply {
         scope = this@PlayerSourceFallbackTest.scope
         playerSettingsUiState = settings()
+        sourceStreamsState = StreamsUiState(
+            groups = listOf(AddonStreamGroup(addonName = "Test", addonId = "test", streams = candidates)),
+        )
     }
 
     private companion object {

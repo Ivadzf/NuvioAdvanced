@@ -324,11 +324,15 @@ internal class PlayerScreenRuntime(
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
     /** URL opened from the reuse-last-link cache; it is refreshed after a playback error even without a token. */
     var linkCacheSourceUrl: String? = args.sourceUrl.takeIf { args.sourceFromLinkCache && it.isNotBlank() }
-    /** URL picked by auto source selection; only this source falls back to the next match on failure. */
+    /** URL picked by auto source selection; the startup-timeout fallback only applies to it. */
     var autoSelectedSourceUrl: String? = args.sourceUrl.takeIf { args.sourceAutoSelected && it.isNotBlank() }
+    // Frente 1: fallback de fonte morta VOD. Tentativas e fontes ja tentadas
+    // nesta sessao do titulo/episodio (cada fonte uma vez, sem loop).
     var sourceFallbackAttempts = 0
     val sourceFallbackTriedKeys = mutableSetOf<String>()
     var sourceFallbackJob: Job? = null
+    /** Fonte que recebeu o audio de outra fonte mantido na troca; se ela falhar, o audio cai primeiro. */
+    var sourceFallbackKeptExternalAudioForUrl: String? = null
     // Lote 6: aviso de buffering com troca de fonte. Candidato oferecido,
     // vídeo p/ o qual já foi dispensado/expirado/aceito nesta sessão e
     // fontes já oferecidas (não oferece a mesma de novo).

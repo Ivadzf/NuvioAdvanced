@@ -87,7 +87,11 @@ private fun PlayerScreenRuntime.guardAbruptEnd(
                 "Player",
                 "Playback ended at ${snapshot.positionMs}ms of ${durationMs}ms right after ${lastPositionMs}ms; keeping progress",
             )
-            scope.launch { errorMessage = getString(Res.string.player_error_stream_ended_early) }
+            // Acabou no meio sem ser o fim: fonte morta, troca pra proxima
+            // conhecida na mesma posicao; sem candidata, erro de sempre.
+            scope.launch {
+                showErrorUnlessSourceFallback(getString(Res.string.player_error_stream_ended_early))
+            }
         }
     }
     val keptPositionMs = abruptEndPositionMs ?: return snapshot

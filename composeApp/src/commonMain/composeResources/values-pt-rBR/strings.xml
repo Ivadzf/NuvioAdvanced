@@ -1485,8 +1485,8 @@
     <string name="settings_playback_stream_selection_mode_regex_description">Reproduzir primeira fonte cujo texto corresponda ao seu padrão regex.</string>
     <string name="settings_playback_stream_timeout">Tempo limite para seleção de stream</string>
     <string name="settings_playback_stream_timeout_description">Tempo de espera para addons antes de selecionar.</string>
-    <string name="settings_playback_fallback_next_source">Usar a próxima fonte correspondente em caso de falha</string>
-    <string name="settings_playback_fallback_next_source_description">Se a fonte falhar ou não iniciar a tempo, tenta as próximas fontes correspondentes em silêncio.</string>
+    <string name="settings_playback_fallback_next_source">Trocar pra próxima melhor fonte quando uma falhar</string>
+    <string name="settings_playback_fallback_next_source_description">Se uma fonte não abrir ou parar com erro, troca pra próxima melhor fonte conhecida na mesma posição e avisa. Só travar no buffering nunca troca sem seu OK.</string>
     <string name="settings_playback_fallback_max_sources">Fontes para tentar em caso de falha</string>
     <string name="settings_playback_fallback_startup_timeout">Tempo para uma fonte iniciar</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Desative a troca automática de motor em erro de reprodução para usar esta opção.</string>

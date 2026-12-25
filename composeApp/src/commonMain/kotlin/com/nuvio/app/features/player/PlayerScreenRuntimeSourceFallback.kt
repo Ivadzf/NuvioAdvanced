@@ -11,14 +11,23 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.playback.unsupportedStreamProtocol
+import com.nuvio.app.features.streams.SmartAudioKind
+import com.nuvio.app.features.streams.SmartStreamQuality
+import com.nuvio.app.features.streams.StreamCompatibility
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.compatibility
 import com.nuvio.app.features.usenet.UsenetPlayback
-import com.nuvio.app.isIos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_failover_switched
+import nuvio.composeapp.generated.resources.player_source_fallback_audio_dropped
+import nuvio.composeapp.generated.resources.player_source_fallback_exhausted
+import nuvio.composeapp.generated.resources.player_source_fallback_switched
+import nuvio.composeapp.generated.resources.player_source_fallback_switched_codec
 import org.jetbrains.compose.resources.getString
 
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
@@ -30,11 +39,18 @@ private val log = Logger.withTag("PlayerSourceFallback")
  * Plays [stream] at [url] in place of the current source. Before playback has started the
  * pending resume position is kept, otherwise playback continues from the current position.
  */
-internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: String, videoId: String) {
+internal fun PlayerScreenRuntime.playReplacementSource(
+    stream: StreamItem,
+    url: String,
+    videoId: String,
+    keepExternalAudio: Boolean = false,
+) {
     saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
-    if (initialLoadCompleted) {
-        activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+    // Mantem a posicao: a do snapshot quando ja tocou, senao a retomada pendente.
+    val positionMs = maxOf(playbackSnapshot.positionMs, if (initialLoadCompleted) 0L else activeInitialPositionMs)
+    if (positionMs > 0L) {
+        activeInitialPositionMs = positionMs
         activeInitialProgressFraction = null
     }
     flushWatchProgress()
@@ -43,8 +59,18 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
     UsenetPlayback.release(activeSourceUrl)
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
-    activeSourceAudioUrl = null
-    activeAudioStreamLabel = null
+    // A fonte nova e direta: estado de torrent da anterior nao pode ficar
+    // mandando na superficie (senao o player segue no URL local do P2P).
+    activeTorrentInfoHash = null
+    activeTorrentFileIdx = null
+    activeTorrentFilename = null
+    activeTorrentTrackers = emptyList()
+    p2pResolvedSourceUrl = null
+    if (!keepExternalAudio) {
+        activeSourceAudioUrl = null
+        activeAudioStreamLabel = null
+        sourceFallbackKeptExternalAudioForUrl = null
+    }
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
@@ -136,60 +162,180 @@ internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?
     return true
 }
 
+/** Por que a fonte VOD falhou: morta (rede/protocolo/conteudo) ou formato que o aparelho nao roda. */
+internal enum class SourceFallbackErrorKind { DEAD_SOURCE, DEVICE_CODEC }
+
 /**
- * When the auto-selected source fails before playback starts, quietly plays the next source that
- * auto source selection would pick, up to the configured number of further sources. It never
- * applies to a source the user picked, and it excludes the engine switch on error.
+ * Classifica o erro duro de reproducao. Codec do aparelho so com prova:
+ * selo "Nao roda aqui" da fonte ou marcador de decoder/formato na mensagem
+ * do motor (codigo do ExoPlayer ou texto localizado do mpv). O resto —
+ * HTTP, rede, protocolo, conteudo invalido, timeout de abertura — e fonte
+ * morta. Buffering nunca chega aqui: nao e erro e segue so com aceite.
+ */
+internal fun classifySourceFallbackError(
+    message: String?,
+    failedStream: StreamItem?,
+): SourceFallbackErrorKind {
+    if (failedStream?.compatibility() == StreamCompatibility.WONT_PLAY) {
+        return SourceFallbackErrorKind.DEVICE_CODEC
+    }
+    val text = message.orEmpty().lowercase()
+    val deviceMarkers = listOf(
+        "error_code_decoder",
+        "decoding_format_unsupported",
+        "decoding_format_exceeds_capabilities",
+        "decoderinitialization",
+        "decoder init",
+        "no decoder",
+        "format your device may not support",
+        "formato que seu dispositivo pode não suportar",
+        "formato que o teu dispositivo pode não suportar",
+    )
+    return if (deviceMarkers.any { it in text }) {
+        SourceFallbackErrorKind.DEVICE_CODEC
+    } else {
+        SourceFallbackErrorKind.DEAD_SOURCE
+    }
+}
+
+/** Erro pro log sem URL/token: so o texto do motor, cortado. */
+private fun redactFallbackError(message: String?): String =
+    message.orEmpty()
+        .replace(Regex("""https?://\S+"""), "[url]")
+        .replace(Regex("""\b(token|apikey|api_key|key)=\S+""", RegexOption.IGNORE_CASE), "$1=[redacted]")
+        .take(160)
+
+private fun StreamItem.fallbackLabel(): String =
+    listOf(addonName, streamLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        .ifBlank { "Stream" }
+
+/**
+ * Frente 1 (2026-12-24, go do Davi): fonte VOD que falha com erro duro —
+ * ao abrir ou no meio — troca sozinha pra proxima melhor fonte ja
+ * conhecida, na ordenacao do Smart Source (audio primeiro, qualidade
+ * dentro), mantendo a posicao e avisando em toast o que trocou e por que.
+ * Vale pra fonte escolhida na mao e pra automatica. Cada fonte tenta uma
+ * vez por sessao de reproducao do titulo/episodio, ate o teto configurado
+ * de fontes seguintes; esgotou, cai na tela de erro atual.
+ *
+ * Erro de codec do aparelho nao finge fonte morta: quem chama tenta antes
+ * o outro motor (mpv decodifica por software o que o Exo nao tem decoder);
+ * se chegar aqui, pula direto pra fonte compativel (selo "Nao roda aqui"
+ * fora dos candidatos) e o toast diz que o aparelho nao roda o formato.
+ *
+ * Nao entra: TV ao vivo (failover proprio), membro de party sem controle,
+ * fonte externa. O aviso de buffering nao muda: travamento sem erro
+ * continua so oferecendo troca, nunca trocando sem aceite.
+ *
+ * [startupTimeout] e o caminho antigo do relogio de abertura: fonte lenta
+ * nao e erro duro, entao ele so vale pra fonte automatica com a opcao
+ * ligada, como antes.
  *
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
-internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: String?): Boolean {
+internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
+    message: String?,
+    startupTimeout: Boolean = false,
+): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
-    if (!isIos && settings.autoSwitchPlaybackEngineOnError) return false
-    if (initialLoadCompleted) return false
+    if (isLiveTvPlayback || parentMetaType.equals("live", ignoreCase = true)) return false
+    if (isPartyControlLocked) return false
     val failedUrl = activeSourceUrl
-    if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
+    if (failedUrl.isBlank()) return false
+    if (startupTimeout && failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
     val videoId = activeVideoId ?: return false
 
-    activeStream?.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
-    val failedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash
+    val failedStream = activeStream
+    val kind = classifySourceFallbackError(message, failedStream)
+    val failedLabel = failedStream?.fallbackLabel() ?: activeProviderName ?: activeStreamTitle ?: "Stream"
+    val positionMs = maxOf(playbackSnapshot.positionMs, activeInitialPositionMs).coerceAtLeast(0L)
+
+    // Audio de outra fonte mantido na troca anterior e a fonte falhou de
+    // novo: o suspeito passa a ser o audio. Tira ele e tenta a mesma fonte
+    // uma vez, em vez de queimar as fontes de video restantes.
+    if (activeSourceAudioUrl != null && sourceFallbackKeptExternalAudioForUrl == failedUrl) {
+        sourceFallbackKeptExternalAudioForUrl = null
+        activeInitialPositionMs = positionMs
+        activeInitialProgressFraction = null
+        activeSourceAudioUrl = null
+        activeAudioStreamLabel = null
+        errorMessage = null
+        InAppLogger.warn(
+            "Player/SourceFallback",
+            "kept external audio failed again, dropping it and retrying same source " +
+                "addon=${activeProviderName.orEmpty()} positionMs=$positionMs",
+        )
+        scope.launch {
+            NuvioToastController.show(getString(Res.string.player_source_fallback_audio_dropped))
+        }
+        return true
+    }
+
+    failedStream?.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
+    // Sem chave de identidade (fonte sem stream), a URL morta nao volta como candidata.
+    val failedUrls = mutableSetOf(failedUrl)
+    val failedInfoHash = failedStream?.p2pInfoHash ?: currentStreamInfoHash
     val failedAddonId = activeProviderAddonId
     val season = activeSeasonNumber
     val episode = activeEpisodeNumber
     errorMessage = null
 
     sourceFallbackJob = scope.launch {
+        var swapped = false
         try {
-            // Joins the shared source search, so results the stream screen already found are reused.
-            PlayerStreamsRepository.loadSources(
-                type = contentType ?: parentMetaType,
-                parentMetaId = parentMetaId,
-                videoId = videoId,
-                season = season,
-                episode = episode,
-            )
+            // Ja conhecida primeiro: se a busca da tela de fontes ja trouxe
+            // candidato, troca sem esperar busca nova. Sem candidato
+            // conhecido, entra na busca compartilhada e espera ela andar.
             var polls = 0
+            var loadingStarted = false
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
-                val state = PlayerStreamsRepository.sourceState.value
-                val next = nextSourceFallbackCandidate(
-                    streams = state.groups.flatMap { it.streams },
-                    settings = playerSettingsUiState,
+                // O usuario trocou de fonte/episodio ou saiu: a escolha dele vence.
+                if (activeSourceUrl != failedUrl || activeVideoId != videoId) return@launch
+                val known = sourceStreamsState.groups.flatMap { it.streams }
+                var next = nextDeadSourceFallbackCandidate(
+                    streams = known,
                     triedKeys = sourceFallbackTriedKeys,
+                    failedUrls = failedUrls,
                     failedAddonId = failedAddonId,
                     failedInfoHash = failedInfoHash,
+                    failedStream = failedStream,
                     isEpisode = season != null,
                 )
                 if (next == null) {
-                    val searchDone = state.emptyStateReason != null || (!state.isAnyLoading && state.groups.isNotEmpty())
-                    if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
-                    delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
-                    polls++
-                    continue
+                    if (!loadingStarted) {
+                        loadingStarted = true
+                        PlayerStreamsRepository.loadSources(
+                            type = contentType ?: parentMetaType,
+                            parentMetaId = parentMetaId,
+                            videoId = videoId,
+                            season = season,
+                            episode = episode,
+                        )
+                    }
+                    val state = PlayerStreamsRepository.sourceState.value
+                    next = nextDeadSourceFallbackCandidate(
+                        streams = state.groups.flatMap { it.streams },
+                        triedKeys = sourceFallbackTriedKeys,
+                        failedUrls = failedUrls,
+                        failedAddonId = failedAddonId,
+                        failedInfoHash = failedInfoHash,
+                        failedStream = failedStream,
+                        isEpisode = season != null,
+                    )
+                    if (next == null) {
+                        val searchDone = state.emptyStateReason != null ||
+                            (!state.isAnyLoading && state.groups.isNotEmpty())
+                        if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
+                        delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
+                        polls++
+                        continue
+                    }
                 }
                 next.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
+                next.playableDirectUrl?.let(failedUrls::add)
                 sourceFallbackAttempts++
 
                 val playable = if (next.needsUsenetPreparation) {
@@ -198,7 +344,6 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        // The engine remembered a release that cannot play; the next one is tried.
                         null
                     }
                 } else {
@@ -209,22 +354,110 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 }
                 val url = playable?.playableDirectUrl
                 if (playable == null || url.isNullOrBlank() || url == failedUrl) {
-                    log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }
+                    InAppLogger.warn(
+                        "Player/SourceFallback",
+                        "candidate has no playable link addon=${next.addonName} attempt=$sourceFallbackAttempts",
+                    )
                     continue
                 }
-                log.i { "Source failed to start, falling back to ${playable.streamLabel} from ${playable.addonName}" }
-                playReplacementSource(playable, url, videoId)
+                if (activeSourceUrl != failedUrl || activeVideoId != videoId) return@launch
+                val keepAudio = activeSourceAudioUrl != null
+                InAppLogger.warn(
+                    "Player/SourceFallback",
+                    "source failed kind=$kind from=$failedLabel to=${playable.fallbackLabel()} " +
+                        "attempt=$sourceFallbackAttempts positionMs=$positionMs keepExternalAudio=$keepAudio " +
+                        "error=${redactFallbackError(message)}",
+                )
+                playReplacementSource(playable, url, videoId, keepExternalAudio = keepAudio)
+                if (keepAudio) sourceFallbackKeptExternalAudioForUrl = url
+                swapped = true
+                val toastRes = if (kind == SourceFallbackErrorKind.DEVICE_CODEC) {
+                    Res.string.player_source_fallback_switched_codec
+                } else {
+                    Res.string.player_source_fallback_switched
+                }
+                NuvioToastController.show(getString(toastRes, failedLabel, playable.fallbackLabel()))
                 return@launch
             }
         } finally {
             PlayerStreamsRepository.stopSourcesLoading()
         }
-        // The last source that failed may have been saved for reuse.
+        if (swapped) return@launch
+        if (activeSourceUrl != failedUrl || activeVideoId != videoId) return@launch
+        // Esgotou: tela de erro atual, com o erro original e o copiar log.
         removeFailedStreamFromCache()
+        InAppLogger.warn(
+            "Player/SourceFallback",
+            "no fallback source left kind=$kind from=$failedLabel attempts=$sourceFallbackAttempts",
+        )
+        if (sourceFallbackAttempts > 0) {
+            NuvioToastController.show(getString(Res.string.player_source_fallback_exhausted))
+        }
         errorMessage = message
         controlsVisible = !playerControlsLocked
     }
     return true
+}
+
+/**
+ * Proxima melhor fonte conhecida pra substituir uma que morreu: ordenacao
+ * do Smart Source (grupo de audio, compatibilidade, qualidade provada,
+ * score), com o grupo de audio da fonte que falhou na frente quando ele e
+ * conhecido (Dublado/Dual junto, depois Legendado, depois Original) —
+ * quem escolheu legendado nao cai em dublado se houver outro legendado.
+ * Fora dos candidatos: ja tentadas, copias do mesmo torrent, selo
+ * "Nao roda aqui", protocolo que nenhum motor abre, fonte que so abre
+ * fora do app e fonte sem caminho de resolucao direta/debrid/usenet.
+ */
+internal fun nextDeadSourceFallbackCandidate(
+    streams: List<StreamItem>,
+    triedKeys: Set<String>,
+    failedUrls: Set<String>,
+    failedAddonId: String?,
+    failedInfoHash: String?,
+    failedStream: StreamItem?,
+    isEpisode: Boolean,
+    debridEnabled: Boolean = DebridSettingsRepository.snapshot().canResolvePlayableLinks,
+): StreamItem? {
+    val untried = streams.filter { stream ->
+        val key = stream.playerSourceIdentityKey()
+        (key == null || key !in triedKeys) &&
+            stream.playableDirectUrl !in failedUrls &&
+            !(failedInfoHash != null && stream.addonId == failedAddonId &&
+                stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true)) &&
+            !stream.shouldOpenExternally &&
+            stream.youTubeIdToResolve == null &&
+            stream.serverTarget == null &&
+            (stream.playableDirectUrl != null || stream.needsUsenetPreparation ||
+                stream.isAddonDebridCandidate) &&
+            unsupportedStreamProtocol(stream.playableDirectUrl) == null &&
+            stream.compatibility() != StreamCompatibility.WONT_PLAY
+    }
+    if (untried.isEmpty()) return null
+    val smartSettings = SmartStreamSettingsRepository.state.value
+    val device = currentSmartDeviceProfile()
+    val ranked = SmartStreamRanking.rankForAutoPlay(
+        streams = untried,
+        settings = smartSettings,
+        device = device,
+        debridEnabled = debridEnabled,
+        isEpisode = isEpisode,
+    ).ranked
+    if (ranked.isEmpty()) return null
+    val failedKind = failedStream?.let { SmartStreamQuality.cached(it).audioKind }
+    val knownGroup = failedKind == SmartAudioKind.DUBBED ||
+        failedKind == SmartAudioKind.DUAL ||
+        failedKind == SmartAudioKind.SUBTITLED
+    if (!knownGroup) return ranked.first().stream
+    val languages = SmartStreamRanking.target(device, smartSettings).languages
+    val failedTier = SmartStreamRanking.audioTier(
+        SmartStreamQuality.cached(requireNotNull(failedStream)),
+        languages,
+    )
+    // Ordenacao estavel: mesmo grupo de audio primeiro, Smart manda dentro.
+    return ranked
+        .sortedByDescending { SmartStreamRanking.audioTier(it.info, languages) == failedTier }
+        .first().stream
 }
 
 /**

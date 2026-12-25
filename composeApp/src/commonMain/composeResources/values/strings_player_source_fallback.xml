@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_source_fallback_switched">%1$s failed, so I switched to %2$s</string>
+    <string name="player_source_fallback_switched_codec">Your device can\'t play the format of %1$s, so I switched to a compatible source: %2$s</string>
+    <string name="player_source_fallback_audio_dropped">It failed again, so I removed the audio from the other source and tried again</string>
+    <string name="player_source_fallback_exhausted">I tried the other sources and none of them worked</string>
+</resources>

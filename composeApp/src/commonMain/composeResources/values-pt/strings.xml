@@ -1245,8 +1245,8 @@
     <string name="settings_playback_stream_selection_mode_regex_description">Reproduzir a primeira fonte cujo texto corresponda ao teu padrão de expressão regular (regex).</string>
     <string name="settings_playback_stream_timeout">Tempo limite de seleção de fontes</string>
     <string name="settings_playback_stream_timeout_description">Tempo de espera pelas extensões antes de selecionar.</string>
-    <string name="settings_playback_fallback_next_source">Recorrer à fonte seguinte correspondente em caso de falha</string>
-    <string name="settings_playback_fallback_next_source_description">Se a fonte selecionada automaticamente falhar ou não iniciar a tempo, tentar silenciosamente as fontes correspondentes seguintes.</string>
+    <string name="settings_playback_fallback_next_source">Mudar para a próxima melhor fonte quando uma falhar</string>
+    <string name="settings_playback_fallback_next_source_description">Se uma fonte não abrir ou parar com erro, muda para a próxima melhor fonte conhecida na mesma posição e avisa. Travar a carregar, sozinho, nunca muda sem o teu OK.</string>
     <string name="settings_playback_fallback_max_sources">Fontes a tentar em caso de falha</string>
     <string name="settings_playback_fallback_startup_timeout">Tempo para uma fonte iniciar</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Desativa a mudança automática de motor em caso de erro para usar isto.</string>

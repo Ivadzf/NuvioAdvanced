@@ -58,15 +58,17 @@ internal suspend fun <T : Any, F : Any> resolveWithSourceFallback(
 }
 
 /**
- * Starts the fallback over for a source that replaced the playing one in place, such as the next
- * episode. Only a source auto source selection picked falls back, [autoSelection] then holds the
- * sources tried before it, and the count belongs to the episode the sources were tried for.
+ * Starts the fallback session over for a new episode: tried sources and the
+ * attempt count belong to the episode they were tried for. [autoSelection]
+ * holds what auto source selection already tried while resolving this one,
+ * and marks the source for the startup-timeout path.
  */
 internal fun PlayerScreenRuntime.restartSourceFallback(
     sourceUrl: String,
     autoSelection: PlayerSourceFallbackTried?,
 ) {
     sourceFallbackJob?.cancel()
+    sourceFallbackKeptExternalAudioForUrl = null
     autoSelectedSourceUrl = sourceUrl.takeIf { autoSelection != null && it.isNotBlank() }
     sourceFallbackAttempts = autoSelection?.attempts ?: 0
     sourceFallbackTriedKeys.clear()

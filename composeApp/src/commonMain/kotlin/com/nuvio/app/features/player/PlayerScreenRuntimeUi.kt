@@ -390,7 +390,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     "unsupported protocol=$unsupportedProtocol host=redacted " +
                         "live=$isLiveTvPlayback title=$title",
                 )
-                errorMessage = if (unsupportedProtocol == "addon") {
+                val protocolMessage = if (unsupportedProtocol == "addon") {
                     org.jetbrains.compose.resources.getString(
                         Res.string.player_error_addon_channel_unresolved,
                     )
@@ -400,7 +400,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         unsupportedProtocol,
                     )
                 }
-                controlsVisible = !playerControlsLocked
+                // Protocolo que nenhum motor abre e erro duro da fonte:
+                // VOD troca pra proxima conhecida, ao vivo pra copia reserva;
+                // sem candidato, a tela de erro nomeando o protocolo fica.
+                showErrorUnlessSourceFallback(protocolMessage)
             }
         }
 
@@ -486,12 +489,22 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         if (message != null && tryNextUsenetReleaseAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
+                        // Codec que o aparelho nao roda: outro motor primeiro
+                        // (mpv decodifica por software), fonte compativel depois.
+                        // Fonte morta (rede/protocolo/HTTP): proxima fonte direto,
+                        // sem gastar uma rodada no outro motor com a mesma URL morta.
+                        val deviceCodecError = message != null &&
+                            classifySourceFallbackError(message, activeStream) ==
+                            SourceFallbackErrorKind.DEVICE_CODEC
+                        if (deviceCodecError && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
+                            return@PlatformPlayerSurface
+                        }
                         if (message != null && tryFallbackToNextSourceAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
-                        // Engine failover is decided here, driven by its own player setting;
-                        // the engine's own decoder/MIME retries have already been tried.
-                        if (message != null && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
+                        if (message != null && !deviceCodecError &&
+                            maybeFailoverPlaybackEngine(resolvedAutoEngine)
+                        ) {
                             return@PlatformPlayerSurface
                         }
                         errorMessage = message

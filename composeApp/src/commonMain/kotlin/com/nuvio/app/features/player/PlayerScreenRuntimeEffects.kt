@@ -168,13 +168,15 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         resetAddonSubtitlesIfSourceChanged()
         WatchProgressRepository.ensureLoaded()
 
-        // A source that does not finish loading within the configured time counts as failed when
-        // falling back to the next source. It has an effect only where that fallback applies.
+        // Fonte automatica que nao abre no tempo configurado conta como
+        // falha. Fonte escolhida na mao lenta nao e erro duro: o relogio
+        // nao troca ela (quem troca e erro de verdade, na Frente 1).
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
         delay(startupTimeoutSeconds * 1_000L)
         if (!initialLoadCompleted && errorMessage == null) {
             tryFallbackToNextSourceAfterError(
                 getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
+                startupTimeout = true,
             )
         }
     }
@@ -226,25 +228,32 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            errorMessage = getString(
-                Res.string.player_error_failed_start_torrent,
-                error.message ?: genericUnknownLabel,
-            )
-            controlsVisible = !playerControlsLocked
             initialLoadCompleted = true
+            // Torrent que nao abre e fonte morta: proxima fonte conhecida,
+            // senao a tela de erro de sempre.
+            showErrorUnlessSourceFallback(
+                getString(
+                    Res.string.player_error_failed_start_torrent,
+                    error.message ?: genericUnknownLabel,
+                ),
+            )
         }
     }
 
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            // Guarda a posicao antes de zerar o snapshot p/ troca de fonte.
+            if (playbackSnapshot.positionMs > 0L) {
+                activeInitialPositionMs = playbackSnapshot.positionMs
+                activeInitialProgressFraction = null
+            }
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null
             playbackSnapshot = PlayerPlaybackSnapshot()
             initialLoadCompleted = true
-            errorMessage = getString(Res.string.player_error_torrent, state.message)
-            controlsVisible = !playerControlsLocked
+            showErrorUnlessSourceFallback(getString(Res.string.player_error_torrent, state.message))
         }
     }
 
