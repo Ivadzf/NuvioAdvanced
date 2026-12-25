@@ -97,6 +97,59 @@ internal fun StreamItem.transport(): StreamTransport? {
     return null
 }
 
+/**
+ * Transport of what is actually playing, for the player's expanded
+ * controls. Same classification as the card, with the playback reality
+ * on top: a torrent playing through the local engine is P2P (never the
+ * loopback HTTP the player reads), a prepared Usenet stream is
+ * Usenet/NNTP (same loopback trap), and a source with no stream item
+ * (live TV) is classified by its URL scheme. Local files and loopback
+ * URLs get no badge: there is no transport to name.
+ */
+internal fun playerTransport(
+    stream: StreamItem?,
+    torrentActive: Boolean,
+    playbackUrl: String?,
+): StreamTransport? {
+    if (torrentActive) {
+        return stream?.transport()?.takeIf { it.kind == StreamTransportKind.P2P }
+            ?: StreamTransport(kind = StreamTransportKind.P2P)
+    }
+    if (stream != null && !stream.nzbUrl.isNullOrBlank()) {
+        return StreamTransport(
+            kind = if (stream.nzbServers.isNotEmpty()) {
+                StreamTransportKind.NNTP
+            } else {
+                StreamTransportKind.USENET
+            },
+        )
+    }
+    stream?.transport()
+        ?.takeIf { it.kind != StreamTransportKind.EXTERNAL }
+        ?.let { return it }
+    val url = playbackUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (url.isLoopbackUrl()) return null
+    return when {
+        url.startsWith("https://", ignoreCase = true) ->
+            StreamTransport(kind = StreamTransportKind.HTTPS)
+        url.startsWith("http://", ignoreCase = true) ->
+            StreamTransport(kind = StreamTransportKind.HTTP)
+        else -> null
+    }
+}
+
+private fun String.isLoopbackUrl(): Boolean {
+    val host = substringAfter("://", "")
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringAfter('@')
+        .lowercase()
+    return host == "localhost" || host.startsWith("localhost:") ||
+        host == "127.0.0.1" || host.startsWith("127.0.0.1:") ||
+        host == "[::1]" || host.startsWith("[::1]:") ||
+        host == "0.0.0.0" || host.startsWith("0.0.0.0:")
+}
+
 // Seeds so quando o addon declara no texto (ex.: "14 seeds", "👤 14");
 // sem declaracao, o selo fica so "P2P".
 private fun StreamItem.seedCount(): Int? {

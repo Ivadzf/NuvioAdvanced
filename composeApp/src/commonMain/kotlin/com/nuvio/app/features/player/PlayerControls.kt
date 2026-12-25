@@ -136,6 +136,7 @@ internal fun PlayerControlsShell(
     onRuntimeClick: () -> Unit = {},
     releaseInfo: String? = null,
     badges: List<StreamBadge> = emptyList(),
+    expandedInfo: PlayerExpandedInfoInput? = null,
     hideDetails: Boolean = false,
     onNextEpisodeClick: (() -> Unit)? = null,
     onInteraction: () -> Unit = {},
@@ -208,6 +209,7 @@ internal fun PlayerControlsShell(
             playbackSnapshot = playbackSnapshot,
             displayedPositionMs = displayedPositionMs,
             badges = badges,
+            expandedInfo = expandedInfo,
             resizeMode = resizeMode,
             showRemainingTime = showRemainingTime,
             onRuntimeClick = onRuntimeClick,
@@ -331,6 +333,7 @@ internal fun PlayerControlsShell(
                     onSwitchEngineClick = onSwitchEngineClick,
                     onDiscTitlesClick = onDiscTitlesClick,
                     onCustomizeToolbarClick = onCustomizeToolbarClick,
+                    expandedInfo = expandedInfo,
                     onBack = onBack,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -468,6 +471,7 @@ internal fun PlayerControlsShell(
                                 releaseInfo = releaseInfo,
                                 metrics = metrics,
                                 badges = badges,
+                                expandedInfo = expandedInfo,
                                 animeEnhancement = playbackSnapshot.animeEnhancement,
                             )
                         }
@@ -588,6 +592,7 @@ private fun PlayerHeader(
     onSwitchEngineClick: (() -> Unit)? = null,
     onDiscTitlesClick: (() -> Unit)? = null,
     onCustomizeToolbarClick: (() -> Unit)? = null,
+    expandedInfo: PlayerExpandedInfoInput? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -666,6 +671,12 @@ private fun PlayerHeader(
                             color = Color.White.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (expandedInfo != null) {
+                        PlayerExpandedInfoRow(
+                            input = expandedInfo,
+                            fontSize = metrics.metadataSize * 0.85f,
                         )
                     }
                 }

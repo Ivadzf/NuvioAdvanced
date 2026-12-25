@@ -67,6 +67,7 @@ internal fun PlayerTimelineDetails(
     releaseInfo: String?,
     metrics: PlayerLayoutMetrics,
     badges: List<StreamBadge> = emptyList(),
+    expandedInfo: PlayerExpandedInfoInput? = null,
     modifier: Modifier = Modifier,
     titleLogo: String? = null,
     showTitleLogo: Boolean = false,
@@ -97,6 +98,13 @@ internal fun PlayerTimelineDetails(
                 color = Color.White.copy(alpha = 0.9f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (expandedInfo != null) {
+            PlayerExpandedInfoRow(
+                input = expandedInfo,
+                fontSize = metrics.metadataSize * 0.85f,
+                modifier = Modifier.padding(vertical = 4.dp),
             )
         }
         if (badges.isNotEmpty()) {

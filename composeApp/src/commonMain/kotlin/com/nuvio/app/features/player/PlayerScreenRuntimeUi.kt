@@ -57,6 +57,7 @@ import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.streams.playerTransport
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
@@ -850,6 +851,29 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         val portraitPlayback by PlayerOrientationPreference.portrait.collectAsStateWithLifecycle()
         val pipAvailable = isIos && playerSettingsUiState.miniPlayerEnabled &&
             playerController?.isPictureInPictureSupported() == true
+        // Info expandida: so com os controles na tela (o shell some junto
+        // com eles); a linha mede e atualiza sozinha, 1x/s. Multiview: o
+        // shell e da janela principal, as secundarias nao tem controles.
+        val expandedInfo = if (controlsVisible || folded) {
+            PlayerExpandedInfoInput(
+                controller = playerController,
+                sourceKey = activeSourceIdentityKey,
+                transport = playerTransport(
+                    stream = activeStream,
+                    torrentActive = isP2pPlaybackActive,
+                    playbackUrl = if (isP2pPlaybackActive) {
+                        p2pResolvedSourceUrl
+                    } else {
+                        activePlaybackSourceUrl ?: activeSourceUrl
+                    },
+                ),
+                isP2p = isP2pPlaybackActive,
+                hideTorrentStats = p2pSettingsUiState.hideTorrentStats,
+                isCasting = playbackSnapshot.castDeviceName != null,
+            )
+        } else {
+            null
+        }
         PlayerControlsShell(
             title = title,
             titleLogo = playerTitleLogo,
@@ -869,6 +893,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             onRuntimeClick = { showRemainingTime = !showRemainingTime },
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
+            expandedInfo = expandedInfo,
             onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
                 {
                     if (!partyBlocksControl()) playNextEpisode()
@@ -1156,6 +1181,10 @@ private fun BoxScope.RenderPlaybackOverlays(
         val showNetworkSpeed = openingOverlayVisible &&
             playerSettingsUiState.showPlayerLoadingStatus &&
             p2pInitialLoadingMessage == null
+        val networkSpeedLanguageTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+        val networkSpeedSeparator = remember(networkSpeedLanguageTag) {
+            decimalSeparatorFor(networkSpeedLanguageTag)
+        }
         val networkSpeedText by produceState<String?>(null, playerController, showNetworkSpeed) {
             value = null
             if (!showNetworkSpeed) return@produceState
@@ -1163,7 +1192,11 @@ private fun BoxScope.RenderPlaybackOverlays(
             while (true) {
                 val bytesPerSecond = playerController?.networkSpeedBytesPerSecond()
                 if (bytesPerSecond != null && bytesPerSecond > 0L) seenTraffic = true
-                value = if (bytesPerSecond != null && seenTraffic) formatNetworkSpeed(bytesPerSecond) else null
+                value = if (bytesPerSecond != null && seenTraffic) {
+                    formatNetworkSpeed(bytesPerSecond, networkSpeedSeparator)
+                } else {
+                    null
+                }
                 delay(1_000L)
             }
         }

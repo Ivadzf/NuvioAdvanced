@@ -108,6 +108,7 @@ internal fun FoldControls(
     playbackSnapshot: PlayerPlaybackSnapshot,
     displayedPositionMs: Long,
     badges: List<StreamBadge>,
+    expandedInfo: PlayerExpandedInfoInput? = null,
     resizeMode: PlayerResizeMode,
     showRemainingTime: Boolean,
     onRuntimeClick: () -> Unit,
@@ -309,6 +310,13 @@ internal fun FoldControls(
 
         Tile(onClick = null, modifier = Modifier.fillMaxWidth().heightIn(min = RowHeight)) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                if (expandedInfo != null) {
+                    PlayerExpandedInfoRow(
+                        input = expandedInfo,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
                 if (badges.isNotEmpty()) {
                     PlayerBadges(badges = badges, modifier = Modifier.padding(bottom = 10.dp))
                 }

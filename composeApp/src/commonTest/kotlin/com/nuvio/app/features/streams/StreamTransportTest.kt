@@ -69,6 +69,56 @@ class StreamTransportTest {
     }
 
     @Test
+    fun playerTransportNamesWhatIsPlaying() {
+        // Torrent through the local engine: P2P, never the loopback HTTP,
+        // keeping only the seeds the addon declared.
+        val torrent = playerTransport(
+            stream = stream(infoHash = "abc", description = "1080p 👤 14"),
+            torrentActive = true,
+            playbackUrl = "http://127.0.0.1:1234/stream",
+        )
+        assertEquals(StreamTransportKind.P2P, torrent?.kind)
+        assertEquals(14, torrent?.seeds)
+        // Prepared Usenet also plays from loopback.
+        assertEquals(
+            StreamTransportKind.NNTP,
+            playerTransport(
+                stream = stream(
+                    url = "http://127.0.0.1:1234/stream",
+                    nzbUrl = "https://indexer.example/file.nzb",
+                    nzbServers = listOf("news.example"),
+                ),
+                torrentActive = false,
+                playbackUrl = "http://127.0.0.1:1234/stream",
+            )?.kind,
+        )
+        // Live TV has no stream item: the URL scheme names it.
+        assertEquals(
+            StreamTransportKind.HTTPS,
+            playerTransport(
+                stream = null,
+                torrentActive = false,
+                playbackUrl = "https://cdn.example/live.m3u8",
+            )?.kind,
+        )
+        // Local file / loopback: no transport to name.
+        assertNull(
+            playerTransport(
+                stream = null,
+                torrentActive = false,
+                playbackUrl = "file:///data/movie.mkv",
+            ),
+        )
+        assertNull(
+            playerTransport(
+                stream = null,
+                torrentActive = false,
+                playbackUrl = "http://localhost:1234/stream",
+            ),
+        )
+    }
+
+    @Test
     fun usenetAndNntpAreDistinct() {
         assertEquals(
             StreamTransportKind.USENET,
