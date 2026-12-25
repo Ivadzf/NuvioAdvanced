@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Flag
@@ -197,6 +198,7 @@ internal fun PlayerControlActions(
     sleepTimerActive: Boolean = false,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
+    onVideoColorClick: (() -> Unit)? = null,
     onOpenInExternalPlayer: (() -> Unit)?,
     onStreamInfoClick: () -> Unit,
     onSubmitIntroClick: (() -> Unit)?,
@@ -296,6 +298,12 @@ internal fun PlayerControlActions(
             this[PlayerToolbarButton.VIDEO_SETTINGS] = PlayerControlAction(
                 stringResource(Res.string.player_action_video_settings), it,
                 icon = Icons.Rounded.Tune,
+            )
+        }
+        onVideoColorClick?.let {
+            this[PlayerToolbarButton.VIDEO_COLOR] = PlayerControlAction(
+                stringResource(Res.string.player_video_color_title), it,
+                icon = Icons.Rounded.Palette,
             )
         }
         onSubmitIntroClick?.let {
@@ -481,6 +489,7 @@ internal fun playerControlActions(
     onSpeedClick: () -> Unit,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
+    onVideoColorClick: (() -> Unit)? = null,
     onOpenInExternalPlayer: (() -> Unit)?,
     onStreamInfoClick: () -> Unit,
     onSubmitIntroClick: (() -> Unit)?,
@@ -542,6 +551,12 @@ internal fun playerControlActions(
             PlayerControlAction(
                 stringResource(Res.string.player_action_video_settings), it,
                 icon = Icons.Rounded.Tune,
+            )
+        },
+        onVideoColorClick?.let {
+            PlayerControlAction(
+                stringResource(Res.string.player_video_color_title), it,
+                icon = Icons.Rounded.Palette,
             )
         },
         onSubmitIntroClick?.let {

@@ -983,6 +983,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
+            onVideoColorClick = {
+                showVideoColorPanel = true
+                controlsVisible = true
+            },
             onSourcesClick = if (!isLiveTvPlayback && activeVideoId != null) {
                 {
                     openSourcesPanel()
@@ -1454,6 +1458,18 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             playerController?.configureIosVideoOutput(PlayerSettingsRepository.uiState.value)
         },
         onVideoSettingsModalDismissed = { showVideoSettingsModal = false },
+        showVideoColorPanel = showVideoColorPanel,
+        videoColorSupported = playerController?.supportsVideoColor == true,
+        // Tunneling manda o vídeo direto pra tela no ExoPlayer: o efeito de
+        // cor não entra. No libmpv o ajuste é propriedade/shader e vale.
+        videoColorTunnelingBlocks = playerSettingsUiState.tunnelingEnabled &&
+            playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer,
+        videoColorCasting = playbackSnapshot.castDeviceName != null,
+        onVideoColorChanged = { settings -> setVideoColor(settings) },
+        onVideoColorPanelDismissed = {
+            showVideoColorPanel = false
+            controlsVisible = true
+        },
         animeEnhancementStatus = playbackSnapshot.animeEnhancement,
         showSourcesPanel = showSourcesPanel,
         sourceStreamsState = sourceStreamsState,

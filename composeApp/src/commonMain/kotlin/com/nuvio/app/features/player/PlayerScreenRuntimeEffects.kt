@@ -267,6 +267,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindAudioDelayEffects()
     BindAudioAmplificationEffects()
     BindNightModeEffects()
+    BindVideoColorEffects()
 
     LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {
         subtitleAutoSyncState = SubtitleAutoSyncUiState()

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_video_color_title">Cor do vídeo</string>
+    <string name="player_video_color_subtitle">Vale só para o vídeo — a interface não muda</string>
+    <string name="player_video_color_hue">Matiz</string>
+    <string name="player_video_color_reset">Redefinir</string>
+    <string name="player_video_color_reset_description">Volta brilho, contraste, saturação, matiz e daltonismo ao padrão</string>
+    <string name="player_video_color_presets">PREDEFINIÇÕES</string>
+    <string name="player_video_color_preset_default">Padrão</string>
+    <string name="player_video_color_preset_default_description">Sem ajuste</string>
+    <string name="player_video_color_preset_vivid">Vivo</string>
+    <string name="player_video_color_preset_vivid_description">Mais cor e contraste</string>
+    <string name="player_video_color_preset_cinema">Cinema</string>
+    <string name="player_video_color_preset_cinema_description">Mais escuro e menos saturado</string>
+    <string name="player_video_color_preset_bw">P&amp;B</string>
+    <string name="player_video_color_preset_bw_description">Sem cor (preto e branco)</string>
+    <string name="player_video_color_preset_custom">Personalizado</string>
+    <string name="player_video_color_preset_custom_description">Seus valores dos sliders</string>
+    <string name="player_video_color_blind_section">CORREÇÃO P/ DALTONISMO</string>
+    <string name="player_video_color_blind_off">Desligado</string>
+    <string name="player_video_color_blind_off_description">Sem correção de cor</string>
+    <string name="player_video_color_blind_deuteranomalia">Deuteranomalia</string>
+    <string name="player_video_color_blind_deuteranomalia_description">Verde-vermelho · o mais comum</string>
+    <string name="player_video_color_blind_protanomalia">Protanomalia</string>
+    <string name="player_video_color_blind_protanomalia_description">Vermelho-verde</string>
+    <string name="player_video_color_blind_tritanomalia">Tritanomalia</string>
+    <string name="player_video_color_blind_tritanomalia_description">Azul-amarelo · o mais raro</string>
+    <string name="player_video_color_blind_explanation">A correção remapeia as cores que se confundem para tons distinguíveis (daltonização). Não é uma simulação de como uma pessoa daltônica enxerga.</string>
+    <string name="player_video_color_limit_tunneling">Com o tunneling ligado, o ExoPlayer manda o vídeo direto pra tela e esse ajuste não se aplica. Desliga o tunneling nas configurações de reprodução ou troca pro libmpv.</string>
+    <string name="player_video_color_limit_cast">Transmitindo pra TV, esse ajuste fica neste aparelho — não vai pra TV.</string>
+    <string name="player_video_color_limit_unsupported">Este player ainda não suporta ajuste de cor do vídeo, então os controles ficam desativados aqui.</string>
+</resources>

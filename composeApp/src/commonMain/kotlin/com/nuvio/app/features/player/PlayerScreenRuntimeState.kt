@@ -379,6 +379,7 @@ internal class PlayerScreenRuntime(
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)
     var showVideoSettingsModal by mutableStateOf(false)
+    var showVideoColorPanel by mutableStateOf(false)
     var showToolbarCustomizer by mutableStateOf(false)
     var showStreamInfoModal by mutableStateOf(false)
     var showUserRatingSheet by mutableStateOf(false)
@@ -386,7 +387,7 @@ internal class PlayerScreenRuntime(
     var showPartyPanel by mutableStateOf(false)
     var showPartyChat by mutableStateOf(false)
     val isPanelOpen: Boolean
-        get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showToolbarCustomizer ||
+        get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showVideoColorPanel || showToolbarCustomizer ||
             showStreamInfo || showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
             // Fork panels
             showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showSleepTimerPanel ||
@@ -463,6 +464,7 @@ internal class PlayerScreenRuntime(
         get() = showAudioModal ||
             showSubtitleModal ||
             showVideoSettingsModal ||
+            showVideoColorPanel ||
             showToolbarCustomizer ||
             showStreamInfoModal ||
             showStreamInfo ||

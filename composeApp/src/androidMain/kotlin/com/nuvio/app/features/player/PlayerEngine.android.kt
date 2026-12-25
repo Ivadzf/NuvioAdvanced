@@ -437,6 +437,9 @@ private fun ExoPlayerSurface(
     val centerMixLevelDb = remember { AtomicInteger(0) }
     // Starts at the saved level so the first audio of the session already has it.
     val nightMode = remember { AtomicReference(playerSettings.nightMode) }
+    // Cor do vídeo: lida pelo efeito a cada frame; começa no valor salvo do
+    // perfil para o primeiro frame já sair ajustado.
+    val videoColor = remember { AtomicReference(playerSettings.videoColor) }
     // The current player's FFmpeg audio renderer, for center mix changes during playback.
     val ffmpegAudioRenderer = remember { AtomicReference<FfmpegAudioRenderer?>(null) }
     val cueNormalizingOutputRef = remember(playerSourceKey) { AtomicReference<CueNormalizingTextOutput?>(null) }
@@ -790,6 +793,15 @@ private fun ExoPlayerSurface(
                 statusTracker = animeStatusTracker,
             )
         }
+        // Cor do vídeo entra no pipeline quando há ajuste salvo; sair do
+        // padrão com o player já aberto reconstrói uma vez (efeito abaixo) e
+        // depois o slider vale ao vivo pela matriz relida a cada frame.
+        // Tunneling manda o vídeo direto pra tela: sem efeito (o painel avisa).
+        val colorVideoEffects = if (playerSettings.tunnelingEnabled || !videoColor.get().hasAdjustment) {
+            emptyList()
+        } else {
+            listOf<Effect>(VideoColorEffect(videoColor))
+        }
 
         InAppLogger.info(
             "ExoPlayer/Android",
@@ -859,7 +871,8 @@ private fun ExoPlayerSurface(
                         }
                     }
                 }
-                val videoEffects = animeVideoEffects + assVideoEffects
+                // Cor antes da legenda ASS: o ajuste é do vídeo, não da legenda.
+                val videoEffects = animeVideoEffects + colorVideoEffects + assVideoEffects
                 if (videoEffects.isNotEmpty()) {
                     builtPlayer.setVideoEffects(videoEffects)
                 }
@@ -869,6 +882,7 @@ private fun ExoPlayerSurface(
                     upscaleEnabled = animeUpscaleEnabled,
                     lineSharpenEnabled = animeLineSharpenEnabled,
                     sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
+                    colorBuilt = colorVideoEffects.isNotEmpty(),
                 )
             }
         } else {
@@ -884,15 +898,17 @@ private fun ExoPlayerSurface(
                 .setMediaSourceFactory(AudioDelayMediaSourceFactory(mediaSourceFactory, audioDelayUs::get))
                 .build()
                 .also { builtPlayer ->
-                    if (animeVideoEffects.isNotEmpty()) {
-                        builtPlayer.setVideoEffects(animeVideoEffects)
+                    val videoEffects = animeVideoEffects + colorVideoEffects
+                    if (videoEffects.isNotEmpty()) {
+                        builtPlayer.setVideoEffects(videoEffects)
                     }
                     exoVideoEffects.update(
-                        pipelineConfigured = animeVideoEffects.isNotEmpty(),
+                        pipelineConfigured = videoEffects.isNotEmpty(),
                         animeBuilt = animeVideoEffects.isNotEmpty(),
                         upscaleEnabled = animeUpscaleEnabled,
                         lineSharpenEnabled = animeLineSharpenEnabled,
                         sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
+                        colorBuilt = colorVideoEffects.isNotEmpty(),
                     )
                 }
         }
@@ -1133,11 +1149,12 @@ private fun ExoPlayerSurface(
         if (exoVideoEffects.matches(upscale, sharpen, liveSettings.androidAnimeSharpenMode)) return@LaunchedEffect
         if (!exoVideoEffects.pipelineConfigured && !upscale && !sharpen) {
             exoVideoEffects.update(
-                pipelineConfigured = false,
+                pipelineConfigured = exoVideoEffects.colorBuilt,
                 animeBuilt = false,
                 upscaleEnabled = false,
                 lineSharpenEnabled = false,
                 sharpenMode = liveSettings.androidAnimeSharpenMode,
+                colorBuilt = exoVideoEffects.colorBuilt,
             )
             return@LaunchedEffect
         }
@@ -1150,6 +1167,37 @@ private fun ExoPlayerSurface(
             pendingSubtitleTrackIndex.add(selectedSubtitle)
         }
         if (useLibass && (upscale || sharpen) && !videoEffectsNeeded &&
+            exoPlayer.currentTracks.hasSelectedAssWithoutDolbyVision()
+        ) {
+            videoEffectsNeeded = true
+        }
+        fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+        animeRebuildGeneration += 1
+    }
+
+    // Cor do vídeo: se o ajuste saiu do padrão e o efeito ainda não está no
+    // pipeline, reconstrói o player uma vez na posição atual (mesmo caminho
+    // do Anime4K). Com o efeito dentro, o slider vale ao vivo e voltar ao
+    // padrão não reconstrói nada. Tunneling não tem pipeline: o painel avisa.
+    val liveVideoColor by remember {
+        PlayerSettingsRepository.uiState
+            .map { it.videoColor }
+            .distinctUntilChanged()
+    }.collectAsState(initial = PlayerSettingsRepository.uiState.value.videoColor)
+    LaunchedEffect(exoPlayer, liveVideoColor.hasAdjustment) {
+        if (!liveVideoColor.hasAdjustment) return@LaunchedEffect
+        if (playerSettings.tunnelingEnabled) return@LaunchedEffect
+        if (exoVideoEffects.colorBuilt) return@LaunchedEffect
+        delay(ANIME_EFFECTS_REBUILD_DEBOUNCE_MS)
+        if (exoVideoEffects.colorBuilt) return@LaunchedEffect
+        InAppLogger.info("ExoPlayer/Android", "video color enabled, rebuilding player with color effect")
+        preserveAudioSelectionForReload("videoColorRebuild")
+        val selectedSubtitle = exoPlayer.currentTracks.selectedTextTrackOrdinal()
+        if (selectedSubtitle >= 0) {
+            pendingSubtitleTrackIndex.clear()
+            pendingSubtitleTrackIndex.add(selectedSubtitle)
+        }
+        if (useLibass && !videoEffectsNeeded &&
             exoPlayer.currentTracks.hasSelectedAssWithoutDolbyVision()
         ) {
             videoEffectsNeeded = true
@@ -2135,6 +2183,12 @@ private fun ExoPlayerSurface(
                 override fun setNightMode(mode: NightMode) {
                     nightMode.set(mode)
                 }
+
+                override val supportsVideoColor = true
+
+                override fun setVideoColor(settings: VideoColorSettings) {
+                    videoColor.set(settings.normalized())
+                }
             }),
         )
     }
@@ -2598,6 +2652,14 @@ private fun LibmpvPlayerSurface(
             .collect { view.applyNightMode(it) }
     }
 
+    LaunchedEffect(playerViewRef) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        PlayerSettingsRepository.uiState
+            .map { it.videoColor }
+            .distinctUntilChanged()
+            .collect { view.applyVideoColor(it) }
+    }
+
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         onControllerReady(
@@ -2806,12 +2868,54 @@ private class NuvioLibmpvView(
             "anime shaders updated live: ${paths.joinToString(",") { it.substringAfterLast('/') }.ifEmpty { "none" }}",
         )
         executeMpv {
-            mpv.setPropertyString("glsl-shaders", paths.joinToString(":"))
+            applyShaderPathsLocked()
             mpv.setPropertyString("deband", if (deband) "yes" else "no")
         }
     }
     @Volatile
     private var activeMpvDeband: Boolean = AnimeShaders.mpvDebandEnabled()
+
+    @Volatile
+    private var activeVideoColor: VideoColorSettings? = null
+
+    @Volatile
+    private var activeDaltonizeShaderPath: String? = null
+
+    /**
+     * Cor do vídeo no libmpv: brilho/contraste/saturação/matiz pelas
+     * propriedades nativas (valem na hora, sem reiniciar a fonte) e a
+     * daltonização como user shader somado aos do Anime4K — um não apaga
+     * o outro. Repetir o mesmo ajuste não faz nada.
+     */
+    fun applyVideoColor(settings: VideoColorSettings) {
+        val normalized = settings.normalized()
+        if (normalized == activeVideoColor) return
+        activeVideoColor = normalized
+        val daltonizePath = MpvVideoColorShader.shaderPath(context, normalized.colorBlindMode)
+        val properties = normalized.toMpvProperties()
+        InAppLogger.info(
+            "MPV/Android",
+            "video color brightness=${properties.brightness} contrast=${properties.contrast} " +
+                "saturation=${properties.saturation} hue=${properties.hue} " +
+                "daltonize=${normalized.colorBlindMode.storageId}",
+        )
+        executeMpv {
+            mpv.setPropertyInt("brightness", properties.brightness)
+            mpv.setPropertyInt("contrast", properties.contrast)
+            mpv.setPropertyInt("saturation", properties.saturation)
+            mpv.setPropertyInt("hue", properties.hue)
+            if (daltonizePath != activeDaltonizeShaderPath) {
+                activeDaltonizeShaderPath = daltonizePath
+                applyShaderPathsLocked()
+            }
+        }
+    }
+
+    /** Anime4K primeiro, daltonização por último (corrige a cor final). */
+    private fun applyShaderPathsLocked() {
+        val paths = activeAnimeShaderPaths + listOfNotNull(activeDaltonizeShaderPath)
+        mpv.setPropertyString("glsl-shaders", paths.joinToString(":"))
+    }
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
     private var originalRequestHeaders: Map<String, String> = emptyMap()
@@ -3535,6 +3639,12 @@ private class NuvioLibmpvView(
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
+
+            override val supportsVideoColor = true
+
+            override fun setVideoColor(settings: VideoColorSettings) {
+                this@NuvioLibmpvView.applyVideoColor(settings)
+            }
 
             override fun networkSpeedBytesPerSecond(): Long? = cacheSpeedBytesPerSecond
 
@@ -4314,6 +4424,10 @@ private class ExoVideoEffectsHolder {
     @Volatile
     var animeBuilt = false
         private set
+    /** O efeito de cor do vídeo entrou no pipeline deste player. */
+    @Volatile
+    var colorBuilt = false
+        private set
     @Volatile
     private var upscaleEnabled = false
     @Volatile
@@ -4327,12 +4441,14 @@ private class ExoVideoEffectsHolder {
         upscaleEnabled: Boolean,
         lineSharpenEnabled: Boolean,
         sharpenMode: Int,
+        colorBuilt: Boolean,
     ) {
         this.pipelineConfigured = pipelineConfigured
         this.animeBuilt = animeBuilt
         this.upscaleEnabled = upscaleEnabled
         this.lineSharpenEnabled = lineSharpenEnabled
         this.sharpenMode = sharpenMode
+        this.colorBuilt = colorBuilt
     }
 
     fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean, sharpenMode: Int): Boolean =

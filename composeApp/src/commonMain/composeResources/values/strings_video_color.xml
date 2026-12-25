@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_video_color_title">Video color</string>
+    <string name="player_video_color_subtitle">Applies to the video only — the interface does not change</string>
+    <string name="player_video_color_hue">Hue</string>
+    <string name="player_video_color_reset">Reset</string>
+    <string name="player_video_color_reset_description">Brings brightness, contrast, saturation, hue and color blindness correction back to the default</string>
+    <string name="player_video_color_presets">PRESETS</string>
+    <string name="player_video_color_preset_default">Default</string>
+    <string name="player_video_color_preset_default_description">No adjustment</string>
+    <string name="player_video_color_preset_vivid">Vivid</string>
+    <string name="player_video_color_preset_vivid_description">More color and contrast</string>
+    <string name="player_video_color_preset_cinema">Cinema</string>
+    <string name="player_video_color_preset_cinema_description">Darker and less saturated</string>
+    <string name="player_video_color_preset_bw">B&amp;W</string>
+    <string name="player_video_color_preset_bw_description">No color (black and white)</string>
+    <string name="player_video_color_preset_custom">Custom</string>
+    <string name="player_video_color_preset_custom_description">Your slider values</string>
+    <string name="player_video_color_blind_section">COLOR BLINDNESS CORRECTION</string>
+    <string name="player_video_color_blind_off">Off</string>
+    <string name="player_video_color_blind_off_description">No color correction</string>
+    <string name="player_video_color_blind_deuteranomalia">Deuteranomaly</string>
+    <string name="player_video_color_blind_deuteranomalia_description">Green-red · the most common</string>
+    <string name="player_video_color_blind_protanomalia">Protanomaly</string>
+    <string name="player_video_color_blind_protanomalia_description">Red-green</string>
+    <string name="player_video_color_blind_tritanomalia">Tritanomaly</string>
+    <string name="player_video_color_blind_tritanomalia_description">Blue-yellow · the rarest</string>
+    <string name="player_video_color_blind_explanation">The correction remaps colors that get confused into distinguishable tones (daltonization). It is not a simulation of how a colorblind person sees.</string>
+    <string name="player_video_color_limit_tunneling">With tunneling on, ExoPlayer sends the video straight to the screen and this adjustment does not apply. Turn tunneling off in playback settings or switch to libmpv.</string>
+    <string name="player_video_color_limit_cast">While casting, this adjustment stays on this device — it does not go to the TV.</string>
+    <string name="player_video_color_limit_unsupported">This player does not support video color adjustment yet, so the controls are disabled here.</string>
+</resources>

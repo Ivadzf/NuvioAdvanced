@@ -6,6 +6,8 @@ import androidx.compose.ui.Modifier
 interface PlayerEngineController {
     val playbackEngine: AndroidPlaybackEngine? get() = null
     val supportsNightMode: Boolean get() = true
+    /** Whether [setVideoColor] changes the video; the panel says so when it does not. */
+    val supportsVideoColor: Boolean get() = false
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -73,6 +75,8 @@ interface PlayerEngineController {
     fun setCenterMixLevelDb(db: Int) {}
     /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
     fun setNightMode(mode: NightMode) {}
+    /** Applies the video-only color adjustment; the interface never changes. */
+    fun setVideoColor(settings: VideoColorSettings) {}
     fun configureIosVideoOutput(settings: PlayerSettingsUiState) {}
     fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {}
     fun clearNowPlayingInfo() {}

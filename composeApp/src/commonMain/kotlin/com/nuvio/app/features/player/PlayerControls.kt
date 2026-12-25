@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Forward30
@@ -161,6 +162,7 @@ internal fun PlayerControlsShell(
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
     onVideoSettingsClick: (() -> Unit)? = null,
+    onVideoColorClick: (() -> Unit)? = null,
     onCastClick: (() -> Unit)? = null,
     isCasting: Boolean = false,
     onPictureInPictureClick: (() -> Unit)? = null,
@@ -231,6 +233,7 @@ internal fun PlayerControlsShell(
             onSpeedClick = onSpeedClick ?: {},
             onResizeModeClick = onResizeModeClick,
             onVideoSettingsClick = onVideoSettingsClick,
+            onVideoColorClick = onVideoColorClick,
             onOpenInExternalPlayer = onOpenInExternalPlayer,
             onStreamInfoClick = onStreamInfoClick,
             onSubmitIntroClick = onSubmitIntroClick,
@@ -313,6 +316,7 @@ internal fun PlayerControlsShell(
                     onParentalGuideAnimationComplete = onParentalGuideAnimationComplete,
                     onLockToggle = onLockToggle,
                     onVideoSettingsClick = onVideoSettingsClick,
+                    onVideoColorClick = onVideoColorClick,
                     onCastClick = onCastClick,
                     isCasting = isCasting,
                     onPictureInPictureClick = onPictureInPictureClick,
@@ -532,6 +536,7 @@ internal fun PlayerControlsShell(
                         sleepTimerActive = sleepTimerActive,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
+                    onVideoColorClick = onVideoColorClick,
                         onOpenInExternalPlayer = onOpenInExternalPlayer,
                         onStreamInfoClick = onStreamInfoClick,
                         onSubmitIntroClick = onSubmitIntroClick,
@@ -568,6 +573,7 @@ private fun PlayerHeader(
     onParentalGuideAnimationComplete: () -> Unit,
     onLockToggle: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
+    onVideoColorClick: (() -> Unit)? = null,
     onCastClick: (() -> Unit)?,
     isCasting: Boolean,
     onPictureInPictureClick: (() -> Unit)?,
@@ -799,6 +805,17 @@ private fun PlayerHeader(
                                             buttonSize = metrics.headerIconSize + 16.dp,
                                             iconSize = metrics.headerIconSize,
                                             onClick = onVideoSettingsClick,
+                                        )
+                                    }
+                                }
+                                LegacyTopButton.VIDEO_COLOR -> {
+                                    if (onVideoColorClick != null) {
+                                        PlayerHeaderIconButton(
+                                            icon = Icons.Rounded.Palette,
+                                            contentDescription = stringResource(Res.string.player_video_color_title),
+                                            buttonSize = metrics.headerIconSize + 16.dp,
+                                            iconSize = metrics.headerIconSize,
+                                            onClick = onVideoColorClick,
                                         )
                                     }
                                 }

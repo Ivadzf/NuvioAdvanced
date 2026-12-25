@@ -101,6 +101,7 @@ data class PlayerSettingsUiState(
     val maintainOriginalAudioOnDownmix: Boolean = true,
     val centerMixLevelDb: Int = 0,
     val nightMode: NightMode = NightMode.OFF,
+    val videoColor: VideoColorSettings = VideoColorSettings.Default,
     val decoderPriority: Int = 1,
     val mapDV7ToHevc: Boolean = false,
     val tunnelingEnabled: Boolean = false,
@@ -253,6 +254,7 @@ object PlayerSettingsRepository {
     private var maintainOriginalAudioOnDownmix = true
     private var centerMixLevelDb = 0
     private var nightMode = NightMode.OFF
+    private var videoColor = VideoColorSettings.Default
     private var decoderPriority = 1
     private var mapDV7ToHevc = false
     private var tunnelingEnabled = false
@@ -393,6 +395,7 @@ object PlayerSettingsRepository {
         maintainOriginalAudioOnDownmix = true
         centerMixLevelDb = 0
         nightMode = NightMode.OFF
+        videoColor = VideoColorSettings.Default
         decoderPriority = 1
         mapDV7ToHevc = false
         tunnelingEnabled = false
@@ -586,6 +589,7 @@ object PlayerSettingsRepository {
         centerMixLevelDb = (PlayerSettingsStorage.loadCenterMixLevelDb() ?: 0)
             .coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
         nightMode = NightMode.fromSettingValue(PlayerSettingsStorage.loadNightMode())
+        videoColor = decodeVideoColor(PlayerSettingsStorage.loadVideoColor())
         decoderPriority = PlayerSettingsStorage.loadDecoderPriority() ?: 1
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
         tunnelingEnabled = PlayerSettingsStorage.loadTunnelingEnabled() ?: false
@@ -1288,6 +1292,15 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveNightMode(mode.settingValue)
     }
 
+    fun setVideoColor(settings: VideoColorSettings) {
+        ensureLoaded()
+        val normalized = settings.normalized()
+        if (videoColor == normalized) return
+        videoColor = normalized
+        publish()
+        PlayerSettingsStorage.saveVideoColor(normalized.encode())
+    }
+
     fun setDecoderPriority(priority: Int) {
         ensureLoaded()
         if (decoderPriority == priority) return
@@ -1896,6 +1909,7 @@ object PlayerSettingsRepository {
             maintainOriginalAudioOnDownmix = maintainOriginalAudioOnDownmix,
             centerMixLevelDb = centerMixLevelDb,
             nightMode = nightMode,
+            videoColor = videoColor,
             decoderPriority = decoderPriority,
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,

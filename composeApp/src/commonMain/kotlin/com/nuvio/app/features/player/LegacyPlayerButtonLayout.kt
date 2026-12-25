@@ -24,6 +24,7 @@ enum class LegacyTopButton(val storageId: String) {
     RATE("rate"),
     PLAYBACK_INFO("playback_info"),
     VIDEO_SETTINGS("video_settings"),
+    VIDEO_COLOR("video_color"),
     CUSTOMIZE_BUTTONS("customize_buttons"),
     LOCK("lock"),
 }

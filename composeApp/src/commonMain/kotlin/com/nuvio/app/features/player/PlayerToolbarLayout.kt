@@ -15,6 +15,7 @@ enum class PlayerToolbarButton(val storageId: String) {
     PLAYBACK_INFO("playback_info"),
     SWITCH_ENGINE("switch_engine"),
     VIDEO_SETTINGS("video_settings"),
+    VIDEO_COLOR("video_color"),
     SUBMIT_INTRO("submit_intro"),
     SLEEP_TIMER("sleep_timer"),
     ;
@@ -124,6 +125,7 @@ data class PlayerToolbarLayout(
                     PlayerToolbarButton.PLAYBACK_INFO,
                     PlayerToolbarButton.SWITCH_ENGINE,
                     PlayerToolbarButton.VIDEO_SETTINGS,
+                    PlayerToolbarButton.VIDEO_COLOR,
                     PlayerToolbarButton.SUBMIT_INTRO,
                     PlayerToolbarButton.SLEEP_TIMER,
                 ).map { PlayerToolbarEntry(it, PlayerToolbarPlacement.OVERFLOW) },

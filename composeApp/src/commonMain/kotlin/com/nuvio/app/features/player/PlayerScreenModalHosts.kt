@@ -66,6 +66,12 @@ internal fun PlayerScreenModalHosts(
     playerSettings: PlayerSettingsUiState,
     onVideoSettingsChanged: () -> Unit,
     onVideoSettingsModalDismissed: () -> Unit,
+    showVideoColorPanel: Boolean = false,
+    videoColorSupported: Boolean = false,
+    videoColorTunnelingBlocks: Boolean = false,
+    videoColorCasting: Boolean = false,
+    onVideoColorChanged: (VideoColorSettings) -> Unit = {},
+    onVideoColorPanelDismissed: () -> Unit = {},
     animeEnhancementStatus: AnimeEnhancementStatus? = null,
     showSourcesPanel: Boolean,
     sourceStreamsState: StreamsUiState,
@@ -214,6 +220,16 @@ internal fun PlayerScreenModalHosts(
         settings = playerSettings,
         status = animeEnhancementStatus,
         onDismiss = onVideoSettingsModalDismissed,
+    )
+
+    PlayerVideoColorPanel(
+        visible = showVideoColorPanel,
+        settings = playerSettings.videoColor,
+        onSettingsChanged = onVideoColorChanged,
+        onDismiss = onVideoColorPanelDismissed,
+        supported = videoColorSupported,
+        tunnelingBlocksAdjustment = videoColorTunnelingBlocks,
+        casting = videoColorCasting,
     )
 
     PlayerSourcesPanel(

@@ -93,6 +93,7 @@ actual object PlayerSettingsStorage {
     private const val maintainOriginalAudioOnDownmixKey = "maintain_original_audio_on_downmix"
     private const val centerMixLevelDbKey = "center_mix_level_db"
     private const val nightModeKey = "night_mode"
+    private const val videoColorKey = "video_color"
     private const val vodCacheEnabledKey = "vod_cache_enabled"
     private const val vodCacheSizeModeKey = "vod_cache_size_mode"
     private const val vodCacheSizeMbKey = "vod_cache_size_mb"
@@ -212,6 +213,7 @@ actual object PlayerSettingsStorage {
         maintainOriginalAudioOnDownmixKey,
         centerMixLevelDbKey,
         nightModeKey,
+        videoColorKey,
         decoderPriorityKey,
         mapDV7ToHevcKey,
         tunnelingEnabledKey,
@@ -1393,6 +1395,16 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadVideoColor(): String? =
+        preferences?.getString(ProfileScopedKey.of(videoColorKey), null)
+
+    actual fun saveVideoColor(value: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(videoColorKey), value)
+            ?.apply()
+    }
+
     actual fun loadDecoderPriority(): Int? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(decoderPriorityKey)
@@ -2327,6 +2339,7 @@ actual object PlayerSettingsStorage {
         loadMaintainOriginalAudioOnDownmix()?.let { put(maintainOriginalAudioOnDownmixKey, encodeSyncBoolean(it)) }
         loadCenterMixLevelDb()?.let { put(centerMixLevelDbKey, encodeSyncInt(it)) }
         loadNightMode()?.let { put(nightModeKey, encodeSyncString(it)) }
+        loadVideoColor()?.let { put(videoColorKey, encodeSyncString(it)) }
         loadDecoderPriority()?.let { put(decoderPriorityKey, encodeSyncInt(it)) }
         loadMapDV7ToHevc()?.let { put(mapDV7ToHevcKey, encodeSyncBoolean(it)) }
         loadTunnelingEnabled()?.let { put(tunnelingEnabledKey, encodeSyncBoolean(it)) }
@@ -2422,6 +2435,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncBoolean(maintainOriginalAudioOnDownmixKey)?.let(::saveMaintainOriginalAudioOnDownmix)
         payload.decodeSyncInt(centerMixLevelDbKey)?.let(::saveCenterMixLevelDb)
         payload.decodeSyncString(nightModeKey)?.let(::saveNightMode)
+        payload.decodeSyncString(videoColorKey)?.let(::saveVideoColor)
         payload.decodeSyncInt(decoderPriorityKey)?.let(::saveDecoderPriority)
         payload.decodeSyncBoolean(mapDV7ToHevcKey)?.let(::saveMapDV7ToHevc)
         payload.decodeSyncBoolean(tunnelingEnabledKey)?.let(::saveTunnelingEnabled)
