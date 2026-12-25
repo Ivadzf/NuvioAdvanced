@@ -27,6 +27,7 @@ import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.getString
 import nuvio.composeapp.generated.resources.player_error_stream_ended_early
 import com.nuvio.app.core.logging.InAppLogger
@@ -48,17 +49,34 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
     val rated = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
-    val reported = guardAbruptEnd(rated, playbackKey)
-    playbackSnapshot = if (reported.durationMs <= 0L && playbackSnapshotKey == playbackKey) {
-        reported.copy(durationMs = playbackSnapshot.durationMs)
+    val timed = if (rated.durationMs <= 0L && playbackSnapshotKey == playbackKey) {
+        rated.copy(durationMs = playbackSnapshot.durationMs)
     } else {
-        reported
+        rated
     }
+    if (playbackSnapshotKey != playbackKey) {
+        // The same item on another source or engine keeps what it had really reached; a new
+        // item starts from its resume position, which is saved progress and counts as reached.
+        val previousKey = playbackSnapshotKey
+        if (previousKey != null && previousKey.videoId == playbackKey.videoId &&
+            previousKey.seasonNumber == playbackKey.seasonNumber &&
+            previousKey.episodeNumber == playbackKey.episodeNumber &&
+            !isShortPlaceholderDuration(playbackSnapshot.durationMs)
+        ) {
+            reachedPosition.onReload(activeInitialPositionMs.coerceAtLeast(0L))
+        } else {
+            reachedPosition.onLoad(activeInitialPositionMs.coerceAtLeast(0L))
+        }
+    }
+    // A disc extra plays outside the feature's progress: its positions must not move the
+    // reached position the feature resumes and is saved at.
+    val resolved = if (timed.discExtraPlaying) timed else reachedPosition.resolve(timed)
+    playbackSnapshot = guardAbruptEnd(resolved)
     playbackSnapshotKey = playbackKey
     playbackSnapshotMark = TimeSource.Monotonic.markNow()
     val targetPositionMs = scrubbingPositionMs ?: return true
     if (!isScrubbingTimeline && (
-            !snapshot.isLoading || snapshot.isEnded ||
+            !snapshot.isLoading || snapshot.isEnded || playbackSnapshot.endedEarly ||
                 abs(snapshot.positionMs - targetPositionMs) <= 1_000L
             )
     ) {
@@ -67,41 +85,47 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     return true
 }
 
+/**
+ * The dead-source guard, fed by [ReachedPlaybackPosition.resolve]: the snapshot already sits at
+ * the position playback really got to, marked [PlayerPlaybackSnapshot.endedEarly] when the stream
+ * died before the completion bar, so a seek target that never showed can no longer pass as the
+ * last position. An end with more than [AbruptEndMinRemainingMs] still to play -- early, or past
+ * the bar on a long title -- is a dead source: keep the position and try the next known source
+ * from it, exactly as before. A real end (and a seek into the last seconds, which resolves as
+ * one) keeps [PlayerPlaybackSnapshot.isEnded] and finishes the item.
+ */
 private fun PlayerScreenRuntime.guardAbruptEnd(
     snapshot: PlayerPlaybackSnapshot,
-    playbackKey: PlaybackKey,
 ): PlayerPlaybackSnapshot {
-    if (!snapshot.isEnded) {
+    if (!snapshot.isEnded && !snapshot.endedEarly) {
         abruptEndPositionMs = null
         return snapshot
     }
-    val previous = playbackSnapshot.takeIf { playbackSnapshotKey == playbackKey }
-    if (abruptEndPositionMs == null && previous != null && !previous.isEnded) {
-        val durationMs = snapshot.durationMs.takeIf { it > 0L } ?: previous.durationMs
-        val lastPositionMs = scrubbingPositionMs ?: previous.positionMs
-        if (durationMs > 0L && !isShortPlaceholderDuration(durationMs) &&
-            durationMs - lastPositionMs > AbruptEndMinRemainingMs
-        ) {
-            abruptEndPositionMs = lastPositionMs.coerceAtLeast(0L)
-            InAppLogger.warn(
-                "Player",
-                "Playback ended at ${snapshot.positionMs}ms of ${durationMs}ms right after ${lastPositionMs}ms; keeping progress",
-            )
-            // Acabou no meio sem ser o fim: fonte morta, troca pra proxima
-            // conhecida na mesma posicao; sem candidata, erro de sempre.
-            scope.launch {
-                showErrorUnlessSourceFallback(getString(Res.string.player_error_stream_ended_early))
-            }
+    val durationMs = snapshot.durationMs
+    val keptPositionMs = snapshot.positionMs.coerceAtLeast(0L)
+    if (abruptEndPositionMs == null && durationMs > 0L && !isShortPlaceholderDuration(durationMs) &&
+        durationMs - keptPositionMs > AbruptEndMinRemainingMs
+    ) {
+        abruptEndPositionMs = keptPositionMs
+        InAppLogger.warn(
+            "Player",
+            "Playback ended early at ${keptPositionMs}ms of ${durationMs}ms; keeping progress",
+        )
+        // Acabou no meio sem ser o fim: fonte morta, troca pra proxima
+        // conhecida na mesma posicao; sem candidata, erro de sempre.
+        scope.launch {
+            showErrorUnlessSourceFallback(getString(Res.string.player_error_stream_ended_early))
         }
     }
-    val keptPositionMs = abruptEndPositionMs ?: return snapshot
+    val keptMs = abruptEndPositionMs ?: return snapshot
     return snapshot.copy(
         isEnded = false,
+        endedEarly = true,
         isPlaying = false,
         isLoading = false,
         isOpening = false,
-        positionMs = keptPositionMs,
-        bufferedPositionMs = keptPositionMs,
+        positionMs = keptMs,
+        bufferedPositionMs = keptMs,
     )
 }
 
@@ -278,8 +302,16 @@ internal fun PlayerScreenRuntime.resetAddonSubtitlesIfSourceChanged() {
     autoFetchedAddonSubtitlesForKey = null
 }
 
+/** The snapshot to save or to report as watched. [playbackSnapshot] is at a seek's target before it shows. */
+internal val PlayerScreenRuntime.reachedSnapshot: PlayerPlaybackSnapshot
+    get() = if (playbackSnapshot.discExtraPlaying) {
+        playbackSnapshot
+    } else {
+        reachedPosition.reached(playbackSnapshot)
+    }
+
 internal fun PlayerScreenRuntime.currentPlaybackProgressPercent(
-    snapshot: PlayerPlaybackSnapshot = playbackSnapshot,
+    snapshot: PlayerPlaybackSnapshot = reachedSnapshot,
 ): Float {
     val duration = snapshot.durationMs.takeIf { it > 0L } ?: return 0f
     return ((snapshot.positionMs.toFloat() / duration.toFloat()) * 100f)
@@ -677,7 +709,7 @@ internal suspend fun PlayerScreenRuntime.resolveParentalGuideImdbId(): String? {
 internal fun PlayerScreenRuntime.emitAddonPlayerEvent(action: AddonPlayerAction) {
     val durationMs = playbackSnapshot.durationMs
     if (isShortPlaceholderDuration(durationMs)) return
-    val positionMs = playbackSnapshot.positionMs
+    val positionMs = reachedSnapshot.positionMs
     val active = activeAddonPlayerEventTarget
     if (action == AddonPlayerAction.STOP) {
         if (active == null) return
@@ -719,9 +751,9 @@ internal fun PlayerScreenRuntime.notifySmartDownloadsProgress() {
         contentType = playbackSession.contentType,
         season = activeSeasonNumber,
         episode = activeEpisodeNumber,
-        positionMs = playbackSnapshot.positionMs,
+        positionMs = reachedSnapshot.positionMs,
         durationMs = playbackSnapshot.durationMs,
-        isEnded = playbackSnapshot.isEnded,
+        isEnded = reachedSnapshot.isEnded,
         fallbackNextEpisode = nextEpisodeInfo,
         title = playbackSession.title,
         poster = playbackSession.poster,
@@ -753,7 +785,7 @@ internal fun PlayerScreenRuntime.flushWatchProgress(
     }
     WatchProgressRepository.flushPlaybackProgress(
         session = playbackSession,
-        snapshot = playbackSnapshot,
+        snapshot = reachedSnapshot,
         contentEndPercent = currentContentEndPercent(),
     )
 }
@@ -768,16 +800,29 @@ internal fun PlayerScreenRuntime.currentContentEndPercent(): Double? =
     contentEndMarkerIntervals().contentEndPercent(playbackSnapshot.durationMs)
         .contentEndWithTolerance(playbackSnapshot.durationMs)
 
-internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek() {
+internal fun PlayerScreenRuntime.scheduleProgressSyncAfterSeek(targetMs: Long) {
+    // Known even when progress is not tracked (private viewing, live): the guard and the
+    // next-episode card still judge the end by what really played.
+    reachedPosition.onSeek(targetMs)
     if (!shouldTrackWatchProgress) return
     val shouldRestartScrobbleAfterSeek = shouldPlay || playbackSnapshot.isPlaying
+    val seekPlaybackKey = activePlaybackKey
     seekProgressSyncJob?.cancel()
     seekProgressSyncJob = scope.launch {
         delay(PlayerSeekProgressSyncDebounceMs)
+        // The target is progress only once it shows, which a dead stream never does. The wait
+        // is bounded, and a source or episode switch meanwhile owns the position from there:
+        // the flush on the way out already saved what had been reached.
+        withTimeoutOrNull(PlayerSeekArrivalTimeoutMs) {
+            while (playbackSnapshot.isLoading || playbackSnapshot.isOpening) {
+                delay(PlayerSeekArrivalPollMs)
+            }
+        }
+        if (activePlaybackKey != seekPlaybackKey) return@launch
         if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return@launch
         WatchProgressRepository.upsertPlaybackProgress(
             session = playbackSession,
-            snapshot = playbackSnapshot,
+            snapshot = reachedSnapshot,
             contentEndPercent = currentContentEndPercent(),
         )
         notifySmartDownloadsProgress()
@@ -835,7 +880,7 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
     lastProgressPersistEpochMs = now
     WatchProgressRepository.upsertPlaybackProgress(
         session = playbackSession,
-        snapshot = playbackSnapshot,
+        snapshot = reachedSnapshot,
         syncRemote = false,
         contentEndPercent = currentContentEndPercent(),
     )

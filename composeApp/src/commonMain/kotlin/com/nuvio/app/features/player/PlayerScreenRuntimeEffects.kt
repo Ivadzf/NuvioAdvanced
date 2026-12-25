@@ -67,6 +67,7 @@ private data class PlayerSnapshotSignals(
     val isPlaying: Boolean,
     val isLoading: Boolean,
     val isEnded: Boolean,
+    val endedEarly: Boolean,
     val durationMs: Long,
     val positionSeconds: Long,
 )
@@ -481,6 +482,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             return@LaunchedEffect
         }
 
+        if (progressFraction != null && activeInitialPositionMs <= 0L) {
+            // A percentage resume is saved progress placed on this stream's duration: it counts
+            // as reached, like a resume position does, or a load that dies before rendering
+            // would fall back to 0 instead of the resume point.
+            reachedPosition.onLoad(targetPositionMs)
+        } else {
+            reachedPosition.onSeek(targetPositionMs)
+        }
         controller.seekTo(targetPositionMs)
         initialSeekApplied = true
     }
@@ -563,6 +572,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
                 isPlaying = snapshot.isPlaying,
                 isLoading = snapshot.isLoading,
                 isEnded = snapshot.isEnded,
+                endedEarly = snapshot.endedEarly,
                 durationMs = snapshot.durationMs,
                 positionSeconds = snapshot.positionMs / 1000L,
             )
@@ -633,17 +643,22 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         snapshotSignals.isPlaying,
         snapshotSignals.isLoading,
         snapshotSignals.isEnded,
+        snapshotSignals.endedEarly,
         snapshotSignals.durationMs,
     ) {
         ServerPlayback.onPlaybackSnapshot(
             url = activeSourceUrl,
-            positionMs = playbackSnapshot.positionMs,
+            positionMs = reachedSnapshot.positionMs,
             isPlaying = playbackSnapshot.isPlaying,
             isLoading = playbackSnapshot.isLoading,
-            isEnded = playbackSnapshot.isEnded,
+            isEnded = reachedSnapshot.isEnded,
         )
-        if (playbackSnapshot.isEnded) {
-            flushWatchProgress(TrackingScrobbleAction.STOP, completionPercent = 100f)
+        if (playbackSnapshot.isEnded || playbackSnapshot.endedEarly) {
+            // The end counts as 100%; a stream that died mid-way stops at its real position.
+            flushWatchProgress(
+                TrackingScrobbleAction.STOP,
+                completionPercent = 100f.takeIf { playbackSnapshot.isEnded },
+            )
             previousIsPlaying = false
             pendingSeekScrobbleRestart = false
             return@LaunchedEffect
@@ -865,7 +880,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             val notification = interval.autoSkipNotificationMessage(seekPositionMs)
             autoSkippedIntervals.add(interval)
             controller.seekTo(seekPositionMs)
-            scheduleProgressSyncAfterSeek()
+            scheduleProgressSyncAfterSeek(seekPositionMs)
             publishPartyPlayback(positionMs = seekPositionMs)
             skipIntervalDismissed = true
             notification?.let { NuvioToastController.show(it, AUTO_SKIP_NOTIFICATION_DURATION_MS) }
@@ -1027,7 +1042,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             movieRecommendationStage = 0
             return@LaunchedEffect
         }
-        val stage = PlayerNextEpisodeRules.movieRecommendationStage(
+        // A stream that died near the end is the fallback's flow, not a finished movie.
+        val stage = if (playbackSnapshot.endedEarly) 0 else PlayerNextEpisodeRules.movieRecommendationStage(
             positionMs = playbackSnapshot.positionMs,
             durationMs = playbackSnapshot.durationMs,
             isEnded = playbackSnapshot.isEnded,

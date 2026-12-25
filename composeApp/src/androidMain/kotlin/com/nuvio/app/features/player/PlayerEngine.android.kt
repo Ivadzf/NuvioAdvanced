@@ -3267,8 +3267,9 @@ private class NuvioLibmpvView(
         val paused = mpv.getPropertyBoolean("pause") ?: true
         val pausedForCache = mpv.getPropertyBoolean("paused-for-cache") ?: false
         val idle = mpv.getPropertyBoolean("core-idle") ?: false
-        val ended = mpv.getPropertyBoolean("eof-reached") ?: false
+        // Read in this order: a seek that finds no data goes from seeking straight to EOF.
         val seeking = mpv.getPropertyBoolean("seeking") ?: false
+        val ended = mpv.getPropertyBoolean("eof-reached") ?: false
         val cacheBufferingState = mpv.getPropertyInt("cache-buffering-state")
         cacheSpeedBytesPerSecond = mpv.getPropertyInt("cache-speed")
             ?.takeIf { it >= 0 }
@@ -3287,7 +3288,7 @@ private class NuvioLibmpvView(
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
         val isLoading = pausedForCache ||
-            (!paused && !ended && (seeking || isCacheBuffering || (idle && durationMs <= 0L)))
+            (!ended && (seeking || (!paused && (isCacheBuffering || (idle && durationMs <= 0L)))))
         val videoWidth = mpv.getPropertyInt("video-out-params/dw")
             ?: mpv.getPropertyInt("video-params/dw")
             ?: 0

@@ -96,6 +96,23 @@ class PlayerSourceFallbackTest {
     }
 
     @Test
+    fun anEarlyEndArmsTheDeadSourceFallbackAtTheRealPosition() {
+        val runtime = runtime()
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(
+            isLoading = false, isPlaying = true, positionMs = 420_000L, durationMs = 1_200_000L,
+        ))
+        // The stream dies: mpv with keep-open reports EOF at the end of the file.
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(
+            isLoading = false, isEnded = true, positionMs = 1_200_000L, durationMs = 1_200_000L,
+        ))
+
+        assertTrue(runtime.playbackSnapshot.endedEarly)
+        assertFalse(runtime.playbackSnapshot.isEnded)
+        assertEquals(420_000L, runtime.playbackSnapshot.positionMs)
+        assertEquals(420_000L, runtime.abruptEndPositionMs)
+    }
+
+    @Test
     fun noFallbackAfterTheConfiguredNumberOfSources() {
         val runtime = runtime()
         runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(streamAutoPlayFallbackMaxSources = 2)
