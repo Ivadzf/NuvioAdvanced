@@ -80,6 +80,7 @@ object DownloadsRepository {
     }
 
     fun onProfileChanged() {
+        SmartSeriesDownloads.onProfileChanged()
         loadFromDisk()
     }
 
@@ -99,6 +100,7 @@ object DownloadsRepository {
         hasLoaded = false
         _hasUnseenCompleted.value = false
         OfflineMetadataRepository.clear()
+        SmartSeriesDownloads.clearLocalState()
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
     }
@@ -610,7 +612,11 @@ object DownloadsRepository {
                         } else {
                             current.copy(
                                 status = DownloadStatus.Failed,
-                                errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
+                                errorMessage = if (downloadAccessDeniedHttpCode(message) != null) {
+                                    runBlocking { getString(Res.string.downloads_failed_access_denied) }
+                                } else {
+                                    message.ifBlank { runBlocking { getString(Res.string.download_failed) } }
+                                },
                                 updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                             )
                         }

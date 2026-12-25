@@ -5,6 +5,8 @@ internal expect object DownloadsStorage {
     fun savePayload(payload: String)
     fun loadOfflineMetadataPayload(): String?
     fun saveOfflineMetadataPayload(payload: String)
+    fun loadSmartSeriesPayload(): String?
+    fun saveSmartSeriesPayload(payload: String)
     fun getDownloadLocationUri(): String?
     fun setDownloadLocationUri(uri: String?)
     fun clearUnfinishedDownloads()

@@ -7,6 +7,7 @@ import com.nuvio.app.features.profiles.MAX_PROFILES
 internal actual object DownloadsStorage {
     private const val payloadKey = "downloads_payload"
     private const val offlineMetadataKey = "downloads_offline_metadata"
+    private const val smartSeriesKey = "smart_downloads_series_opt_in"
     private const val downloadLocationUriKey = "download_location_uri"
 
     actual fun loadPayload(): String? =
@@ -21,6 +22,13 @@ internal actual object DownloadsStorage {
 
     actual fun saveOfflineMetadataPayload(payload: String) {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(offlineMetadataKey))
+    }
+
+    actual fun loadSmartSeriesPayload(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(smartSeriesKey))
+
+    actual fun saveSmartSeriesPayload(payload: String) {
+        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(smartSeriesKey))
     }
 
     actual fun getDownloadLocationUri(): String? =

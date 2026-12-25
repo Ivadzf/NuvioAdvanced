@@ -14,4 +14,13 @@
     <string name="smart_downloads_failed_toast">Smart Downloads: couldn't queue the next episode</string>
     <string name="smart_downloads_source_scope_title">Smart Downloads source scope</string>
     <string name="settings_playback_preload_next_episode_smart_downloads">Turned off while Smart Downloads auto-downloads the next episode.</string>
+    <string name="smart_downloads_keep_next_title">Episodes to keep ready</string>
+    <string name="smart_downloads_keep_next_description">How many upcoming episodes Smart Downloads keeps downloaded for shows you enable it on.</string>
+    <string name="smart_downloads_keep_next_option_one">1 episode</string>
+    <string name="smart_downloads_keep_next_option">%1$d episodes</string>
+    <string name="smart_downloads_series_opt_in_title">Smart Downloads for this show</string>
+    <string name="smart_downloads_series_opt_in_description">Automatically download upcoming episodes of this show and delete watched ones. Only shows you enable here are managed.</string>
+    <string name="smart_downloads_queued_multiple_toast">Smart Downloads: queued %1$d episodes</string>
+    <string name="smart_downloads_storage_full_toast">Smart Downloads: not enough free space (under 500 MB), download postponed</string>
+    <string name="downloads_failed_access_denied">The source refused the download (expired link or missing access). Try another source.</string>
 </resources>

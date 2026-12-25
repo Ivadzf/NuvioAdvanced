@@ -2,6 +2,10 @@ package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
+import com.nuvio.app.features.streams.SmartAudioKind
+import com.nuvio.app.features.streams.SmartInstant
+import com.nuvio.app.features.streams.SmartResolution
+import com.nuvio.app.features.streams.SmartStreamInfo
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import kotlin.test.Test
@@ -248,5 +252,132 @@ class SmartDownloadsTest {
         assertEquals(2, ranked.size)
         assertEquals("https://cdn.example.com/match.mkv", ranked[0].url)
         assertEquals("https://cdn.example.com/other.mkv", ranked[1].url)
+    }
+
+    @Test
+    fun keepNextCountDefaultsAndNormalization() {
+        assertEquals(2, SmartDownloadsSettings().keepNextCount)
+        assertEquals(listOf(1, 2, 3, 5), SmartDownloadsSettings.KEEP_NEXT_COUNT_OPTIONS)
+        assertEquals(1, SmartDownloadsSettings.normalizeKeepNextCount(0))
+        assertEquals(1, SmartDownloadsSettings.normalizeKeepNextCount(1))
+        assertEquals(2, SmartDownloadsSettings.normalizeKeepNextCount(2))
+        assertEquals(3, SmartDownloadsSettings.normalizeKeepNextCount(4))
+        assertEquals(5, SmartDownloadsSettings.normalizeKeepNextCount(5))
+        assertEquals(5, SmartDownloadsSettings.normalizeKeepNextCount(99))
+    }
+
+    @Test
+    fun keepNextWindowFillsHolesAndCountsCoveredAhead() {
+        val aired = listOf(1 to 2, 1 to 3, 1 to 4, 1 to 5, 2 to 1)
+        // Nothing covered: queue the first N.
+        assertEquals(listOf(1 to 2, 1 to 3), smartWindowEpisodesToQueue(aired, emptySet(), keepNextCount = 2))
+        // Next already covered: only the missing one inside the window.
+        assertEquals(listOf(1 to 3), smartWindowEpisodesToQueue(aired, setOf(1 to 2), keepNextCount = 2))
+        // Window fully covered: nothing, even though more episodes exist.
+        assertEquals(emptyList(), smartWindowEpisodesToQueue(aired, setOf(1 to 2, 1 to 3), keepNextCount = 2))
+        // Hole before covered episodes is filled; covered beyond the window
+        // does not shrink it.
+        assertEquals(listOf(1 to 2), smartWindowEpisodesToQueue(aired, setOf(1 to 3, 1 to 4), keepNextCount = 2))
+        // Watched episode deleted frees a slot: window slides forward.
+        assertEquals(listOf(1 to 4), smartWindowEpisodesToQueue(aired.drop(1), setOf(1 to 3), keepNextCount = 2))
+        // Larger window and end of the aired list.
+        assertEquals(aired, smartWindowEpisodesToQueue(aired, emptySet(), keepNextCount = 5))
+        assertEquals(listOf(2 to 1), smartWindowEpisodesToQueue(listOf(2 to 1), emptySet(), keepNextCount = 3))
+        assertEquals(emptyList(), smartWindowEpisodesToQueue(aired, emptySet(), keepNextCount = 0))
+    }
+
+    @Test
+    fun smartSeriesPayloadRoundTrip() {
+        assertEquals("", encodeSmartSeriesPayload(emptySet()))
+        assertEquals(emptySet(), decodeSmartSeriesPayload(null))
+        assertEquals(emptySet(), decodeSmartSeriesPayload(""))
+        val ids = setOf("tt123", "tmdb:456", "tt789")
+        assertEquals(ids, decodeSmartSeriesPayload(encodeSmartSeriesPayload(ids)))
+        assertEquals(setOf("tt123"), decodeSmartSeriesPayload(" tt123 \n\n"))
+    }
+
+    @Test
+    fun accessDeniedHttpCodeParsing() {
+        assertEquals(403, downloadAccessDeniedHttpCode("Download failed: HTTP 403"))
+        assertEquals(401, downloadAccessDeniedHttpCode("A requisição falhou (HTTP 401)"))
+        assertNull(downloadAccessDeniedHttpCode("Download failed: HTTP 500"))
+        assertNull(downloadAccessDeniedHttpCode("Unable to resolve host"))
+        assertNull(downloadAccessDeniedHttpCode(null))
+        assertNull(downloadAccessDeniedHttpCode(""))
+    }
+
+    private fun smartInfo(
+        resolution: SmartResolution?,
+        audioKind: SmartAudioKind,
+        verifiedLines: Int? = null,
+    ) = SmartStreamInfo(
+        resolution = resolution,
+        hdr = null,
+        codec = null,
+        audio = emptySet(),
+        source = null,
+        sizeBytes = null,
+        instant = SmartInstant.UNKNOWN,
+        isLowQuality = false,
+        audioKind = audioKind,
+        verifiedLines = verifiedLines,
+    )
+
+    private fun candidateStream(name: String, url: String) = StreamItem(
+        name = name,
+        url = url,
+        addonName = "Addon",
+        addonId = "addon:1",
+    )
+
+    @Test
+    fun candidateRankingPutsAudioGroupBeforeQuality() {
+        val dubbed720 = candidateStream("Dubbed 720p", "https://cdn.example.com/dubbed.mkv")
+        val subtitled1080 = candidateStream("Subtitled 1080p", "https://cdn.example.com/sub.mkv")
+        val original4k = candidateStream("Original 4K", "https://cdn.example.com/orig.mkv")
+        val infos = mapOf(
+            dubbed720.url to smartInfo(SmartResolution.HD720, SmartAudioKind.DUBBED),
+            subtitled1080.url to smartInfo(SmartResolution.FHD1080, SmartAudioKind.SUBTITLED),
+            original4k.url to smartInfo(SmartResolution.UHD4K, SmartAudioKind.ORIGINAL),
+        )
+        val ranked = rankSmartDownloadCandidates(
+            streams = listOf(original4k, subtitled1080, dubbed720),
+            preferredResolution = DownloadPreferredResolution.P1080,
+            preferredBingeGroup = null,
+            preferredLanguages = listOf("pt"),
+            infoOf = { infos.getValue(it.url.orEmpty()) },
+        )
+        assertEquals(
+            listOf(dubbed720.url, subtitled1080.url, original4k.url),
+            ranked.map { it.url },
+        )
+    }
+
+    @Test
+    fun candidateRankingProofBreaksTiesWithinAudioGroup() {
+        val declared1080 = candidateStream("Declared 1080p", "https://cdn.example.com/declared.mkv")
+        val verified1080 = candidateStream("Verified 1080p", "https://cdn.example.com/verified.mkv")
+        val verified720 = candidateStream("Verified 720p", "https://cdn.example.com/verified720.mkv")
+        val infos = mapOf(
+            declared1080.url to smartInfo(SmartResolution.FHD1080, SmartAudioKind.DUBBED),
+            verified1080.url to smartInfo(SmartResolution.FHD1080, SmartAudioKind.DUBBED, verifiedLines = 1080),
+            verified720.url to smartInfo(SmartResolution.HD720, SmartAudioKind.DUBBED, verifiedLines = 720),
+        )
+        val ranked = rankSmartDownloadCandidates(
+            streams = listOf(verified720, declared1080, verified1080),
+            preferredResolution = DownloadPreferredResolution.P1080,
+            preferredBingeGroup = null,
+            preferredLanguages = listOf("pt"),
+            infoOf = { infos.getValue(it.url.orEmpty()) },
+        )
+        // Proven 1080p first, declared 1080p next, proven 720p last.
+        assertEquals(
+            listOf(verified1080.url, declared1080.url, verified720.url),
+            ranked.map { it.url },
+        )
+        assertTrue(
+            smartDownloadQualityRank(verifiedLines = 1080, declaredLines = 1080, preferredLines = 1080) >
+                smartDownloadQualityRank(verifiedLines = null, declaredLines = 1080, preferredLines = 1080),
+        )
     }
 }

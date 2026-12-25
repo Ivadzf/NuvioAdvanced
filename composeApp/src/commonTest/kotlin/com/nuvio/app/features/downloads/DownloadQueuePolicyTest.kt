@@ -67,4 +67,18 @@ class DownloadQueuePolicyTest {
         val policy = DownloadQueuePolicy(3, 2, 1, true)
         assertEquals("older", policy.nextToStart(items)?.id)
     }
+
+    @Test fun `free space gate blocks starts below 500 MB`() {
+        val policy = DownloadQueuePolicy(3, 2, 2, true, hasEnoughFreeSpace = false)
+        assertFalse(policy.canStart("show", emptyList()))
+        assertFalse(policy.canStart(null, emptyList()))
+        assertEquals(null, policy.nextToStart(listOf(item("first", createdAt = 1))))
+    }
+
+    @Test fun `free space stats unknown allows and threshold is inclusive`() {
+        assertTrue(hasEnoughFreeSpace(DeviceStorageStats(totalBytes = 0L, freeBytes = 0L)))
+        assertFalse(hasEnoughFreeSpace(DeviceStorageStats(totalBytes = 64_000_000_000L, freeBytes = MIN_FREE_SPACE_BYTES - 1)))
+        assertTrue(hasEnoughFreeSpace(DeviceStorageStats(totalBytes = 64_000_000_000L, freeBytes = MIN_FREE_SPACE_BYTES)))
+        assertTrue(hasEnoughFreeSpace(DeviceStorageStats(totalBytes = 64_000_000_000L, freeBytes = MIN_FREE_SPACE_BYTES * 4)))
+    }
 }

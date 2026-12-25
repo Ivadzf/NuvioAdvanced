@@ -9,6 +9,7 @@ internal actual object DownloadsStorage {
     private const val preferencesName = "nuvio_downloads"
     private const val payloadKey = "downloads_payload"
     private const val offlineMetadataKey = "downloads_offline_metadata"
+    private const val smartSeriesKey = "smart_downloads_series_opt_in"
     private const val downloadLocationUriKey = "download_location_uri"
 
     private var preferences: SharedPreferences? = null
@@ -32,6 +33,13 @@ internal actual object DownloadsStorage {
 
     actual fun saveOfflineMetadataPayload(payload: String) {
         preferences?.edit()?.putString(ProfileScopedKey.of(offlineMetadataKey), payload)?.apply()
+    }
+
+    actual fun loadSmartSeriesPayload(): String? =
+        preferences?.getString(ProfileScopedKey.of(smartSeriesKey), null)
+
+    actual fun saveSmartSeriesPayload(payload: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(smartSeriesKey), payload)?.apply()
     }
 
     actual fun getDownloadLocationUri(): String? =

@@ -16,6 +16,9 @@ import com.nuvio.app.features.downloads.SmartDownloadsSettings
 import nuvio.composeapp.generated.resources.smart_downloads_trigger_title
 import nuvio.composeapp.generated.resources.smart_downloads_trigger_option_start
 import nuvio.composeapp.generated.resources.smart_downloads_trigger_option_percent
+import nuvio.composeapp.generated.resources.smart_downloads_keep_next_title
+import nuvio.composeapp.generated.resources.smart_downloads_keep_next_option
+import nuvio.composeapp.generated.resources.smart_downloads_keep_next_option_one
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +72,7 @@ internal fun LazyListScope.downloadsSettingsContent(
         var showPicker by remember { mutableStateOf(false) }
         var showResolutionDialog by remember { mutableStateOf(false) }
         var showSmartTriggerDialog by remember { mutableStateOf(false) }
+        var showSmartKeepNextDialog by remember { mutableStateOf(false) }
         var showSmartScopeDialog by remember { mutableStateOf(false) }
         var showSmartAddonsDialog by remember { mutableStateOf(false) }
         var showSmartPluginsDialog by remember { mutableStateOf(false) }
@@ -102,6 +106,13 @@ internal fun LazyListScope.downloadsSettingsContent(
                             description = smartTriggerLabel(smartDownloads.autoDownloadTriggerPercent),
                             isTablet = isTablet,
                             onClick = { showSmartTriggerDialog = true },
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsNavigationRow(
+                            title = stringResource(Res.string.smart_downloads_keep_next_title),
+                            description = smartKeepNextLabel(smartDownloads.keepNextCount),
+                            isTablet = isTablet,
+                            onClick = { showSmartKeepNextDialog = true },
                         )
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(
@@ -270,6 +281,20 @@ internal fun LazyListScope.downloadsSettingsContent(
             )
         }
 
+        if (showSmartKeepNextDialog) {
+            SettingsChoiceDialog(
+                title = stringResource(Res.string.smart_downloads_keep_next_title),
+                options = SmartDownloadsSettings.KEEP_NEXT_COUNT_OPTIONS,
+                selected = smartDownloads.keepNextCount,
+                label = { smartKeepNextLabel(it) },
+                onSelect = {
+                    DownloadsSettingsRepository.setSmartKeepNextCount(it)
+                    showSmartKeepNextDialog = false
+                },
+                onDismiss = { showSmartKeepNextDialog = false },
+            )
+        }
+
         if (showResolutionDialog) {
             SettingsChoiceDialog(
                 title = stringResource(Res.string.downloads_preferred_resolution_title),
@@ -361,4 +386,12 @@ private fun smartSelectionLabel(selected: Set<String>, allLabel: StringResource)
         stringResource(allLabel)
     } else {
         stringResource(Res.string.settings_playback_selected_count, selected.size)
+    }
+
+@Composable
+private fun smartKeepNextLabel(count: Int): String =
+    if (count == 1) {
+        stringResource(Res.string.smart_downloads_keep_next_option_one)
+    } else {
+        stringResource(Res.string.smart_downloads_keep_next_option, count)
     }

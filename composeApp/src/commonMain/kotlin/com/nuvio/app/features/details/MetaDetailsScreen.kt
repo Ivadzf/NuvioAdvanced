@@ -56,6 +56,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -82,6 +84,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,7 +117,9 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.details.components.BatchDownloadDialog
 import com.nuvio.app.features.details.components.isEpisodeWatchedForNavigator
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
+import com.nuvio.app.features.downloads.SmartSeriesDownloads
 import com.nuvio.app.features.downloads.BatchQueueResult
 import com.nuvio.app.features.downloads.BatchDownloadCoordinator
 import com.nuvio.app.features.details.components.DetailActions
@@ -956,6 +961,17 @@ fun MetaDetailsScreen(
                     DownloadsSettingsRepository.ensureLoaded()
                     DownloadsSettingsRepository.showDownloadButton
                 }.collectAsStateWithLifecycle()
+                val smartDownloadsPreferences by remember {
+                    DownloadsSettingsRepository.ensureLoaded()
+                    DownloadsSettingsRepository.smartDownloadsPreferences
+                }.collectAsStateWithLifecycle()
+                val smartSeriesEnabledIds by remember {
+                    SmartSeriesDownloads.ensureLoaded()
+                    SmartSeriesDownloads.enabledMetaIds
+                }.collectAsStateWithLifecycle()
+                // Per-series opt-in only makes sense for episodic titles while the
+                // global Smart Downloads switch is on.
+                val showSmartSeriesToggle = hasEpisodes && smartDownloadsPreferences.enabled
                 val onDownloadClick: (() -> Unit)? = if (showDownloadButton) {
                     {
                         stopHeroTrailerForNavigation()
@@ -1331,6 +1347,22 @@ fun MetaDetailsScreen(
                                         }
                                     }
 
+                                    if (showSmartSeriesToggle) {
+                                        item(key = "detail-smart-downloads-series") {
+                                            DetailSectionContainer(
+                                                horizontalPadding = contentHorizontalPadding,
+                                                contentMaxWidth = if (isTablet && !useTabletLayout) contentMaxWidth else Dp.Unspecified,
+                                            ) {
+                                                SmartSeriesDownloadToggleRow(
+                                                    checked = meta.id in smartSeriesEnabledIds,
+                                                    onCheckedChange = { enabled ->
+                                                        SmartSeriesDownloads.setEnabled(meta.id, enabled)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     configuredMetaSectionItems(
                                         settings = if (useTabletLayout) {
                                             metaScreenSettingsUiState.copy(
@@ -1434,7 +1466,9 @@ fun MetaDetailsScreen(
                                         episodeNavigator = episodeNavigator,
                                         episodeDownloadFor = episodeDownloadFor,
                                         listState = listState,
-                                        leadingItemCount = 1,
+                                        // Hero item, plus the smart-downloads toggle item when visible:
+                                        // the episode list derives its scroll indices from this count.
+                                        leadingItemCount = if (showSmartSeriesToggle) 2 else 1,
                                         stickyBackground = heroGradientColor ?: colorScheme.background,
                                     )
 
@@ -2414,6 +2448,54 @@ private fun LazyListScope.configuredMetaSectionItems(
                 )
             }
         }
+    }
+}
+
+/**
+ * Per-series Smart Downloads opt-in, shown as its own item right below the hero
+ * (outside the configurable/tabbed section system, so section order, tabs and
+ * the lazy episode indices stay untouched apart from the leading-item count).
+ */
+@Composable
+private fun SmartSeriesDownloadToggleRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.smart_downloads_series_opt_in_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.colors.textPrimary,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(Res.string.smart_downloads_series_opt_in_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.colors.textMuted,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = tokens.colors.onAccent,
+                checkedTrackColor = tokens.colors.accent,
+                uncheckedThumbColor = tokens.colors.textMuted,
+                uncheckedTrackColor = tokens.colors.borderDefault,
+            ),
+        )
     }
 }
 

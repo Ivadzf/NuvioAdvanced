@@ -67,6 +67,7 @@ import nuvio.composeapp.generated.resources.downloads_titles
 import nuvio.composeapp.generated.resources.downloads_watched_count
 import nuvio.composeapp.generated.resources.episodes_season
 import nuvio.composeapp.generated.resources.episodes_specials
+import nuvio.composeapp.generated.resources.smart_downloads_series_opt_in_title
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -93,6 +94,16 @@ fun DownloadsScreen(
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
+    val smartDownloadsPreferences by remember {
+        DownloadsSettingsRepository.ensureLoaded()
+        DownloadsSettingsRepository.smartDownloadsPreferences
+    }.collectAsStateWithLifecycle()
+    val smartSeriesEnabledIds by remember {
+        SmartSeriesDownloads.ensureLoaded()
+        SmartSeriesDownloads.enabledMetaIds
+    }.collectAsStateWithLifecycle()
+    // Only surface the per-series opt-ins while Smart Downloads is globally on.
+    val activeSmartSeriesIds = if (smartDownloadsPreferences.enabled) smartSeriesEnabledIds else emptySet()
     LaunchedEffect(uiState.completedItems.size) {
         DownloadsRepository.markCompletedSeen()
     }
@@ -170,6 +181,7 @@ fun DownloadsScreen(
         if (showId == null) {
             downloadsRootContent(
                 items = uiState.items,
+                smartSeriesIds = activeSmartSeriesIds,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -183,6 +195,7 @@ fun DownloadsScreen(
                 episodes = uiState.items
                     .filter { it.isEpisode && it.parentMetaId == showId }
                     .sortedForSeriesDownloads(),
+                isSmartSeries = showId in activeSmartSeriesIds,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -217,6 +230,7 @@ fun DownloadsScreen(
 
 private fun LazyListScope.downloadsRootContent(
     items: List<DownloadItem>,
+    smartSeriesIds: Set<String>,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
@@ -244,6 +258,37 @@ private fun LazyListScope.downloadsRootContent(
                 formatBytes(items.sumOf { it.sizeOnDiskBytes }),
             ),
         )
+    }
+
+    // Series opted into Smart Downloads, named from their downloaded episodes.
+    // An opted-in series with nothing downloaded yet has no title to show here.
+    val smartSeries = items
+        .filter { it.isEpisode && it.parentMetaId in smartSeriesIds }
+        .distinctBy { it.parentMetaId }
+        .sortedBy { it.title }
+    if (smartSeries.isNotEmpty()) {
+        item(key = "smart_series_header") {
+            SectionHeader(title = stringResource(Res.string.smart_downloads_series_opt_in_title))
+        }
+        items(items = smartSeries, key = { "smart_series:${it.parentMetaId}" }) { series ->
+            val title = series.title
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.nuvio.colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.nuvio.colors.textPrimary,
+                )
+            }
+        }
     }
 
     if (activeItems.isNotEmpty()) {
@@ -311,6 +356,7 @@ private fun LazyListScope.downloadsRootContent(
 
 private fun LazyListScope.downloadsShowContent(
     episodes: List<DownloadItem>,
+    isSmartSeries: Boolean,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
     onPlay: (DownloadItem) -> Unit,
@@ -330,6 +376,7 @@ private fun LazyListScope.downloadsShowContent(
                 pluralStringResource(Res.plurals.downloads_episodes, episodes.size, episodes.size),
                 formatBytes(episodes.sumOf { it.sizeOnDiskBytes }),
                 stringResource(Res.string.downloads_watched_count, watchedCount).takeIf { watchedCount > 0 },
+                stringResource(Res.string.smart_downloads_series_opt_in_title).takeIf { isSmartSeries },
             ),
         )
     }

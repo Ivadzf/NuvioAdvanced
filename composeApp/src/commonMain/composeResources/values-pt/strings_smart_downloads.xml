@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_downloads_title">Smart Downloads</string>
+    <string name="smart_downloads_description">Gere automaticamente os episódios transferidos das séries que vês.</string>
+    <string name="smart_downloads_auto_delete_title">Eliminar automaticamente episódios vistos</string>
+    <string name="smart_downloads_auto_delete_description">Elimina os episódios transferidos depois de terminares de os ver e saíres do leitor.</string>
+    <string name="smart_downloads_auto_next_title">Transferir o episódio seguinte automaticamente</string>
+    <string name="smart_downloads_auto_next_description">Coloca automaticamente o episódio seguinte na fila por Wi-Fi enquanto vês uma série.</string>
+    <string name="smart_downloads_queued_toast">Smart Downloads: S%1$dE%2$d na fila</string>
+    <string name="smart_downloads_trigger_title">Transferir o episódio seguinte em</string>
+    <string name="smart_downloads_trigger_option_start">Início (5%)</string>
+    <string name="smart_downloads_trigger_option_percent">%1$d%</string>
+    <string name="smart_downloads_failed_episode_toast">Smart Downloads: nenhuma fonte transferível encontrada para S%1$dE%2$d</string>
+    <string name="smart_downloads_failed_toast">Smart Downloads: não foi possível colocar o episódio seguinte na fila</string>
+    <string name="smart_downloads_source_scope_title">Âmbito de fontes do Smart Downloads</string>
+    <string name="settings_playback_preload_next_episode_smart_downloads">Desligado enquanto o Smart Downloads transfere o episódio seguinte automaticamente.</string>
+    <string name="smart_downloads_keep_next_title">Manter episódios seguintes prontos</string>
+    <string name="smart_downloads_keep_next_description">Quantos episódios seguintes o Smart Downloads mantém transferidos nas séries em que o ativares.</string>
+    <string name="smart_downloads_keep_next_option_one">1 episódio</string>
+    <string name="smart_downloads_keep_next_option">%1$d episódios</string>
+    <string name="smart_downloads_series_opt_in_title">Smart Downloads nesta série</string>
+    <string name="smart_downloads_series_opt_in_description">Transfere automaticamente os episódios seguintes desta série e elimina os vistos. Só as séries ativadas aqui são geridas.</string>
+    <string name="smart_downloads_queued_multiple_toast">Smart Downloads: %1$d episódios na fila</string>
+    <string name="smart_downloads_storage_full_toast">Smart Downloads: espaço livre insuficiente (menos de 500 MB), transferência adiada</string>
+    <string name="downloads_failed_access_denied">A fonte recusou a transferência (ligação expirada ou sem acesso). Tenta outra fonte.</string>
+</resources>

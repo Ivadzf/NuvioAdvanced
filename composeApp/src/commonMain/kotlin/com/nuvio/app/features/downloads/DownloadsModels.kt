@@ -65,6 +65,8 @@ data class SmartDownloadsSettings(
     val autoDeleteWatched: Boolean = false,
     val autoDownloadNext: Boolean = false,
     val autoDownloadTriggerPercent: Int = DEFAULT_TRIGGER_PERCENT,
+    /** How many upcoming episodes Smart Downloads keeps downloaded/queued per opted-in show. */
+    val keepNextCount: Int = DEFAULT_KEEP_NEXT_COUNT,
     val sourceScope: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val selectedAddons: Set<String> = emptySet(),
     val selectedPlugins: Set<String> = emptySet(),
@@ -79,10 +81,17 @@ data class SmartDownloadsSettings(
         const val START_TRIGGER_PERCENT = 5
         const val DEFAULT_TRIGGER_PERCENT = 25
         val TRIGGER_PERCENT_OPTIONS: List<Int> = listOf(5, 10, 25, 50, 75, 90)
+        const val DEFAULT_KEEP_NEXT_COUNT = 2
+        val KEEP_NEXT_COUNT_OPTIONS: List<Int> = listOf(1, 2, 3, 5)
 
         fun normalizeTriggerPercent(percent: Int): Int {
             if (percent in TRIGGER_PERCENT_OPTIONS) return percent
             return TRIGGER_PERCENT_OPTIONS.minByOrNull { kotlin.math.abs(it - percent) } ?: DEFAULT_TRIGGER_PERCENT
+        }
+
+        fun normalizeKeepNextCount(count: Int): Int {
+            if (count in KEEP_NEXT_COUNT_OPTIONS) return count
+            return KEEP_NEXT_COUNT_OPTIONS.minByOrNull { kotlin.math.abs(it - count) } ?: DEFAULT_KEEP_NEXT_COUNT
         }
     }
 }
@@ -237,3 +246,14 @@ internal fun DownloadItem.displayTitle(): String =
 
 internal fun isDownloadableDirectUrl(url: String?): Boolean =
     url?.trim()?.takeIf { it.isNotBlank() }?.isSupportedDownloadUrl() == true
+
+private val downloadHttpStatusPattern = Regex("""HTTP\s*(401|403)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * The 401/403 in a raw platform failure message ("Download failed: HTTP 403" on Android,
+ * the localized "… (HTTP 403)" on iOS), or null for any other failure. Lets the caller
+ * swap the raw message for the clear access-denied string (expired link / missing
+ * headers) instead of showing a bare status code.
+ */
+internal fun downloadAccessDeniedHttpCode(message: String?): Int? =
+    message?.let { downloadHttpStatusPattern.find(it)?.groupValues?.get(1)?.toIntOrNull() }

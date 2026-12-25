@@ -17,6 +17,7 @@ object DownloadsSettingsRepository {
     private const val SMART_AUTO_DELETE_KEY = "smart_downloads_auto_delete_watched"
     private const val SMART_AUTO_NEXT_KEY = "smart_downloads_auto_download_next"
     private const val SMART_AUTO_NEXT_TRIGGER_PERCENT_KEY = "smart_downloads_auto_download_trigger_percent"
+    private const val SMART_KEEP_NEXT_COUNT_KEY = "smart_downloads_keep_next_count"
     private const val SMART_SOURCE_SCOPE_KEY = "smart_downloads_source_scope"
     private const val SMART_SELECTED_ADDONS_KEY = "smart_downloads_selected_addons"
     private const val SMART_SELECTED_PLUGINS_KEY = "smart_downloads_selected_plugins"
@@ -69,6 +70,9 @@ object DownloadsSettingsRepository {
             autoDownloadTriggerPercent = DownloadsSettingsStorage.loadInt(SMART_AUTO_NEXT_TRIGGER_PERCENT_KEY)
                 ?.let(SmartDownloadsSettings::normalizeTriggerPercent)
                 ?: SmartDownloadsSettings.DEFAULT_TRIGGER_PERCENT,
+            keepNextCount = DownloadsSettingsStorage.loadInt(SMART_KEEP_NEXT_COUNT_KEY)
+                ?.let(SmartDownloadsSettings::normalizeKeepNextCount)
+                ?: SmartDownloadsSettings.DEFAULT_KEEP_NEXT_COUNT,
             sourceScope = DownloadsSettingsStorage.loadString(SMART_SOURCE_SCOPE_KEY)
                 ?.let { stored -> StreamAutoPlaySource.entries.firstOrNull { it.name == stored } }
                 ?: StreamAutoPlaySource.ALL_SOURCES,
@@ -124,6 +128,14 @@ object DownloadsSettingsRepository {
         if (_smartDownloadsPreferences.value.autoDownloadTriggerPercent == normalized) return
         DownloadsSettingsStorage.saveInt(SMART_AUTO_NEXT_TRIGGER_PERCENT_KEY, normalized)
         applySmartPreferences(_smartDownloadsPreferences.value.copy(autoDownloadTriggerPercent = normalized))
+    }
+
+    fun setSmartKeepNextCount(count: Int) {
+        ensureLoaded()
+        val normalized = SmartDownloadsSettings.normalizeKeepNextCount(count)
+        if (_smartDownloadsPreferences.value.keepNextCount == normalized) return
+        DownloadsSettingsStorage.saveInt(SMART_KEEP_NEXT_COUNT_KEY, normalized)
+        applySmartPreferences(_smartDownloadsPreferences.value.copy(keepNextCount = normalized))
     }
 
     fun setSmartSourceScope(scope: StreamAutoPlaySource) {
