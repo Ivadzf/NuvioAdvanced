@@ -10,8 +10,10 @@ import java.util.concurrent.atomic.AtomicReference
  * vale no frame seguinte, sem reconstruir o player — a reconstrução só é
  * precisa uma vez, para o pipeline de efeitos existir (ver PlayerEngine).
  *
- * A matriz é linha a linha com o deslocamento na última coluna, que é o
- * formato que o shader do RgbMatrix espera (ele transpõe ao subir).
+ * O `RgbMatrix` do Media3 espera a matriz em column-major (mat4 do
+ * OpenGL) e NÃO transpõe ao subir: entregar linha a linha fazia o shader
+ * aplicar a transposta, com o deslocamento caindo no alpha. Por isso a
+ * matriz sai de [videoColorMatrixColumnMajor].
  */
 @UnstableApi
 internal class VideoColorEffect(
@@ -19,7 +21,7 @@ internal class VideoColorEffect(
 ) : RgbMatrix {
 
     override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray =
-        settings.get().videoColorMatrix()
+        settings.get().videoColorMatrixColumnMajor()
 
     // Nunca no-op: o ajuste pode sair do padrão a qualquer momento pelo
     // painel e o efeito precisa continuar no pipeline para valer na hora.

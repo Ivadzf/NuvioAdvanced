@@ -797,7 +797,10 @@ private fun ExoPlayerSurface(
         // padrão com o player já aberto reconstrói uma vez (efeito abaixo) e
         // depois o slider vale ao vivo pela matriz relida a cada frame.
         // Tunneling manda o vídeo direto pra tela: sem efeito (o painel avisa).
-        val colorVideoEffects = if (playerSettings.tunnelingEnabled || !videoColor.get().hasAdjustment) {
+        val drmProtected = playbackDrm != null || !clearKeys.isNullOrBlank()
+        val colorVideoEffects = if (
+            playerSettings.tunnelingEnabled || drmProtected || !videoColor.get().hasAdjustment
+        ) {
             emptyList()
         } else {
             listOf<Effect>(VideoColorEffect(videoColor))
@@ -873,6 +876,7 @@ private fun ExoPlayerSurface(
                 }
                 // Cor antes da legenda ASS: o ajuste é do vídeo, não da legenda.
                 val videoEffects = animeVideoEffects + colorVideoEffects + assVideoEffects
+                val effectsWithoutColor = animeVideoEffects + assVideoEffects
                 if (videoEffects.isNotEmpty()) {
                     builtPlayer.setVideoEffects(videoEffects)
                 }
@@ -883,6 +887,7 @@ private fun ExoPlayerSurface(
                     lineSharpenEnabled = animeLineSharpenEnabled,
                     sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
                     colorBuilt = colorVideoEffects.isNotEmpty(),
+                    effectsWithoutColor = effectsWithoutColor,
                 )
             }
         } else {
@@ -899,6 +904,7 @@ private fun ExoPlayerSurface(
                 .build()
                 .also { builtPlayer ->
                     val videoEffects = animeVideoEffects + colorVideoEffects
+                    val effectsWithoutColor = animeVideoEffects
                     if (videoEffects.isNotEmpty()) {
                         builtPlayer.setVideoEffects(videoEffects)
                     }
@@ -909,6 +915,7 @@ private fun ExoPlayerSurface(
                         lineSharpenEnabled = animeLineSharpenEnabled,
                         sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
                         colorBuilt = colorVideoEffects.isNotEmpty(),
+                        effectsWithoutColor = effectsWithoutColor,
                     )
                 }
         }
@@ -1188,6 +1195,27 @@ private fun ExoPlayerSurface(
         if (!liveVideoColor.hasAdjustment) return@LaunchedEffect
         if (playerSettings.tunnelingEnabled) return@LaunchedEffect
         if (exoVideoEffects.colorBuilt) return@LaunchedEffect
+        // Efeito Media3 só funciona no MediaCodecVideoRenderer padrão:
+        // com decoder de software/extension (ex.: HEVC 10-bit sem hardware
+        // no aparelho) ou HDR/DV, reconstruir com o efeito deixava a tela
+        // preta e parava o download. Nessa fonte o ajuste fica salvo mas
+        // não se aplica — o painel avisa via supportsVideoColor.
+        val blockedReason = videoColorBlockedReason(
+            decoderName = initializedVideoDecoderName,
+            format = exoPlayer.videoFormat,
+            drmProtected = playbackDrm != null || !clearKeys.isNullOrBlank(),
+        )
+        if (blockedReason != null) {
+            if (exoVideoEffects.colorBlockedReason != blockedReason) {
+                exoVideoEffects.colorBlockedReason = blockedReason
+                InAppLogger.warn(
+                    "ExoPlayer/Android",
+                    "video color not applied on this source: $blockedReason",
+                )
+            }
+            return@LaunchedEffect
+        }
+        exoVideoEffects.colorBlockedReason = null
         delay(ANIME_EFFECTS_REBUILD_DEBOUNCE_MS)
         if (exoVideoEffects.colorBuilt) return@LaunchedEffect
         InAppLogger.info("ExoPlayer/Android", "video color enabled, rebuilding player with color effect")
@@ -1646,6 +1674,19 @@ private fun ExoPlayerSurface(
                     "ExoPlayer/Android",
                     "videoDecoder=$decoderName acceleration=${decoderName.decoderAccelerationHint()} initMs=$initializationDurationMs",
                 )
+                // Ajuste salvo entrou no pipeline na construção, mas o
+                // decoder ativo não suporta efeitos: tira só a cor ao vivo
+                // (sem reconstruir, sem parar o download) em vez de tela preta.
+                val blockedReason = videoColorBlockedReason(decoderName, exoPlayer.videoFormat)
+                if (blockedReason != null && exoVideoEffects.colorBuilt) {
+                    exoVideoEffects.colorBlockedReason = blockedReason
+                    exoPlayer.setVideoEffects(exoVideoEffects.effectsWithoutColor)
+                    exoVideoEffects.markColorRemoved()
+                    InAppLogger.warn(
+                        "ExoPlayer/Android",
+                        "video color effect removed live: $blockedReason",
+                    )
+                }
                 dispatchExoPlayerSnapshot()
             }
 
@@ -2184,7 +2225,8 @@ private fun ExoPlayerSurface(
                     nightMode.set(mode)
                 }
 
-                override val supportsVideoColor = true
+                override val supportsVideoColor: Boolean
+                    get() = exoVideoEffects.colorBlockedReason == null
 
                 override fun setVideoColor(settings: VideoColorSettings) {
                     videoColor.set(settings.normalized())
@@ -2891,23 +2933,79 @@ private class NuvioLibmpvView(
         val normalized = settings.normalized()
         if (normalized == activeVideoColor) return
         activeVideoColor = normalized
+        // Arrastar o slider gera dezenas de valores: só o último entra na
+        // fila do mpv. Sem coalescer, a fila da thread do mpv enchia de
+        // ajustes velhos e a reprodução travava atrás deles.
+        val alreadyScheduled = pendingVideoColor.getAndSet(normalized) != null
+        if (alreadyScheduled) return
+        executeMpv {
+            while (true) {
+                val next = pendingVideoColor.getAndSet(null) ?: break
+                applyVideoColorLocked(next)
+            }
+        }
+    }
+
+    private val pendingVideoColor =
+        java.util.concurrent.atomic.AtomicReference<VideoColorSettings?>(null)
+
+    private var appliedMpvColorProperties: MpvVideoColorProperties? = null
+
+    private fun applyVideoColorLocked(normalized: VideoColorSettings) {
         val daltonizePath = MpvVideoColorShader.shaderPath(context, normalized.colorBlindMode)
         val properties = normalized.toMpvProperties()
-        InAppLogger.info(
-            "MPV/Android",
-            "video color brightness=${properties.brightness} contrast=${properties.contrast} " +
-                "saturation=${properties.saturation} hue=${properties.hue} " +
-                "daltonize=${normalized.colorBlindMode.storageId}",
-        )
-        executeMpv {
+        // Só a propriedade que mudou: cada escrita pode reconfigurar o VO,
+        // e preset/slider mexendo em 1 valor não precisa de 4 reconfigurações.
+        val previous = appliedMpvColorProperties
+        if (previous?.brightness != properties.brightness) {
             mpv.setPropertyInt("brightness", properties.brightness)
+        }
+        if (previous?.contrast != properties.contrast) {
             mpv.setPropertyInt("contrast", properties.contrast)
+        }
+        if (previous?.saturation != properties.saturation) {
             mpv.setPropertyInt("saturation", properties.saturation)
+        }
+        if (previous?.hue != properties.hue) {
             mpv.setPropertyInt("hue", properties.hue)
-            if (daltonizePath != activeDaltonizeShaderPath) {
-                activeDaltonizeShaderPath = daltonizePath
-                applyShaderPathsLocked()
+        }
+        appliedMpvColorProperties = properties
+        if (daltonizePath != activeDaltonizeShaderPath) {
+            // Append/remove só do shader de daltonização: reescrever a
+            // lista inteira (ou gravar "" ao desligar) força rebuild do
+            // pipeline inteiro do VO, Anime4K junto.
+            activeDaltonizeShaderPath?.let { oldPath ->
+                mpv.command("change-list", "glsl-shaders", "remove", oldPath)
             }
+            daltonizePath?.let { newPath ->
+                mpv.command("change-list", "glsl-shaders", "append", newPath)
+            }
+            activeDaltonizeShaderPath = daltonizePath
+        }
+        // Confirma o que o vo aceitou: equalizer sem suporte no vo atual
+        // ignora a escrita em silêncio e o log precisa dizer isso em vez
+        // de fingir que aplicou.
+        val applied = MpvVideoColorProperties(
+            brightness = mpv.getPropertyInt("brightness") ?: Int.MIN_VALUE,
+            contrast = mpv.getPropertyInt("contrast") ?: Int.MIN_VALUE,
+            saturation = mpv.getPropertyInt("saturation") ?: Int.MIN_VALUE,
+            hue = mpv.getPropertyInt("hue") ?: Int.MIN_VALUE,
+        )
+        if (applied == properties) {
+            InAppLogger.info(
+                "MPV/Android",
+                "video color brightness=${properties.brightness} contrast=${properties.contrast} " +
+                    "saturation=${properties.saturation} hue=${properties.hue} " +
+                    "daltonize=${normalized.colorBlindMode.storageId} " +
+                    "hwdec=${mpv.getPropertyString("hwdec-current")}",
+            )
+        } else {
+            InAppLogger.warn(
+                "MPV/Android",
+                "video color not fully applied by vo: requested=$properties applied=$applied " +
+                    "daltonize=${normalized.colorBlindMode.storageId} " +
+                    "hwdec=${mpv.getPropertyString("hwdec-current")}",
+            )
         }
     }
 
@@ -4417,6 +4515,33 @@ private fun rememberAnimeToggles(): androidx.compose.runtime.State<AnimeToggles>
 
 private const val ANIME_EFFECTS_REBUILD_DEBOUNCE_MS = 700L
 
+/**
+ * Por que o efeito de cor não pode entrar nesta fonte, ou null se pode.
+ * O pipeline de efeitos do Media3 só funciona no MediaCodecVideoRenderer
+ * padrão: decoder de software/extension (nome `nuvio-sw-*`/ffmpeg) e
+ * conteúdo HDR/Dolby Vision ficam de fora — aplicar ali deixava a tela
+ * preta e parava a reprodução/download.
+ */
+private fun videoColorBlockedReason(
+    decoderName: String?,
+    format: Format?,
+    drmProtected: Boolean = false,
+): String? {
+    if (drmProtected) return "DRM-protected content"
+    val name = decoderName?.lowercase().orEmpty()
+    if (name.startsWith("nuvio-sw-") || name.contains("ffmpeg")) {
+        return "software/extension decoder ($decoderName)"
+    }
+    if (format?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
+        return "Dolby Vision"
+    }
+    val transfer = format?.colorInfo?.colorTransfer
+    if (transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG) {
+        return "HDR"
+    }
+    return null
+}
+
 private class ExoVideoEffectsHolder {
     @Volatile
     var pipelineConfigured = false
@@ -4428,6 +4553,18 @@ private class ExoVideoEffectsHolder {
     @Volatile
     var colorBuilt = false
         private set
+    /**
+     * Efeitos do pipeline sem o de cor (Anime4K/ASS), para tirar só a cor
+     * ao vivo quando o renderer ativo não suporta efeitos (decoder de
+     * software/extension): setVideoEffects depois do prepare é o caminho
+     * suportado pelo Media3 e não reconstrói o player nem para o download.
+     */
+    @Volatile
+    var effectsWithoutColor: List<Effect> = emptyList()
+        private set
+    /** Motivo pelo qual a cor não se aplica nesta fonte, ou null. */
+    @Volatile
+    var colorBlockedReason: String? = null
     @Volatile
     private var upscaleEnabled = false
     @Volatile
@@ -4442,6 +4579,7 @@ private class ExoVideoEffectsHolder {
         lineSharpenEnabled: Boolean,
         sharpenMode: Int,
         colorBuilt: Boolean,
+        effectsWithoutColor: List<Effect>? = null,
     ) {
         this.pipelineConfigured = pipelineConfigured
         this.animeBuilt = animeBuilt
@@ -4449,6 +4587,13 @@ private class ExoVideoEffectsHolder {
         this.lineSharpenEnabled = lineSharpenEnabled
         this.sharpenMode = sharpenMode
         this.colorBuilt = colorBuilt
+        if (effectsWithoutColor != null) this.effectsWithoutColor = effectsWithoutColor
+    }
+
+    /** Cor retirada ao vivo; o resto do pipeline segue como estava. */
+    fun markColorRemoved() {
+        colorBuilt = false
+        pipelineConfigured = effectsWithoutColor.isNotEmpty()
     }
 
     fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean, sharpenMode: Int): Boolean =

@@ -202,6 +202,24 @@ fun VideoColorSettings.videoColorMatrix(): FloatArray {
     return matrix
 }
 
+/**
+ * A mesma matriz de [videoColorMatrix] transposta para column-major, o
+ * layout que o `RgbMatrix` do Media3 espera (mat4 do OpenGL, sem
+ * transposição na subida). Entregar a matriz linha a linha fazia o shader
+ * ler a transposta: o deslocamento de brilho/contraste caía na linha do
+ * alpha e os canais se misturavam errado (tela preta/escura no ExoPlayer).
+ * Aqui o deslocamento fica na última coluna (índices 12, 13, 14) e o
+ * alpha passa intacto (índices 3, 7, 11 = 0 e 15 = 1).
+ */
+fun VideoColorSettings.videoColorMatrixColumnMajor(): FloatArray {
+    val rowMajor = videoColorMatrix()
+    return FloatArray(16) { index ->
+        val row = index % 4
+        val column = index / 4
+        rowMajor[row * 4 + column]
+    }
+}
+
 private fun brightnessContrastMatrix(brightness: Float, contrast: Float): FloatArray {
     val offset = 0.5f - 0.5f * contrast + brightness
     return floatArrayOf(

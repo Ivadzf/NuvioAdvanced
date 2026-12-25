@@ -154,6 +154,34 @@ class PlayerVideoColorTest {
     }
 
     @Test
+    fun columnMajorMatrixKeepsOffsetOutOfAlpha() {
+        // O RgbMatrix do Media3 lê column-major sem transpor: o
+        // deslocamento tem que estar na última coluna (12, 13, 14) e a
+        // linha do alpha intacta, senão o shader aplica a transposta.
+        val settings = VideoColorSettings(brightness = 0.1f, contrast = 1.2f, saturation = 0f)
+        val rowMajor = settings.videoColorMatrix()
+        val columnMajor = settings.videoColorMatrixColumnMajor()
+        for (row in 0..3) {
+            for (column in 0..3) {
+                assertEquals(
+                    rowMajor[row * 4 + column],
+                    columnMajor[column * 4 + row],
+                    0.0001f,
+                    "row=$row column=$column",
+                )
+            }
+        }
+        assertEquals(0f, columnMajor[3], 0.0001f)
+        assertEquals(0f, columnMajor[7], 0.0001f)
+        assertEquals(0f, columnMajor[11], 0.0001f)
+        assertEquals(1f, columnMajor[15], 0.0001f)
+        // Deslocamento de brilho/contraste presente na última coluna.
+        assertTrue(abs(columnMajor[12]) > 0.001f, "offset=${columnMajor[12]}")
+        assertEquals(columnMajor[12], columnMajor[13], 0.0001f)
+        assertEquals(columnMajor[12], columnMajor[14], 0.0001f)
+    }
+
+    @Test
     fun valueFormattingMatchesThePanel() {
         assertEquals("0,00", formatVideoColorValue(0f))
         assertEquals("1,00", formatVideoColorValue(1f))
