@@ -56,7 +56,11 @@ internal actual object DownloadsPlatformDownloader {
         val scheduler = checkNotNull(downloadScheduler) { "Downloads are not initialized" }
         val transfer = scheduler.enqueue(request.item)
         val observer = observerScope.launch {
-            scheduler.store.transfers.map { it[request.destinationFileName] }
+            // Follow by generation, not file name: a separate-audio HLS
+            // download finishes under a renamed .mp4 fileName.
+            scheduler.store.transfers.map { transfers ->
+                transfers.values.firstOrNull { it.generation == transfer.generation }
+            }
                 .distinctUntilChanged()
                 .takeWhile { current ->
                     if (current == null || current.generation != transfer.generation) return@takeWhile false

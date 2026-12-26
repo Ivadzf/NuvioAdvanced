@@ -13,6 +13,13 @@ package com.nuvio.app.features.downloads
 // segundos antes do marcado e o fim alguns segundos depois. Os tempos
 // reais ficam em clipActualStartMs/clipActualEndMs e aparecem na lista.
 //
+// Audio em faixa separada (EXT-X-MEDIA TYPE=AUDIO, ex. VinTV): baixa a
+// variante de video e a rendition de audio e junta os dois num MP4 sem
+// re-encodar (copia de amostras no Android), no trecho e no download
+// completo. Codec que o MP4 nao copia (AC3/EAC3/DTS/Opus/VP9...) falha
+// com aviso claro; se houver variante com audio embutido, ela e o
+// reserva antes de desistir.
+//
 // Fora, com aviso claro no painel: torrent/P2P, DRM (ClearKey/Widevine,
 // HLS cifrado EXT-X-KEY), DASH, audio de outra fonte (o trecho sairia
 // com o audio errado) e TV ao vivo (frente separada).
@@ -82,6 +89,19 @@ internal data class HlsVariant(
     val audioGroupId: String?,
     /** Declared RESOLUTION height in lines (1080 for 1920x1080); null when undeclared. */
     val height: Int? = null,
+    /** Declared CODECS list, when the master carries one. */
+    val codecs: String? = null,
+)
+
+/** One EXT-X-MEDIA TYPE=AUDIO rendition of a master playlist. */
+internal data class HlsAudioRendition(
+    val groupId: String,
+    /** Playlist URI; null means the rendition is muxed into the variant itself. */
+    val uri: String?,
+    val name: String?,
+    val language: String?,
+    val isDefault: Boolean,
+    val autoselect: Boolean,
 )
 
 internal data class HlsSegment(
@@ -99,7 +119,10 @@ internal data class HlsSegment(
 internal data class HlsByteRange(val length: Long, val offset: Long)
 
 internal sealed interface HlsPlaylist {
-    data class Master(val variants: List<HlsVariant>) : HlsPlaylist
+    data class Master(
+        val variants: List<HlsVariant>,
+        val audioRenditions: List<HlsAudioRendition> = emptyList(),
+    ) : HlsPlaylist
 
     data class Media(
         val segments: List<HlsSegment>,
@@ -116,6 +139,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
     if (lines.firstOrNull()?.startsWith("#EXTM3U") != true) return null
 
     val variants = mutableListOf<HlsVariant>()
+    val audioRenditions = mutableListOf<HlsAudioRendition>()
     var pendingVariant: HlsVariant? = null
     val segments = mutableListOf<HlsSegment>()
     var cursorMs = 0L
@@ -141,7 +165,24 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
                         ?.trim()
                         ?.toIntOrNull()
                         ?.takeIf { it > 0 },
+                    codecs = attrs["CODECS"]?.takeIf { it.isNotBlank() },
                 )
+            }
+            line.startsWith("#EXT-X-MEDIA:") -> {
+                val attrs = parseHlsAttributes(line.substringAfter(':'))
+                if (attrs["TYPE"]?.equals("AUDIO", ignoreCase = true) == true) {
+                    val groupId = attrs["GROUP-ID"]?.takeIf { it.isNotBlank() }
+                    if (groupId != null) {
+                        audioRenditions += HlsAudioRendition(
+                            groupId = groupId,
+                            uri = attrs["URI"]?.takeIf { it.isNotBlank() },
+                            name = attrs["NAME"]?.takeIf { it.isNotBlank() },
+                            language = attrs["LANGUAGE"]?.takeIf { it.isNotBlank() },
+                            isDefault = attrs["DEFAULT"]?.equals("YES", ignoreCase = true) == true,
+                            autoselect = attrs["AUTOSELECT"]?.equals("YES", ignoreCase = true) == true,
+                        )
+                    }
+                }
             }
             line.startsWith("#EXT-X-MAP:") -> {
                 val attrs = parseHlsAttributes(line.substringAfter(':'))
@@ -215,7 +256,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
     }
 
     return when {
-        variants.isNotEmpty() -> HlsPlaylist.Master(variants)
+        variants.isNotEmpty() -> HlsPlaylist.Master(variants, audioRenditions)
         // A live window can momentarily list no segment; recording polls
         // again instead of treating the channel as unrecordable.
         segments.isEmpty() && targetDurationMs > 0L -> HlsPlaylist.Media(
@@ -235,20 +276,19 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
 }
 
 /**
- * The variant a clip should take: highest bandwidth among the ones whose
- * audio is muxed in. A variant with a separate audio rendition cannot be
- * concatenated into a playable file without muxing, so it is only used
- * when nothing else exists — and then the caller must refuse (null here
- * means every variant has separate audio).
+ * Highest-bandwidth variant whose audio is muxed in. Live recording
+ * still takes only this (a recording cannot pause to mux two live
+ * playlists); clip and full download use [pickHlsPlansForClip] /
+ * [pickHlsPlansForDownload], which also join separate audio. Null
+ * means every variant keeps audio separate.
  */
 internal fun pickHlsVariantForClip(variants: List<HlsVariant>): HlsVariant? =
     variants.filter { it.audioGroupId == null }.maxByOrNull { it.bandwidth }
 
 /**
- * The variant a full-title HLS download takes. Same muxed-audio rule as
- * the clip (separate audio cannot be concatenated into a playable file
- * without muxing; null means every variant keeps audio separate and the
- * caller must refuse). By default the largest variant wins — the person
+ * Muxed-audio-only ranking kept for reference/tests; the full download
+ * itself picks through [pickHlsPlansForDownload]. By default the
+ * largest variant wins — the person
  * tapped that exact source. When [preferredHeight] is set (batch and
  * Smart Downloads, which already chose the source by the person's
  * preferred resolution), the smallest variant at or above it wins, else
@@ -279,6 +319,139 @@ internal fun pickHlsVariantForDownload(
                 .thenBy { it.bandwidth },
         )
     }
+}
+
+/**
+ * One way to save a master playlist as a file: the video [variant] plus,
+ * when its audio lives in a separate rendition, the audio rendition to
+ * download and mux in. A null [audioRendition] means the audio is muxed
+ * into the variant segments and plain concatenation is enough.
+ */
+internal data class HlsDownloadPlan(
+    val variant: HlsVariant,
+    val audioRendition: HlsAudioRendition?,
+) {
+    val hasSeparateAudio: Boolean get() = audioRendition != null
+}
+
+/**
+ * Plans for a clip, best first: the highest-bandwidth usable variant
+ * (muxed or separate-audio — the quality the player would show), then
+ * the best muxed variant as a fallback for when the separate audio
+ * cannot be copied into an MP4 (codec) or its playlist is encrypted.
+ * Empty means no variant can be saved (every variant points at an
+ * audio group the master never declares).
+ */
+internal fun pickHlsPlansForClip(master: HlsPlaylist.Master): List<HlsDownloadPlan> {
+    val plans = master.usablePlans()
+    val primary = plans.maxByOrNull { it.variant.bandwidth } ?: return emptyList()
+    return listOf(primary) + muxedFallback(plans, primary)
+}
+
+/**
+ * Plans for a full-title download, best first. Same ranking as
+ * [pickHlsVariantForDownload] (largest by default; smallest at or above
+ * [preferredHeight] for batch/Smart Downloads), but separate-audio
+ * variants compete too, with the best muxed variant as fallback.
+ */
+internal fun pickHlsPlansForDownload(
+    master: HlsPlaylist.Master,
+    preferredHeight: Int?,
+): List<HlsDownloadPlan> {
+    val plans = master.usablePlans()
+    if (plans.isEmpty()) return emptyList()
+    val primary = pickPlanByHeight(plans, preferredHeight) ?: return emptyList()
+    return listOf(primary) + muxedFallback(plans, primary)
+}
+
+private fun muxedFallback(
+    plans: List<HlsDownloadPlan>,
+    primary: HlsDownloadPlan,
+): List<HlsDownloadPlan> {
+    if (!primary.hasSeparateAudio) return emptyList()
+    val fallback = plans
+        .filter { !it.hasSeparateAudio }
+        .maxByOrNull { it.variant.bandwidth }
+        ?: return emptyList()
+    return listOf(fallback)
+}
+
+private fun pickPlanByHeight(
+    plans: List<HlsDownloadPlan>,
+    preferredHeight: Int?,
+): HlsDownloadPlan? {
+    val preferred = preferredHeight?.takeIf { it > 0 }
+        ?: return plans.maxByOrNull { it.variant.bandwidth }
+    val withHeight = plans.filter { it.variant.height != null }
+    if (withHeight.isEmpty()) return plans.maxByOrNull { it.variant.bandwidth }
+    val atOrAbove = withHeight.filter { (it.variant.height ?: 0) >= preferred }
+    return if (atOrAbove.isNotEmpty()) {
+        atOrAbove.minWithOrNull(
+            compareBy<HlsDownloadPlan> { it.variant.height ?: Int.MAX_VALUE }
+                .thenByDescending { it.variant.bandwidth },
+        )
+    } else {
+        withHeight.maxWithOrNull(
+            compareBy<HlsDownloadPlan> { it.variant.height ?: 0 }
+                .thenBy { it.variant.bandwidth },
+        )
+    }
+}
+
+/**
+ * Every variant that can be saved, with its audio resolved:
+ * - no AUDIO group, or a group whose renditions carry no URI (the
+ *   rendition is muxed into the variant, per RFC 8216): concatenation;
+ * - a group with URI renditions: separate audio, taking the DEFAULT
+ *   rendition (the one playback starts with), else AUTOSELECT, else
+ *   the first declared;
+ * - an AUDIO group the master never declares: unusable — saving it
+ *   could silently produce a video with no sound.
+ */
+private fun HlsPlaylist.Master.usablePlans(): List<HlsDownloadPlan> =
+    variants.mapNotNull { variant ->
+        val groupId = variant.audioGroupId
+            ?: return@mapNotNull HlsDownloadPlan(variant, audioRendition = null)
+        val renditions = audioRenditions.filter { it.groupId == groupId }
+        if (renditions.isEmpty()) return@mapNotNull null
+        val separate = renditions.filter { it.uri != null }
+        if (separate.isEmpty()) {
+            HlsDownloadPlan(variant, audioRendition = null)
+        } else {
+            val chosen = separate.firstOrNull { it.isDefault }
+                ?: separate.firstOrNull { it.autoselect }
+                ?: separate.first()
+            HlsDownloadPlan(variant, audioRendition = chosen)
+        }
+    }
+
+/**
+ * True when the variant's declared CODECS include one the MP4 muxer
+ * cannot copy without re-encoding (AC3/EAC3/DTS/Opus/Vorbis/FLAC/VP8/
+ * VP9...), so a separate-audio plan can fail — or fall back — before
+ * downloading gigabytes. A denylist on purpose: an unknown codec is
+ * left for the muxer itself to accept or refuse at copy time.
+ */
+internal fun hlsCodecsNotCopyableToMp4(codecs: String?): Boolean {
+    if (codecs.isNullOrBlank()) return false
+    return codecs.split(',').any { raw ->
+        val codec = raw.trim().lowercase()
+        codec.startsWith("ac-3") || codec.startsWith("ec-3") ||
+            codec.startsWith("dts") || codec.startsWith("opus") ||
+            codec.startsWith("vorbis") || codec.startsWith("flac") ||
+            codec.startsWith("vp08") || codec.startsWith("vp09") ||
+            codec.startsWith("theora") || codec.startsWith("mp4a.6")
+    }
+}
+
+/**
+ * Final file name for a separate-audio download/clip: the joined file
+ * is an MP4, so the saved name (born .ts for HLS) swaps its extension
+ * — playback mime, export name and export mime all follow the name.
+ */
+internal fun hlsMuxedFileName(fileName: String): String {
+    val base = fileName.substringBeforeLast('.', fileName)
+    return if (base.isBlank()) "$fileName.mp4" else "$base.mp4"
 }
 
 /** Total declared duration of a media playlist, for the saved item. */

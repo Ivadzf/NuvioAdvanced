@@ -25,7 +25,7 @@
     <string name="player_clip_download_blocked_unsupported">Este formato de fonte não pode ser cortado. HLS e ficheiros diretos (MP4 e semelhantes) funcionam.</string>
     <string name="player_clip_download_blocked_range">Marca um início e um fim com pelo menos 1 segundo de diferença.</string>
     <string name="player_clip_download_failed_encrypted">Esta stream está cifrada, por isso o trecho não pode ser guardado.</string>
-    <string name="player_clip_download_failed_separate_audio">Esta stream tem o som numa faixa separada que não pode ser cortada sem re-encodar.</string>
+    <string name="player_clip_download_failed_separate_audio">Esta stream tem o som numa faixa separada que não pôde ser junta ao trecho.</string>
     <string name="player_clip_download_failed_live">Esta playlist é ao vivo, não um título terminado, por isso ainda não há trecho para cortar.</string>
     <string name="player_clip_download_failed_codec">Este ficheiro usa um codec que não pode ser copiado para um trecho sem re-encodar.</string>
     <string name="player_clip_download_failed_empty">Nenhuma parte da stream cobria os tempos marcados.</string>

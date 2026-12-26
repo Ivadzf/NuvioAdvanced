@@ -1041,6 +1041,16 @@ object DownloadsRepository {
                         }.getOrNull()
                         current.copy(
                             status = DownloadStatus.Completed,
+                            // A separate-audio HLS download joins into
+                            // an MP4 and finishes under a .mp4 name;
+                            // playback/export follow the saved name.
+                            fileName = completed
+                                ?.takeIf {
+                                    it.id == current.id &&
+                                        it.status == DownloadStatus.Completed
+                                }
+                                ?.fileName
+                                ?: current.fileName,
                             localFileUri = localFileUri,
                             clipActualStartMs = completed?.clipActualStartMs
                                 ?: current.clipActualStartMs,

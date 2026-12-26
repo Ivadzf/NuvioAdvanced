@@ -55,7 +55,15 @@ internal class AndroidDownloadStore(private val directory: File) {
         transform: (AndroidDownloadTransfer) -> AndroidDownloadTransfer,
     ): AndroidDownloadTransfer? = synchronized(lock) {
         val current = get(fileName)?.takeIf { it.generation == generation } ?: return@synchronized null
-        transform(current).also(::save)
+        val changed = transform(current)
+        if (changed.item.fileName != fileName) {
+            // The finished file was renamed (separate-audio HLS joins
+            // into an MP4, .ts -> .mp4): drop the old key/record so the
+            // transfer lives only under its final name.
+            AtomicFile(recordFile(fileName)).delete()
+            state.value = state.value - fileName
+        }
+        changed.also(::save)
     }
 
     fun remove(fileName: String) = synchronized(lock) {

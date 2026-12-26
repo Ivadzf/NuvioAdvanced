@@ -163,6 +163,117 @@ class ClipDownloadTest {
     }
 
     @Test
+    fun separateAudioMasterPlansJoinVideoAndDefaultRendition() {
+        // VinTV shape: every variant keeps audio in a separate
+        // rendition. The plan takes the best variant plus the DEFAULT
+        // audio rendition, ready to mux into one MP4.
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",AUTOSELECT=YES,URI="audio-en.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Portugues",LANGUAGE="pt",DEFAULT=YES,URI="audio-pt.m3u8"
+                #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="pt",URI="subs.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720,CODECS="avc1.640028,mp4a.40.2",AUDIO="aud"
+                mid/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="aud"
+                hi/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(2, master.audioRenditions.size)
+        val clipPlans = pickHlsPlansForClip(master)
+        assertEquals(1, clipPlans.size)
+        assertEquals("hi/index.m3u8", clipPlans[0].variant.uri)
+        assertEquals("audio-pt.m3u8", clipPlans[0].audioRendition?.uri)
+        assertEquals("pt", clipPlans[0].audioRendition?.language)
+        assertTrue(clipPlans[0].hasSeparateAudio)
+
+        val downloadPlans = pickHlsPlansForDownload(master, preferredHeight = 720)
+        assertEquals("mid/index.m3u8", downloadPlans[0].variant.uri)
+        assertEquals("audio-pt.m3u8", downloadPlans[0].audioRendition?.uri)
+    }
+
+    @Test
+    fun separateAudioPlanFallsBackToBestMuxedVariant() {
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="pt",DEFAULT=YES,URI="audio.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720
+                mid/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=16000000,RESOLUTION=3840x2160,AUDIO="aud"
+                uhd/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        // Best quality first (separate audio, joined), muxed 720p as
+        // the fallback if the join cannot copy the codec.
+        val plans = pickHlsPlansForDownload(master, preferredHeight = null)
+        assertEquals(2, plans.size)
+        assertEquals("uhd/index.m3u8", plans[0].variant.uri)
+        assertTrue(plans[0].hasSeparateAudio)
+        assertEquals("mid/index.m3u8", plans[1].variant.uri)
+        assertFalse(plans[1].hasSeparateAudio)
+        // A 720p preference is met by the muxed variant: no join needed.
+        val preferred = pickHlsPlansForDownload(master, preferredHeight = 720)
+        assertEquals(1, preferred.size)
+        assertEquals("mid/index.m3u8", preferred[0].variant.uri)
+    }
+
+    @Test
+    fun renditionWithoutUriIsMuxedAndUndeclaredGroupIsUnusable() {
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="muxed",NAME="pt",DEFAULT=YES
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,AUDIO="muxed"
+                hi/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=9000000,AUDIO="ghost"
+                ghost/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        // No URI on the rendition means the audio is inside the
+        // variant; the undeclared group is never saved silently.
+        val plans = pickHlsPlansForClip(master)
+        assertEquals(1, plans.size)
+        assertEquals("hi/index.m3u8", plans[0].variant.uri)
+        assertFalse(plans[0].hasSeparateAudio)
+
+        val onlyGhost = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=9000000,AUDIO="ghost"
+                ghost/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(pickHlsPlansForClip(onlyGhost).isEmpty())
+        assertTrue(pickHlsPlansForDownload(onlyGhost, preferredHeight = null).isEmpty())
+    }
+
+    @Test
+    fun codecsThatMp4CannotCopyAreFlaggedBeforeDownloading() {
+        assertFalse(hlsCodecsNotCopyableToMp4("avc1.640028,mp4a.40.2"))
+        assertFalse(hlsCodecsNotCopyableToMp4("hvc1.2.4.L150,mp4a.40.2"))
+        assertFalse(hlsCodecsNotCopyableToMp4(null))
+        assertTrue(hlsCodecsNotCopyableToMp4("avc1.640028,ac-3"))
+        assertTrue(hlsCodecsNotCopyableToMp4("hvc1.2.4.L150,ec-3"))
+        assertTrue(hlsCodecsNotCopyableToMp4("vp09.00.10.08,opus"))
+    }
+
+    @Test
+    fun muxedSeparateAudioFileNameBecomesMp4() {
+        assertEquals("Filme_id1.mp4", hlsMuxedFileName("Filme_id1.ts"))
+        assertEquals("Show clip 12-34_13-04_id1.mp4", hlsMuxedFileName("Show clip 12-34_13-04_id1.ts"))
+        assertEquals("Filme_id1.mp4", hlsMuxedFileName("Filme_id1.mp4"))
+    }
+
+    @Test
     fun mediaPlaylistSegmentsCarryTimingInitAndByteRanges() {
         val playlist = parseHlsPlaylist(
             """

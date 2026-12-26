@@ -361,6 +361,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             var clipResult: ClipTransferResult? = null
             var recordingResult: RecordingTransferResult? = null
             var hlsPlaylistDurationMs: Long? = null
+            var hlsMuxedSeparateAudio = false
             if (!destination.isFile && transfer.item.isRecording) {
                 recordingResult = transferLiveRecording(
                     item = transfer.item,
@@ -399,12 +400,14 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     onProgress = reportProgress,
                 )
             } else if (!destination.isFile && fullHlsDownload) {
-                hlsPlaylistDurationMs = transferFullHlsDownload(
+                val fullHlsResult = transferFullHlsDownload(
                     item = transfer.item,
                     partialFile = partialFile,
                     client = client,
                     onProgress = reportProgress,
                 )
+                hlsPlaylistDurationMs = fullHlsResult.playlistDurationMs
+                hlsMuxedSeparateAudio = fullHlsResult.muxedSeparateAudio
             } else if (!destination.isFile) {
                 transferAndroidDownload(
                     item = transfer.item,
@@ -421,7 +424,33 @@ internal class AndroidDownloadScheduler(val context: Context) {
             if (!destination.isFile && !partialFile.renameTo(destination)) {
                 throw IOException("Could not finalize the downloaded file")
             }
-            val bytes = destination.length()
+            // Separate-audio HLS joined into an MP4: the saved name was
+            // born .ts (concatenated segments), so rename the file —
+            // and its subtitles folder — to .mp4. The completed item
+            // carries the new fileName, so playback mime, export name
+            // and export mime all follow the real container.
+            val muxedSeparateAudio = hlsMuxedSeparateAudio ||
+                clipResult?.muxedSeparateAudio == true
+            var finalFile = destination
+            if (muxedSeparateAudio && destination.isFile) {
+                val renamed = File(directory, hlsMuxedFileName(fileName))
+                if (renamed != destination) {
+                    if (renamed.exists()) renamed.delete()
+                    if (!destination.renameTo(renamed)) {
+                        throw IOException("Could not finalize the downloaded file")
+                    }
+                    val subtitlesDir = File(destination.path + ".subtitles")
+                    if (subtitlesDir.isDirectory) {
+                        val renamedSubtitlesDir = File(renamed.path + ".subtitles")
+                        if (renamedSubtitlesDir.exists()) {
+                            renamedSubtitlesDir.deleteRecursively()
+                        }
+                        subtitlesDir.renameTo(renamedSubtitlesDir)
+                    }
+                    finalFile = renamed
+                }
+            }
+            val bytes = finalFile.length()
             // Trecho/gravacao/HLS completo: sonda a duracao real do
             // arquivo antes da exportacao apagar a copia local. O
             // container concatenado nao declara duracao; sem isto a
@@ -432,7 +461,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             val probedDurationMs = if (transfer.item.isClip || transfer.item.isRecording ||
                 fullHlsDownload
             ) {
-                probeRecordedMediaDurationMs(destination)
+                probeRecordedMediaDurationMs(finalFile)
             } else {
                 null
             }
@@ -448,15 +477,16 @@ internal class AndroidDownloadScheduler(val context: Context) {
                             ?: transfer.item.recordingEndedAtEpochMs,
                     ).knownDurationMs,
             ) ?: hlsPlaylistDurationMs?.takeIf { it > 0L }
-            val exportedUri = exportFolder?.let { AndroidDownloadExport.copyInto(it, destination).toString() }
+            val exportedUri = exportFolder?.let { AndroidDownloadExport.copyInto(it, finalFile).toString() }
             val completed = updateActive(transfer) { current ->
                 if (exportedUri != null) {
-                    AndroidDownloadExport.moveSubtitles(destination, exportedUri)
-                    destination.delete()
+                    AndroidDownloadExport.moveSubtitles(finalFile, exportedUri)
+                    finalFile.delete()
                 }
                 current.copy(item = current.item.copy(
                     status = DownloadStatus.Completed,
-                    localFileUri = exportedUri ?: destination.toURI().toString(),
+                    fileName = finalFile.name,
+                    localFileUri = exportedUri ?: finalFile.toURI().toString(),
                     downloadedBytes = bytes,
                     totalBytes = bytes,
                     errorMessage = null,
@@ -577,7 +607,7 @@ internal fun saneProbedDurationMs(probedMs: Long?, expectedMs: Long?): Long? {
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
-        // Encrypted/separate-audio/live playlist: retrying the same
+        // Encrypted/live/unjoinable playlist: retrying the same
         // playlist cannot succeed, fail with the clear message now.
         is HlsDownloadFailureException -> false
         is IOException -> true
