@@ -595,13 +595,11 @@ internal object LiveTvRecordingRulesRepository {
         )
     }
 
-    private companion object {
-        const val MAX_NOTICES = 20
-        const val MISSED_NOTICE_WINDOW_MS = 48L * 60L * 60L * 1000L
-        const val FIRED_KEY_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
-        const val EPG_REFRESH_INTERVAL_MS = 30L * 60L * 1000L
-        const val RECHECK_INTERVAL_MS = 3L * 60L * 60L * 1000L
-    }
+    private const val MAX_NOTICES = 20
+    private const val MISSED_NOTICE_WINDOW_MS = 48L * 60L * 60L * 1000L
+    private const val FIRED_KEY_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
+    private const val EPG_REFRESH_INTERVAL_MS = 30L * 60L * 1000L
+    private const val RECHECK_INTERVAL_MS = 3L * 60L * 60L * 1000L
 }
 
 internal data class LiveTvRecordingRulesBlob(

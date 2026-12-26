@@ -19,12 +19,12 @@ package com.nuvio.app.features.livetv
 // e lembrete/gravacao por regra continuam valendo no canal oculto.
 // Sem organizacao nenhuma, a lista publicada e a atual, identica.
 
-internal data class LiveTvCustomCategory(
+data class LiveTvCustomCategory(
     val id: String,
     val name: String,
 )
 
-internal data class LiveTvChannelOrganization(
+data class LiveTvChannelOrganization(
     /** Chave principal + chaves das copias agrupadas. */
     val keys: Set<String>,
     val channelName: String,
@@ -36,7 +36,7 @@ internal data class LiveTvChannelOrganization(
         get() = !isHidden && number == null && categoryId == null
 }
 
-internal data class LiveTvChannelOrganizerState(
+data class LiveTvChannelOrganizerState(
     val categories: List<LiveTvCustomCategory> = emptyList(),
     val entries: List<LiveTvChannelOrganization> = emptyList(),
 ) {
@@ -53,7 +53,7 @@ internal data class LiveTvChannelOrganizerState(
 }
 
 /** Som proprio do canal (Frente 6), pela mesma identidade estavel. */
-internal data class LiveTvChannelSound(
+data class LiveTvChannelSound(
     val keys: Set<String>,
     val channelName: String,
     /** Volume inicial 0..200 (%); null = volume atual, como hoje. */
@@ -67,7 +67,7 @@ internal data class LiveTvChannelSound(
             audioLabel == null && audioTrackId == null
 }
 
-internal data class LiveTvChannelSoundState(
+data class LiveTvChannelSoundState(
     val entries: List<LiveTvChannelSound> = emptyList(),
 ) {
     fun entryFor(channel: LiveTvChannel): LiveTvChannelSound? {

@@ -236,12 +236,13 @@ internal object StreamQualityProbe {
                         val retried = attempt(client, stream, url)
                         // Bitrate medido na 1ª tentativa não se perde se a
                         // 2ª provar qualidade sem medir de novo.
-                        outcome = when {
-                            retried.measuredMbps != null -> retried
-                            retried is ProbeOutcome.Proved ->
-                                retried.copy(measuredMbps = measuredBeforeRetry)
-                            retried is ProbeOutcome.Failed ->
-                                retried.copy(measuredMbps = measuredBeforeRetry)
+                        outcome = when (retried) {
+                            is ProbeOutcome.Proved ->
+                                if (retried.measuredMbps != null) retried
+                                else retried.copy(measuredMbps = measuredBeforeRetry)
+                            is ProbeOutcome.Failed ->
+                                if (retried.measuredMbps != null) retried
+                                else retried.copy(measuredMbps = measuredBeforeRetry)
                         }
                     }
                 } finally {
