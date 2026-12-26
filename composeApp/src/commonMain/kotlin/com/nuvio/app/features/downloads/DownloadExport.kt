@@ -85,6 +85,19 @@ internal fun DownloadItem.exportFileName(): String {
     return "$cleanBase.${exportExtension()}"
 }
 
+/**
+ * Sidecar name for the chosen HLS subtitle (#547) when it leaves the
+ * app next to the video: same clean base as [exportFileName], plus
+ * the subtitle language and .vtt — the format it was saved in.
+ */
+internal fun DownloadItem.exportSubtitleFileName(language: String?): String {
+    val base = exportFileName().substringBeforeLast('.')
+    val suffix = language?.trim()?.lowercase()
+        ?.filter { it.isLetterOrDigit() || it == '-' }
+        ?.takeIf { it.isNotBlank() }
+    return if (suffix != null) "$base.$suffix.vtt" else "$base.vtt"
+}
+
 private fun StringBuilder.appendEpisodeCode(season: Int?, episode: Int?) {
     if (season != null && episode != null) {
         append(" S")

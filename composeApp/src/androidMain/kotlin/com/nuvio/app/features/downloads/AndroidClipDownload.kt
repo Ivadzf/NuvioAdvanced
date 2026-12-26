@@ -21,6 +21,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_hls_failed_chosen_audio
+import nuvio.composeapp.generated.resources.downloads_hls_failed_chosen_subtitle
 import nuvio.composeapp.generated.resources.downloads_hls_failed_codec
 import nuvio.composeapp.generated.resources.downloads_hls_failed_empty
 import nuvio.composeapp.generated.resources.downloads_hls_failed_encrypted
@@ -55,6 +57,15 @@ internal data class ClipTransferResult(
     val actualEndMs: Long,
     /** True when separate audio was muxed in: the file is an MP4, not concatenated segments. */
     val muxedSeparateAudio: Boolean = false,
+    /** Chosen HLS subtitle (#547) merged to one WebVTT sidecar, when picked. */
+    val chosenSubtitle: DownloadedHlsSubtitle? = null,
+)
+
+/** Chosen HLS subtitle rendition, merged into one WebVTT sidecar text. */
+internal data class DownloadedHlsSubtitle(
+    val vttText: String,
+    val language: String?,
+    val name: String?,
 )
 
 /** Outcome of a full-title HLS download. */
@@ -63,6 +74,8 @@ internal data class FullHlsTransferResult(
     val playlistDurationMs: Long,
     /** True when separate audio was muxed in: the file is an MP4, not concatenated segments. */
     val muxedSeparateAudio: Boolean,
+    /** Chosen HLS subtitle (#547) merged to one WebVTT sidecar, when picked. */
+    val chosenSubtitle: DownloadedHlsSubtitle? = null,
 )
 
 private const val CLIP_TAG = "NuvioClipDownload"
@@ -89,6 +102,8 @@ internal enum class HlsFailureReason {
     Live,
     Empty,
     Codec,
+    /** The audio/subtitle track picked before downloading is gone/unfetchable. */
+    ChosenTrack,
     Other,
 }
 
@@ -104,6 +119,8 @@ private data class HlsFailureMessages(
     val live: org.jetbrains.compose.resources.StringResource,
     val empty: org.jetbrains.compose.resources.StringResource,
     val codec: org.jetbrains.compose.resources.StringResource,
+    val chosenAudio: org.jetbrains.compose.resources.StringResource,
+    val chosenSubtitle: org.jetbrains.compose.resources.StringResource,
 )
 
 private val CLIP_HLS_FAILURES = HlsFailureMessages(
@@ -112,6 +129,8 @@ private val CLIP_HLS_FAILURES = HlsFailureMessages(
     live = Res.string.player_clip_download_failed_live,
     empty = Res.string.player_clip_download_failed_empty,
     codec = Res.string.player_clip_download_failed_codec,
+    chosenAudio = Res.string.downloads_hls_failed_chosen_audio,
+    chosenSubtitle = Res.string.downloads_hls_failed_chosen_subtitle,
 )
 
 private val FULL_HLS_FAILURES = HlsFailureMessages(
@@ -120,6 +139,8 @@ private val FULL_HLS_FAILURES = HlsFailureMessages(
     live = Res.string.downloads_hls_failed_live,
     empty = Res.string.downloads_hls_failed_empty,
     codec = Res.string.downloads_hls_failed_codec,
+    chosenAudio = Res.string.downloads_hls_failed_chosen_audio,
+    chosenSubtitle = Res.string.downloads_hls_failed_chosen_subtitle,
 )
 
 internal suspend fun transferClipDownload(
@@ -183,7 +204,12 @@ internal suspend fun transferFullHlsDownload(
         client = client,
         failures = FULL_HLS_FAILURES,
         pickPlans = { master ->
-            pickHlsPlansForDownload(master, item.hlsPreferredHeight)
+            pickHlsPlansForDownload(
+                master,
+                item.hlsPreferredHeight,
+                audioSelection = item.hlsAudioSelection,
+                subtitleSelection = item.hlsSubtitleSelection,
+            )
         },
         selectSegments = { media -> media.segments },
         onProgress = onProgress,
@@ -214,6 +240,7 @@ internal suspend fun transferFullHlsDownload(
     return FullHlsTransferResult(
         playlistDurationMs = outcome.playlistDurationMs,
         muxedSeparateAudio = outcome.muxedSeparateAudio,
+        chosenSubtitle = outcome.chosenSubtitle,
     )
 }
 
@@ -310,7 +337,13 @@ private suspend fun transferHlsClip(
         partialFile = partialFile,
         client = client,
         failures = CLIP_HLS_FAILURES,
-        pickPlans = { master -> pickHlsPlansForClip(master) },
+        pickPlans = { master ->
+            pickHlsPlansForClip(
+                master,
+                audioSelection = item.hlsAudioSelection,
+                subtitleSelection = item.hlsSubtitleSelection,
+            )
+        },
         selectSegments = { media ->
             selectHlsSegmentsForClip(media.segments, startMs, endMs)
         },
@@ -325,6 +358,7 @@ private suspend fun transferHlsClip(
         actualStartMs = outcome.firstStartMs,
         actualEndMs = outcome.lastEndMs,
         muxedSeparateAudio = outcome.muxedSeparateAudio,
+        chosenSubtitle = outcome.chosenSubtitle,
     )
 }
 
@@ -338,6 +372,8 @@ private data class HlsTransferOutcome(
     val muxedSeparateAudio: Boolean,
     /** Bytes of the finished partial file. */
     val finalBytes: Long,
+    /** Chosen HLS subtitle (#547), fetched before the video segments. */
+    val chosenSubtitle: DownloadedHlsSubtitle? = null,
 )
 
 /**
@@ -364,21 +400,51 @@ private suspend fun transferHlsPlaylist(
     val transfer = async(Dispatchers.IO) {
         try {
             val outcome = when (val start = fetchHlsStart(item, client, activeCall, failures)) {
-                is FetchedHlsStart.DirectMedia -> transferHlsPlan(
-                    item = item,
-                    partialFile = partialFile,
-                    client = client,
-                    activeCall = activeCall,
-                    failures = failures,
-                    videoMedia = start.media,
-                    audioMedia = null,
-                    audioLanguage = null,
-                    selectSegments = selectSegments,
-                    onProgress = onProgress,
-                )
+                is FetchedHlsStart.DirectMedia -> {
+                    if (item.hlsAudioSelection != null) {
+                        throw clipFailure(
+                            failures.chosenAudio,
+                            HlsFailureReason.ChosenTrack,
+                        )
+                    }
+                    if (item.hlsSubtitleSelection != null) {
+                        throw clipFailure(
+                            failures.chosenSubtitle,
+                            HlsFailureReason.ChosenTrack,
+                        )
+                    }
+                    transferHlsPlan(
+                        item = item,
+                        partialFile = partialFile,
+                        client = client,
+                        activeCall = activeCall,
+                        failures = failures,
+                        videoMedia = start.media,
+                        audioMedia = null,
+                        audioLanguage = null,
+                        chosenSubtitle = null,
+                        selectSegments = selectSegments,
+                        onProgress = onProgress,
+                    )
+                }
                 is FetchedHlsStart.MasterPlaylist -> {
                     val plans = pickPlans(start.master)
                     if (plans.isEmpty()) {
+                        // With an explicit track choice, empty plans mean
+                        // the chosen audio/subtitle is no longer in the
+                        // playlist: fail naming that, never substitute.
+                        if (item.hlsAudioSelection != null) {
+                            throw clipFailure(
+                                failures.chosenAudio,
+                                HlsFailureReason.ChosenTrack,
+                            )
+                        }
+                        if (item.hlsSubtitleSelection != null) {
+                            throw clipFailure(
+                                failures.chosenSubtitle,
+                                HlsFailureReason.ChosenTrack,
+                            )
+                        }
                         throw clipFailure(failures.separateAudio, HlsFailureReason.SeparateAudio)
                     }
                     var result: HlsTransferOutcome? = null
@@ -462,6 +528,20 @@ private suspend fun transferHlsMasterPlan(
     } else {
         null
     }
+    // The chosen subtitle downloads first, before gigabytes of video:
+    // if it cannot be fetched or merged, the download fails now with
+    // the clear message instead of completing without it (#547).
+    val chosenSubtitle = plan.subtitleRendition?.let { subtitle ->
+        fetchChosenHlsSubtitle(
+            item = item,
+            client = client,
+            activeCall = activeCall,
+            failures = failures,
+            masterBaseUrl = masterBaseUrl,
+            rendition = subtitle,
+            selectSegments = selectSegments,
+        )
+    }
     return transferHlsPlan(
         item = item,
         partialFile = partialFile,
@@ -471,8 +551,74 @@ private suspend fun transferHlsMasterPlan(
         videoMedia = videoMedia,
         audioMedia = audioMedia,
         audioLanguage = rendition?.language,
+        chosenSubtitle = chosenSubtitle,
         selectSegments = selectSegments,
         onProgress = onProgress,
+    )
+}
+
+/**
+ * Downloads the subtitle rendition the person chose (#547) and merges
+ * its WebVTT segments into one sidecar text. Encrypted, live, empty or
+ * non-WebVTT (fragmented-MP4 text) subtitle playlists fail with the
+ * chosen-subtitle message; plain network/HTTP errors keep their type
+ * so the scheduler's normal retries still apply.
+ */
+private suspend fun fetchChosenHlsSubtitle(
+    item: DownloadItem,
+    client: OkHttpClient,
+    activeCall: AtomicReference<Call?>,
+    failures: HlsFailureMessages,
+    masterBaseUrl: String,
+    rendition: HlsSubtitleRendition,
+    selectSegments: (HlsPlaylist.Media) -> List<HlsSegment>,
+): DownloadedHlsSubtitle {
+    fun chosenFailure(): IOException =
+        clipFailure(failures.chosenSubtitle, HlsFailureReason.ChosenTrack)
+    val renditionUri = rendition.uri ?: throw chosenFailure()
+    val (text, baseUrl) = fetchHlsText(
+        item, client, activeCall,
+        resolveHlsUri(masterBaseUrl, renditionUri), failures,
+    )
+    val media = parseHlsPlaylist(text) as? HlsPlaylist.Media
+        ?: throw chosenFailure()
+    if (media.isEncrypted || media.isLive) throw chosenFailure()
+    val selected = selectSegments(media)
+    if (selected.isEmpty()) throw chosenFailure()
+    if (selected.any { it.initUri != null || it.byteRange != null }) {
+        // Fragmented-MP4 / byte-range text is not WebVTT segments;
+        // saving it as a sidecar would produce a broken subtitle.
+        throw chosenFailure()
+    }
+    val segmentTexts = mutableListOf<HlsSubtitleSegmentText>()
+    for (batch in selected.chunked(8)) {
+        val fetched = coroutineScope {
+            batch.map { segment ->
+                async(Dispatchers.IO) {
+                    val (segmentText, _) = fetchHlsText(
+                        item, client, activeCall,
+                        resolveHlsUri(baseUrl, segment.uri), failures,
+                    )
+                    HlsSubtitleSegmentText(
+                        startMs = segment.startMs,
+                        durationMs = segment.durationMs,
+                        text = segmentText,
+                    )
+                }
+            }.map { it.await() }
+        }
+        segmentTexts += fetched
+        currentCoroutineContext().ensureActive()
+    }
+    val merged = mergeHlsSubtitleVtt(segmentTexts) ?: throw chosenFailure()
+    Log.i(
+        CLIP_TAG,
+        "hls chosen subtitle segments=${selected.size} chars=${merged.length}",
+    )
+    return DownloadedHlsSubtitle(
+        vttText = merged,
+        language = rendition.language,
+        name = rendition.name,
     )
 }
 
@@ -489,6 +635,7 @@ private suspend fun transferHlsPlan(
     videoMedia: FetchedHlsMedia,
     audioMedia: FetchedHlsMedia?,
     audioLanguage: String?,
+    chosenSubtitle: DownloadedHlsSubtitle?,
     selectSegments: (HlsPlaylist.Media) -> List<HlsSegment>,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): HlsTransferOutcome {
@@ -524,6 +671,7 @@ private suspend fun transferHlsPlan(
             playlistDurationMs = videoMedia.playlist.totalDurationMs,
             muxedSeparateAudio = false,
             finalBytes = written,
+            chosenSubtitle = chosenSubtitle,
         )
     }
 
@@ -555,6 +703,7 @@ private suspend fun transferHlsPlan(
             playlistDurationMs = videoMedia.playlist.totalDurationMs,
             muxedSeparateAudio = true,
             finalBytes = muxedBytes,
+            chosenSubtitle = chosenSubtitle,
         )
     } finally {
         if (videoTemp.exists()) videoTemp.delete()

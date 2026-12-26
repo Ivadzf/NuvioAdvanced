@@ -35,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_hls_failed_chosen_subtitle
 import nuvio.composeapp.generated.resources.player_live_record_failed_empty
 import okhttp3.ConnectionPool
 import org.jetbrains.compose.resources.getString
@@ -362,6 +363,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             var recordingResult: RecordingTransferResult? = null
             var hlsPlaylistDurationMs: Long? = null
             var hlsMuxedSeparateAudio = false
+            var chosenHlsSubtitle: DownloadedHlsSubtitle? = null
             if (!destination.isFile && transfer.item.isRecording) {
                 recordingResult = transferLiveRecording(
                     item = transfer.item,
@@ -390,6 +392,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     client = client,
                     onProgress = reportProgress,
                 )
+                chosenHlsSubtitle = clipResult?.chosenSubtitle
             } else if (!destination.isFile && torrentSource != null) {
                 transferTorrentDownload(
                     context = context,
@@ -408,6 +411,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 )
                 hlsPlaylistDurationMs = fullHlsResult.playlistDurationMs
                 hlsMuxedSeparateAudio = fullHlsResult.muxedSeparateAudio
+                chosenHlsSubtitle = fullHlsResult.chosenSubtitle
             } else if (!destination.isFile) {
                 transferAndroidDownload(
                     item = transfer.item,
@@ -421,6 +425,43 @@ internal class AndroidDownloadScheduler(val context: Context) {
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
             subtitles.join()
+            // Chosen HLS subtitle (#547): save the sidecar next to the
+            // destination before the mux rename / export-folder move,
+            // which carry the .subtitles folder along. A failed write
+            // — or a resumed file whose chosen subtitle never landed —
+            // fails the item clearly instead of completing without
+            // the track the person picked.
+            if (chosenHlsSubtitle != null) {
+                try {
+                    DownloadSubtitles.saveChosenHlsSubtitle(
+                        localVideoUri = destination.toURI().toString(),
+                        vttText = chosenHlsSubtitle.vttText,
+                        language = chosenHlsSubtitle.language,
+                        name = chosenHlsSubtitle.name,
+                    )
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    throw HlsDownloadFailureException(
+                        runBlocking {
+                            getString(Res.string.downloads_hls_failed_chosen_subtitle)
+                        },
+                        HlsFailureReason.ChosenTrack,
+                    )
+                }
+            } else if (transfer.item.hlsSubtitleSelection != null &&
+                DownloadSubtitles.chosenHlsSubtitle(
+                    transfer.item.copy(
+                        localFileUri = destination.toURI().toString(),
+                    ),
+                ) == null
+            ) {
+                throw HlsDownloadFailureException(
+                    runBlocking {
+                        getString(Res.string.downloads_hls_failed_chosen_subtitle)
+                    },
+                    HlsFailureReason.ChosenTrack,
+                )
+            }
             if (!destination.isFile && !partialFile.renameTo(destination)) {
                 throw IOException("Could not finalize the downloaded file")
             }

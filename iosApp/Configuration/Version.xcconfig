@@ -63,5 +63,10 @@
 // pessoal, Discover/FlickPick/agenda de lancamentos e previa do trailer
 // ao segurar o card (so Wi-Fi, mutada, cancelavel, por perfil).
 // MARKETING_VERSION stays 1.0.1.
-CURRENT_PROJECT_VERSION=10016
+// 10017: lote pequeno Enhanced (2026-12-26): chave de debrid no meio
+// do link de addon fora do log (#558), abrir titulo TMDB sem esperar
+// com cache persistente e seed do preview (#477), AutoSync em video
+// baixado offline/online (#524) e escolher audio/legenda no download
+// HLS dual (#547). MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10017
 MARKETING_VERSION=1.0.1

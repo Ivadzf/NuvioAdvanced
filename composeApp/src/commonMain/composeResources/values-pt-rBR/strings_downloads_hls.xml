@@ -6,4 +6,16 @@
     <string name="downloads_hls_failed_empty">Esta playlist não tem segmentos para baixar.</string>
     <string name="downloads_hls_failed_codec">Esta fonte usa um codec que não dá para salvar como arquivo baixado sem recodificar.</string>
     <string name="downloads_hls_failed_ios">Download HLS ainda não está disponível no iOS. Arquivo direto (MP4 e parecidos) continua funcionando.</string>
+    <string name="downloads_hls_failed_chosen_audio">A faixa de áudio que você escolheu não está mais disponível nesta fonte, então o download parou em vez de salvar outro áudio.</string>
+    <string name="downloads_hls_failed_chosen_subtitle">A faixa de legenda que você escolheu não pôde ser baixada, então o download parou em vez de terminar sem ela.</string>
+    <string name="downloads_track_choice_title">Escolher áudio e legenda</string>
+    <string name="downloads_track_audio_title">Áudio</string>
+    <string name="downloads_track_subtitles_title">Legenda</string>
+    <string name="downloads_track_subtitle_none">Nenhuma desta fonte</string>
+    <string name="downloads_track_subtitle_note">Legendas da fonte ou dos addons de legenda continuam baixando como antes.</string>
+    <string name="downloads_track_default">%1$s (padrão)</string>
+    <string name="downloads_track_download">Baixar</string>
+    <string name="downloads_track_probe_failed">Não deu para ler as faixas de áudio e legenda desta fonte. Baixando com o áudio padrão.</string>
+    <string name="downloads_track_chosen_audio">Áudio: %1$s</string>
+    <string name="downloads_track_chosen_subtitle">Legenda: %1$s</string>
 </resources>

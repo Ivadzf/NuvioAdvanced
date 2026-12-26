@@ -157,13 +157,52 @@ private fun shareDownload(context: Context, item: DownloadItem): Boolean {
         val namedFile = namedShareFile(context, file, exportName) ?: file
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", namedFile)
     }
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-        type = item.exportMimeType()
-        putExtra(Intent.EXTRA_STREAM, streamUri)
-        putExtra(Intent.EXTRA_SUBJECT, exportName.substringBeforeLast('.'))
-        putExtra(Intent.EXTRA_TITLE, exportName)
-        clipData = ClipData.newUri(context.contentResolver, exportName, streamUri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // Chosen HLS subtitle (#547) travels with the video as a .vtt
+    // sidecar under the same clean base name. If the person picked a
+    // subtitle and its sidecar is gone, sharing fails clearly instead
+    // of silently handing out the video alone.
+    val subtitleUri = if (item.hlsSubtitleSelection != null) {
+        val subtitle = DownloadSubtitles.chosenHlsSubtitle(item) ?: return false
+        val subtitleFile = subtitle.url.toDownloadFileOrNull()
+            ?.takeIf { it.isFile } ?: return false
+        val subtitleName = item.exportSubtitleFileName(subtitle.language)
+        val namedSubtitle = namedShareFile(context, subtitleFile, subtitleName)
+            ?: subtitleFile
+        FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            namedSubtitle,
+        )
+    } else {
+        null
+    }
+    val sendIntent = if (subtitleUri != null) {
+        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(
+                Intent.EXTRA_STREAM,
+                arrayListOf(streamUri, subtitleUri),
+            )
+            putExtra(Intent.EXTRA_SUBJECT, exportName.substringBeforeLast('.'))
+            putExtra(Intent.EXTRA_TITLE, exportName)
+            clipData = ClipData.newUri(
+                context.contentResolver,
+                exportName,
+                streamUri,
+            ).apply {
+                addItem(ClipData.Item(subtitleUri))
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    } else {
+        Intent(Intent.ACTION_SEND).apply {
+            type = item.exportMimeType()
+            putExtra(Intent.EXTRA_STREAM, streamUri)
+            putExtra(Intent.EXTRA_SUBJECT, exportName.substringBeforeLast('.'))
+            putExtra(Intent.EXTRA_TITLE, exportName)
+            clipData = ClipData.newUri(context.contentResolver, exportName, streamUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
     val chooser = Intent.createChooser(sendIntent, exportName).apply {
         clipData = sendIntent.clipData

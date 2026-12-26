@@ -6,4 +6,16 @@
     <string name="downloads_hls_failed_empty">Esta playlist não tem segmentos para transferir.</string>
     <string name="downloads_hls_failed_codec">Esta fonte usa um codec que não pode ser guardado como ficheiro transferido sem recodificar.</string>
     <string name="downloads_hls_failed_ios">As transferências HLS ainda não estão disponíveis no iOS. Os ficheiros diretos (MP4 e semelhantes) continuam a funcionar.</string>
+    <string name="downloads_hls_failed_chosen_audio">A faixa de áudio que escolheu já não está disponível nesta fonte, por isso a transferência parou em vez de guardar outro áudio.</string>
+    <string name="downloads_hls_failed_chosen_subtitle">A faixa de legendas que escolheu não pôde ser transferida, por isso a transferência parou em vez de terminar sem ela.</string>
+    <string name="downloads_track_choice_title">Escolher áudio e legendas</string>
+    <string name="downloads_track_audio_title">Áudio</string>
+    <string name="downloads_track_subtitles_title">Legendas</string>
+    <string name="downloads_track_subtitle_none">Nenhuma desta fonte</string>
+    <string name="downloads_track_subtitle_note">As legendas da fonte ou dos addons de legendas continuam a ser transferidas como antes.</string>
+    <string name="downloads_track_default">%1$s (predefinido)</string>
+    <string name="downloads_track_download">Transferir</string>
+    <string name="downloads_track_probe_failed">Não foi possível ler as faixas de áudio e legendas desta fonte. A transferir com o áudio predefinido.</string>
+    <string name="downloads_track_chosen_audio">Áudio: %1$s</string>
+    <string name="downloads_track_chosen_subtitle">Legendas: %1$s</string>
 </resources>

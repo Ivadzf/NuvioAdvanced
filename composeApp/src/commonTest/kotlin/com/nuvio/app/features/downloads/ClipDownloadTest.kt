@@ -393,6 +393,138 @@ class ClipDownloadTest {
         assertEquals(2_700_000L, full.knownDurationMs)
     }
 
+    @Test
+    fun dualAudioChoicePicksChosenRenditionAndDropsMuxedFallback() {
+        // Dual audio plus a muxed variant: without a choice the
+        // DEFAULT rendition wins with the muxed fallback, as before.
+        // Choosing English pins that rendition and drops the fallback,
+        // so a codec failure can never silently swap the audio.
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Portugues",LANGUAGE="pt",DEFAULT=YES,URI="audio-pt.m3u8"
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",URI="audio-en.m3u8"
+                #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Portugues",LANGUAGE="pt",URI="subs-pt.m3u8"
+                #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs-en.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720
+                mid/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="aud",SUBTITLES="subs"
+                hi/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(2, master.subtitleRenditions.size)
+        assertEquals("subs", master.variants[1].subtitlesGroupId)
+
+        val options = hlsDownloadTrackOptions(master)
+        assertTrue(options.needsChoice)
+        assertEquals(2, options.audioRenditions.size)
+        assertEquals(0, options.defaultAudioIndex)
+        assertEquals(2, options.subtitleRenditions.size)
+
+        val defaultPlans = pickHlsPlansForDownload(master, preferredHeight = null)
+        assertEquals("audio-pt.m3u8", defaultPlans[0].audioRendition?.uri)
+        assertEquals(2, defaultPlans.size)
+        assertNull(defaultPlans[0].subtitleRendition)
+
+        val chosenPlans = pickHlsPlansForDownload(
+            master,
+            preferredHeight = null,
+            audioSelection = options.audioSelections[1],
+            subtitleSelection = options.subtitleSelections[0],
+        )
+        assertEquals(1, chosenPlans.size)
+        assertEquals("hi/index.m3u8", chosenPlans[0].variant.uri)
+        assertEquals("audio-en.m3u8", chosenPlans[0].audioRendition?.uri)
+        assertEquals("subs-pt.m3u8", chosenPlans[0].subtitleRendition?.uri)
+    }
+
+    @Test
+    fun chosenTrackGoneFromPlaylistYieldsNoPlan() {
+        // The rendition picked before enqueueing disappeared (or the
+        // master rotated): no plan at all, so the transfer fails with
+        // the chosen-track message instead of substituting another.
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Portugues",LANGUAGE="pt",DEFAULT=YES,URI="audio-pt.m3u8"
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,AUDIO="aud"
+                hi/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        val goneAudio = HlsTrackSelection(
+            groupId = "aud",
+            name = "English",
+            language = "en",
+            indexInGroup = 1,
+        )
+        assertTrue(
+            pickHlsPlansForDownload(master, null, audioSelection = goneAudio)
+                .isEmpty(),
+        )
+        val goneSubtitle = HlsTrackSelection(
+            groupId = "subs",
+            name = "Portugues",
+            language = "pt",
+            indexInGroup = 0,
+        )
+        assertTrue(
+            pickHlsPlansForDownload(master, null, subtitleSelection = goneSubtitle)
+                .isEmpty(),
+        )
+        // One audio track and no subtitles: nothing to ask, the old
+        // flow downloads directly.
+        assertFalse(hlsDownloadTrackOptions(master).needsChoice)
+    }
+
+    @Test
+    fun subtitleSegmentsMergeIntoOneWebVttSidecar() {
+        // Local-clock segments: cues restart near zero each segment
+        // and land on the title timeline by segment start. The
+        // repeated border cue is deduplicated.
+        val merged = mergeHlsSubtitleVtt(
+            listOf(
+                HlsSubtitleSegmentText(
+                    startMs = 0L,
+                    durationMs = 6_000L,
+                    text = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nOla\n",
+                ),
+                HlsSubtitleSegmentText(
+                    startMs = 6_000L,
+                    durationMs = 6_000L,
+                    text = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:540000,LOCAL:00:00:00.000\n\n" +
+                        "00:00:00.500 --> 00:00:02.500\nMundo\n",
+                ),
+            ),
+        )
+        assertEquals(
+            "WEBVTT\n\n" +
+                "00:00:01.000 --> 00:00:03.000\nOla\n\n" +
+                "00:00:06.500 --> 00:00:08.500\nMundo\n\n",
+            merged,
+        )
+        // No parseable cue anywhere: null, so the chosen subtitle
+        // fails clearly instead of saving an empty sidecar.
+        assertNull(
+            mergeHlsSubtitleVtt(
+                listOf(HlsSubtitleSegmentText(0L, 6_000L, "not a subtitle")),
+            ),
+        )
+    }
+
+    @Test
+    fun chosenSubtitleSidecarNameFollowsExportName() {
+        val item = downloadItem(clipStartMs = null, clipEndMs = null)
+        assertEquals(
+            "Show S01E02.pt.vtt",
+            item.exportSubtitleFileName("pt"),
+        )
+        assertEquals("Show S01E02.vtt", item.exportSubtitleFileName(null))
+    }
+
     private fun downloadItem(clipStartMs: Long?, clipEndMs: Long?): DownloadItem = DownloadItem(
         id = if (clipStartMs != null) "clip1" else "full1",
         contentType = "series",

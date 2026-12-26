@@ -202,6 +202,13 @@ object DownloadsRepository {
          * which takes the largest variant of the tapped source.
          */
         hlsPreferredHeight: Int? = null,
+        /**
+         * Audio/subtitle renditions picked in the pre-download sheet
+         * (#547). Null (batch, Smart Downloads, no choice offered)
+         * keeps the default-rendition behavior.
+         */
+        hlsAudioSelection: HlsTrackSelection? = null,
+        hlsSubtitleSelection: HlsTrackSelection? = null,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -318,6 +325,17 @@ object DownloadsRepository {
             isHlsDownload = torrentSource == null &&
                 clipSourceKind(sourceUrl) == ClipSourceKind.Hls,
             hlsPreferredHeight = hlsPreferredHeight?.takeIf { it > 0 },
+            // A track choice only means something on an HLS master;
+            // never store it on a direct file or torrent item, where
+            // the transfer could not honor it.
+            hlsAudioSelection = hlsAudioSelection?.takeIf {
+                torrentSource == null &&
+                    clipSourceKind(sourceUrl) == ClipSourceKind.Hls
+            },
+            hlsSubtitleSelection = hlsSubtitleSelection?.takeIf {
+                torrentSource == null &&
+                    clipSourceKind(sourceUrl) == ClipSourceKind.Hls
+            },
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
@@ -1253,7 +1271,7 @@ internal object DownloadsCodec {
 
 private const val PROGRESS_PERSIST_INTERVAL_MS = 5_000L
 
-private fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, String> =
+internal fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, String> =
     headers
         .orEmpty()
         .mapNotNull { (key, value) ->

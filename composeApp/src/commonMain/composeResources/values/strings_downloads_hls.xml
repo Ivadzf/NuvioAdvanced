@@ -6,4 +6,16 @@
     <string name="downloads_hls_failed_empty">This playlist has no segments to download.</string>
     <string name="downloads_hls_failed_codec">This stream uses a codec that cannot be saved as a downloaded file without re-encoding.</string>
     <string name="downloads_hls_failed_ios">HLS downloads are not available on iOS yet. Direct files (MP4 and similar) still work.</string>
+    <string name="downloads_hls_failed_chosen_audio">The audio track you chose is no longer available in this stream, so the download stopped instead of saving a different audio.</string>
+    <string name="downloads_hls_failed_chosen_subtitle">The subtitle track you chose could not be downloaded, so the download stopped instead of finishing without it.</string>
+    <string name="downloads_track_choice_title">Choose audio and subtitles</string>
+    <string name="downloads_track_audio_title">Audio</string>
+    <string name="downloads_track_subtitles_title">Subtitles</string>
+    <string name="downloads_track_subtitle_none">None from this stream</string>
+    <string name="downloads_track_subtitle_note">Subtitles from the source or subtitle addons still download as before.</string>
+    <string name="downloads_track_default">%1$s (default)</string>
+    <string name="downloads_track_download">Download</string>
+    <string name="downloads_track_probe_failed">Could not read this stream's audio and subtitle tracks. Downloading with the default audio.</string>
+    <string name="downloads_track_chosen_audio">Audio: %1$s</string>
+    <string name="downloads_track_chosen_subtitle">Subtitle: %1$s</string>
 </resources>

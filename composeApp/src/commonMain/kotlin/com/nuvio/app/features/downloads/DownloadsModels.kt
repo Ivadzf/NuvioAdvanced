@@ -169,6 +169,22 @@ data class DownloadItem(
      * manual download of a tapped source) takes the largest variant.
      */
     val hlsPreferredHeight: Int? = null,
+    /**
+     * Audio rendition the person picked before downloading (#547), when
+     * the source offered more than one. Null is the old behavior: the
+     * DEFAULT rendition, with a muxed variant as fallback. When set,
+     * the transfer takes exactly this track or fails clearly — never
+     * another audio, never silent.
+     */
+    val hlsAudioSelection: HlsTrackSelection? = null,
+    /**
+     * Subtitle rendition the person picked before downloading (#547).
+     * It downloads alongside as a sidecar in the existing subtitle
+     * storage; failing to fetch it fails the download with a clear
+     * message instead of completing without the chosen track. Null
+     * keeps today's behavior (source/addon subtitles only).
+     */
+    val hlsSubtitleSelection: HlsTrackSelection? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import kotlinx.serialization.Serializable
+
 // Frente 1 (2026-12-26): baixar trecho do player VOD.
 //
 // Um trecho e um DownloadItem comum (mesma fila, lista, progresso,
@@ -19,6 +21,15 @@ package com.nuvio.app.features.downloads
 // completo. Codec que o MP4 nao copia (AC3/EAC3/DTS/Opus/VP9...) falha
 // com aviso claro; se houver variante com audio embutido, ela e o
 // reserva antes de desistir.
+//
+// Escolha de faixa (#547): quando o master oferece mais de uma rendition
+// de audio separada e/ou renditions de legenda, a pessoa escolhe antes de
+// baixar; a escolha viaja no item (grupo+nome+idioma+posicao no grupo) e
+// o plano so aceita a faixa escolhida — se ela sumir da playlist, se o
+// codec nao copiar ou se a legenda escolhida nao baixar, o download falha
+// com aviso claro em vez de concluir mudo ou com outra faixa. Sem escolha
+// (batch/Smart Downloads/trecho), o comportamento e o de sempre: rendition
+// DEFAULT, senao AUTOSELECT, senao a primeira, com reserva muxada.
 //
 // Fora, com aviso claro no painel: torrent/P2P, DRM (ClearKey/Widevine,
 // HLS cifrado EXT-X-KEY), DASH, audio de outra fonte (o trecho sairia
@@ -87,6 +98,8 @@ internal data class HlsVariant(
     val uri: String,
     val bandwidth: Long,
     val audioGroupId: String?,
+    /** SUBTITLES group of the variant, when the master declares one. */
+    val subtitlesGroupId: String? = null,
     /** Declared RESOLUTION height in lines (1080 for 1920x1080); null when undeclared. */
     val height: Int? = null,
     /** Declared CODECS list, when the master carries one. */
@@ -103,6 +116,39 @@ internal data class HlsAudioRendition(
     val isDefault: Boolean,
     val autoselect: Boolean,
 )
+
+/** One EXT-X-MEDIA TYPE=SUBTITLES rendition of a master playlist. */
+internal data class HlsSubtitleRendition(
+    val groupId: String,
+    /** Playlist URI; null means there is no downloadable subtitle track. */
+    val uri: String?,
+    val name: String?,
+    val language: String?,
+    val isDefault: Boolean,
+    val autoselect: Boolean,
+    val forced: Boolean = false,
+)
+
+/**
+ * The audio/subtitle rendition the person picked before downloading
+ * (#547), stored on the item. Identity is group + name + language +
+ * position inside the group — never the rendition URI, whose token
+ * query can rotate between the probe and the transfer. A null selection
+ * on the item is the old behavior (default rendition, no HLS subtitle).
+ */
+@Serializable
+data class HlsTrackSelection(
+    val groupId: String,
+    val name: String? = null,
+    val language: String? = null,
+    val indexInGroup: Int = 0,
+) {
+    /** Label for the downloads list: the declared name, else the language. */
+    val displayLabel: String
+        get() = name?.takeIf { it.isNotBlank() }
+            ?: language?.takeIf { it.isNotBlank() }?.uppercase()
+            ?: groupId
+}
 
 internal data class HlsSegment(
     val uri: String,
@@ -122,6 +168,7 @@ internal sealed interface HlsPlaylist {
     data class Master(
         val variants: List<HlsVariant>,
         val audioRenditions: List<HlsAudioRendition> = emptyList(),
+        val subtitleRenditions: List<HlsSubtitleRendition> = emptyList(),
     ) : HlsPlaylist
 
     data class Media(
@@ -140,6 +187,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
 
     val variants = mutableListOf<HlsVariant>()
     val audioRenditions = mutableListOf<HlsAudioRendition>()
+    val subtitleRenditions = mutableListOf<HlsSubtitleRendition>()
     var pendingVariant: HlsVariant? = null
     val segments = mutableListOf<HlsSegment>()
     var cursorMs = 0L
@@ -160,6 +208,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
                     uri = "",
                     bandwidth = attrs["BANDWIDTH"]?.toLongOrNull() ?: 0L,
                     audioGroupId = attrs["AUDIO"]?.takeIf { it.isNotBlank() },
+                    subtitlesGroupId = attrs["SUBTITLES"]?.takeIf { it.isNotBlank() },
                     height = attrs["RESOLUTION"]
                         ?.substringAfter('x', "")
                         ?.trim()
@@ -170,17 +219,28 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
             }
             line.startsWith("#EXT-X-MEDIA:") -> {
                 val attrs = parseHlsAttributes(line.substringAfter(':'))
-                if (attrs["TYPE"]?.equals("AUDIO", ignoreCase = true) == true) {
-                    val groupId = attrs["GROUP-ID"]?.takeIf { it.isNotBlank() }
-                    if (groupId != null) {
-                        audioRenditions += HlsAudioRendition(
-                            groupId = groupId,
-                            uri = attrs["URI"]?.takeIf { it.isNotBlank() },
-                            name = attrs["NAME"]?.takeIf { it.isNotBlank() },
-                            language = attrs["LANGUAGE"]?.takeIf { it.isNotBlank() },
-                            isDefault = attrs["DEFAULT"]?.equals("YES", ignoreCase = true) == true,
-                            autoselect = attrs["AUTOSELECT"]?.equals("YES", ignoreCase = true) == true,
-                        )
+                val groupId = attrs["GROUP-ID"]?.takeIf { it.isNotBlank() }
+                if (groupId != null) {
+                    when {
+                        attrs["TYPE"]?.equals("AUDIO", ignoreCase = true) == true ->
+                            audioRenditions += HlsAudioRendition(
+                                groupId = groupId,
+                                uri = attrs["URI"]?.takeIf { it.isNotBlank() },
+                                name = attrs["NAME"]?.takeIf { it.isNotBlank() },
+                                language = attrs["LANGUAGE"]?.takeIf { it.isNotBlank() },
+                                isDefault = attrs["DEFAULT"]?.equals("YES", ignoreCase = true) == true,
+                                autoselect = attrs["AUTOSELECT"]?.equals("YES", ignoreCase = true) == true,
+                            )
+                        attrs["TYPE"]?.equals("SUBTITLES", ignoreCase = true) == true ->
+                            subtitleRenditions += HlsSubtitleRendition(
+                                groupId = groupId,
+                                uri = attrs["URI"]?.takeIf { it.isNotBlank() },
+                                name = attrs["NAME"]?.takeIf { it.isNotBlank() },
+                                language = attrs["LANGUAGE"]?.takeIf { it.isNotBlank() },
+                                isDefault = attrs["DEFAULT"]?.equals("YES", ignoreCase = true) == true,
+                                autoselect = attrs["AUTOSELECT"]?.equals("YES", ignoreCase = true) == true,
+                                forced = attrs["FORCED"]?.equals("YES", ignoreCase = true) == true,
+                            )
                     }
                 }
             }
@@ -256,7 +316,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
     }
 
     return when {
-        variants.isNotEmpty() -> HlsPlaylist.Master(variants, audioRenditions)
+        variants.isNotEmpty() -> HlsPlaylist.Master(variants, audioRenditions, subtitleRenditions)
         // A live window can momentarily list no segment; recording polls
         // again instead of treating the channel as unrecordable.
         segments.isEmpty() && targetDurationMs > 0L -> HlsPlaylist.Media(
@@ -325,11 +385,15 @@ internal fun pickHlsVariantForDownload(
  * One way to save a master playlist as a file: the video [variant] plus,
  * when its audio lives in a separate rendition, the audio rendition to
  * download and mux in. A null [audioRendition] means the audio is muxed
- * into the variant segments and plain concatenation is enough.
+ * into the variant segments and plain concatenation is enough. A non-null
+ * [subtitleRendition] is the subtitle track the person chose (#547): it
+ * downloads alongside as a sidecar, and failing to fetch it fails the
+ * download instead of completing without the chosen track.
  */
 internal data class HlsDownloadPlan(
     val variant: HlsVariant,
     val audioRendition: HlsAudioRendition?,
+    val subtitleRendition: HlsSubtitleRendition? = null,
 ) {
     val hasSeparateAudio: Boolean get() = audioRendition != null
 }
@@ -340,34 +404,46 @@ internal data class HlsDownloadPlan(
  * the best muxed variant as a fallback for when the separate audio
  * cannot be copied into an MP4 (codec) or its playlist is encrypted.
  * Empty means no variant can be saved (every variant points at an
- * audio group the master never declares).
+ * audio group the master never declares) — or, with an explicit track
+ * choice, that the chosen track is no longer in the playlist.
  */
-internal fun pickHlsPlansForClip(master: HlsPlaylist.Master): List<HlsDownloadPlan> {
-    val plans = master.usablePlans()
+internal fun pickHlsPlansForClip(
+    master: HlsPlaylist.Master,
+    audioSelection: HlsTrackSelection? = null,
+    subtitleSelection: HlsTrackSelection? = null,
+): List<HlsDownloadPlan> {
+    val plans = master.usablePlans(audioSelection, subtitleSelection)
     val primary = plans.maxByOrNull { it.variant.bandwidth } ?: return emptyList()
-    return listOf(primary) + muxedFallback(plans, primary)
+    return listOf(primary) + muxedFallback(plans, primary, audioSelection)
 }
 
 /**
  * Plans for a full-title download, best first. Same ranking as
  * [pickHlsVariantForDownload] (largest by default; smallest at or above
  * [preferredHeight] for batch/Smart Downloads), but separate-audio
- * variants compete too, with the best muxed variant as fallback.
+ * variants compete too, with the best muxed variant as fallback. An
+ * explicit [audioSelection] restricts the plans to variants carrying
+ * that exact rendition and drops the muxed fallback: falling back would
+ * silently change the audio the person picked.
  */
 internal fun pickHlsPlansForDownload(
     master: HlsPlaylist.Master,
     preferredHeight: Int?,
+    audioSelection: HlsTrackSelection? = null,
+    subtitleSelection: HlsTrackSelection? = null,
 ): List<HlsDownloadPlan> {
-    val plans = master.usablePlans()
+    val plans = master.usablePlans(audioSelection, subtitleSelection)
     if (plans.isEmpty()) return emptyList()
     val primary = pickPlanByHeight(plans, preferredHeight) ?: return emptyList()
-    return listOf(primary) + muxedFallback(plans, primary)
+    return listOf(primary) + muxedFallback(plans, primary, audioSelection)
 }
 
 private fun muxedFallback(
     plans: List<HlsDownloadPlan>,
     primary: HlsDownloadPlan,
+    audioSelection: HlsTrackSelection?,
 ): List<HlsDownloadPlan> {
+    if (audioSelection != null) return emptyList()
     if (!primary.hasSeparateAudio) return emptyList()
     val fallback = plans
         .filter { !it.hasSeparateAudio }
@@ -398,6 +474,89 @@ private fun pickPlanByHeight(
     }
 }
 
+/** The rendition playback starts with: DEFAULT, else AUTOSELECT, else first. */
+internal fun defaultHlsAudioRendition(
+    renditions: List<HlsAudioRendition>,
+): HlsAudioRendition? =
+    renditions.firstOrNull { it.isDefault }
+        ?: renditions.firstOrNull { it.autoselect }
+        ?: renditions.firstOrNull()
+
+/** Selection identity of an audio rendition inside its group. */
+internal fun HlsAudioRendition.toTrackSelection(
+    indexInGroup: Int,
+): HlsTrackSelection = HlsTrackSelection(
+    groupId = groupId,
+    name = name,
+    language = language,
+    indexInGroup = indexInGroup,
+)
+
+/** Selection identity of a subtitle rendition inside its group. */
+internal fun HlsSubtitleRendition.toTrackSelection(
+    indexInGroup: Int,
+): HlsTrackSelection = HlsTrackSelection(
+    groupId = groupId,
+    name = name,
+    language = language,
+    indexInGroup = indexInGroup,
+)
+
+private fun trackIdentityMatches(
+    selection: HlsTrackSelection,
+    name: String?,
+    language: String?,
+): Boolean {
+    val nameMatches = selection.name == null || name == null ||
+        selection.name.equals(name, ignoreCase = true)
+    val languageMatches = selection.language == null || language == null ||
+        selection.language.equals(language, ignoreCase = true)
+    // At least one declared field must actually agree; a selection with
+    // neither name nor language only matches by position (handled by
+    // the caller through indexInGroup).
+    val anyDeclared = selection.name != null || selection.language != null
+    return nameMatches && languageMatches && anyDeclared
+}
+
+/**
+ * Finds the rendition a [selection] points at inside one group: the
+ * declared position first when its name/language still agree, else the
+ * first rendition with the same name/language. Null when the chosen
+ * track is gone — the caller fails clearly instead of substituting.
+ */
+internal fun matchHlsAudioSelection(
+    groupRenditions: List<HlsAudioRendition>,
+    selection: HlsTrackSelection,
+): HlsAudioRendition? {
+    val atIndex = groupRenditions.getOrNull(selection.indexInGroup)
+    if (atIndex != null && atIndex.uri != null &&
+        (trackIdentityMatches(selection, atIndex.name, atIndex.language) ||
+            (selection.name == null && selection.language == null))
+    ) {
+        return atIndex
+    }
+    return groupRenditions.firstOrNull {
+        it.uri != null && trackIdentityMatches(selection, it.name, it.language)
+    }
+}
+
+/** Subtitle twin of [matchHlsAudioSelection]. */
+internal fun matchHlsSubtitleSelection(
+    groupRenditions: List<HlsSubtitleRendition>,
+    selection: HlsTrackSelection,
+): HlsSubtitleRendition? {
+    val atIndex = groupRenditions.getOrNull(selection.indexInGroup)
+    if (atIndex != null && atIndex.uri != null &&
+        (trackIdentityMatches(selection, atIndex.name, atIndex.language) ||
+            (selection.name == null && selection.language == null))
+    ) {
+        return atIndex
+    }
+    return groupRenditions.firstOrNull {
+        it.uri != null && trackIdentityMatches(selection, it.name, it.language)
+    }
+}
+
 /**
  * Every variant that can be saved, with its audio resolved:
  * - no AUDIO group, or a group whose renditions carry no URI (the
@@ -407,23 +566,107 @@ private fun pickPlanByHeight(
  *   the first declared;
  * - an AUDIO group the master never declares: unusable — saving it
  *   could silently produce a video with no sound.
+ *
+ * With an explicit [audioSelection], only variants of that group whose
+ * chosen rendition still exists (with a URI) are usable. With an
+ * explicit [subtitleSelection], the chosen subtitle rendition must
+ * exist with a URI and belong to the variant's SUBTITLES group when
+ * the variant declares one; some masters omit the attribute, and then
+ * the declared rendition is accepted as-is.
  */
-private fun HlsPlaylist.Master.usablePlans(): List<HlsDownloadPlan> =
-    variants.mapNotNull { variant ->
+private fun HlsPlaylist.Master.usablePlans(
+    audioSelection: HlsTrackSelection?,
+    subtitleSelection: HlsTrackSelection?,
+): List<HlsDownloadPlan> {
+    val chosenSubtitle = subtitleSelection?.let { selection ->
+        matchHlsSubtitleSelection(
+            subtitleRenditions.filter { it.groupId == selection.groupId },
+            selection,
+        )?.takeIf { it.uri != null }
+    }
+    if (subtitleSelection != null && chosenSubtitle == null) return emptyList()
+    return variants.mapNotNull { variant ->
+        if (chosenSubtitle != null &&
+            variant.subtitlesGroupId != null &&
+            variant.subtitlesGroupId != chosenSubtitle.groupId
+        ) {
+            return@mapNotNull null
+        }
         val groupId = variant.audioGroupId
-            ?: return@mapNotNull HlsDownloadPlan(variant, audioRendition = null)
+        if (audioSelection != null) {
+            if (groupId != audioSelection.groupId) return@mapNotNull null
+            val chosen = matchHlsAudioSelection(
+                audioRenditions.filter { it.groupId == groupId },
+                audioSelection,
+            )?.takeIf { it.uri != null } ?: return@mapNotNull null
+            return@mapNotNull HlsDownloadPlan(variant, chosen, chosenSubtitle)
+        }
+        if (groupId == null) {
+            return@mapNotNull HlsDownloadPlan(variant, null, chosenSubtitle)
+        }
         val renditions = audioRenditions.filter { it.groupId == groupId }
         if (renditions.isEmpty()) return@mapNotNull null
         val separate = renditions.filter { it.uri != null }
         if (separate.isEmpty()) {
-            HlsDownloadPlan(variant, audioRendition = null)
+            HlsDownloadPlan(variant, null, chosenSubtitle)
         } else {
-            val chosen = separate.firstOrNull { it.isDefault }
-                ?: separate.firstOrNull { it.autoselect }
-                ?: separate.first()
-            HlsDownloadPlan(variant, audioRendition = chosen)
+            HlsDownloadPlan(variant, defaultHlsAudioRendition(separate), chosenSubtitle)
         }
     }
+}
+
+/**
+ * What the pre-download picker can offer for this master (#547): the
+ * separate audio renditions of the variant a manual download would
+ * take, and the downloadable subtitle renditions of its SUBTITLES
+ * group (or of the master's only subtitle group when the variant
+ * declares none). [needsChoice] is false when there is nothing to
+ * decide — one audio track and no subtitle rendition — and the
+ * download then starts exactly as before, with no extra tap.
+ */
+internal data class HlsDownloadTrackOptions(
+    val audioRenditions: List<HlsAudioRendition>,
+    /** Selection identity per [audioRenditions] entry, same order. */
+    val audioSelections: List<HlsTrackSelection>,
+    /** Index into [audioRenditions] of the current default behavior. */
+    val defaultAudioIndex: Int,
+    val subtitleRenditions: List<HlsSubtitleRendition>,
+    /** Selection identity per [subtitleRenditions] entry, same order. */
+    val subtitleSelections: List<HlsTrackSelection>,
+) {
+    val needsChoice: Boolean
+        get() = audioRenditions.size > 1 || subtitleRenditions.isNotEmpty()
+}
+
+internal fun hlsDownloadTrackOptions(
+    master: HlsPlaylist.Master,
+): HlsDownloadTrackOptions {
+    val primary = pickHlsPlansForDownload(master, preferredHeight = null)
+        .firstOrNull()
+    val variant = primary?.variant
+    // Selections carry the position inside the whole group (muxed
+    // renditions included), matching how the transfer re-resolves them.
+    val audioGroup = variant?.audioGroupId?.let { groupId ->
+        master.audioRenditions.filter { it.groupId == groupId }
+    }.orEmpty()
+    val audio = audioGroup.filter { it.uri != null }
+    val defaultAudio = defaultHlsAudioRendition(audio)
+    val subtitleGroupId = variant?.subtitlesGroupId
+        ?: master.subtitleRenditions.firstOrNull { it.uri != null }?.groupId
+    val subtitleGroup = subtitleGroupId?.let { groupId ->
+        master.subtitleRenditions.filter { it.groupId == groupId }
+    }.orEmpty()
+    val subtitles = subtitleGroup.filter { it.uri != null }
+    return HlsDownloadTrackOptions(
+        audioRenditions = audio,
+        audioSelections = audio.map { it.toTrackSelection(audioGroup.indexOf(it)) },
+        defaultAudioIndex = audio.indexOf(defaultAudio).coerceAtLeast(0),
+        subtitleRenditions = subtitles,
+        subtitleSelections = subtitles.map {
+            it.toTrackSelection(subtitleGroup.indexOf(it))
+        },
+    )
+}
 
 /**
  * True when the variant's declared CODECS include one the MP4 muxer

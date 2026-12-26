@@ -83,7 +83,14 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
+import com.nuvio.app.features.downloads.ClipSourceKind
+import com.nuvio.app.features.downloads.DownloadTrackChoiceSheet
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.HlsDownloadTrackOptions
+import com.nuvio.app.features.downloads.HlsTrackProbeResult
+import com.nuvio.app.features.downloads.HlsTrackSelection
+import com.nuvio.app.features.downloads.clipSourceKind
+import com.nuvio.app.features.downloads.probeHlsDownloadTracks
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -191,6 +198,10 @@ fun StreamsScreen(
     val streamLinkCopiedText = stringResource(Res.string.streams_link_copied)
     val noDirectStreamLinkText = stringResource(Res.string.streams_no_direct_link)
     var streamActionsTarget by remember(videoId) { mutableStateOf<StreamItem?>(null) }
+    // #547: source waiting on the audio/subtitle choice sheet.
+    var trackChoiceTarget by remember(videoId) {
+        mutableStateOf<Pair<StreamItem, HlsDownloadTrackOptions>?>(null)
+    }
     var streamSearchQuery by rememberSaveable(videoId) { mutableStateOf("") }
     val downloadScope = rememberCoroutineScope()
     var preferredFilterApplied by remember(videoId) { mutableStateOf(false) }
@@ -259,8 +270,13 @@ fun StreamsScreen(
         )
     }
 
+    val trackProbeFailedText = stringResource(Res.string.downloads_track_probe_failed)
     val startStreamDownload: (StreamItem) -> Unit = { stream ->
-        fun enqueueDownload(downloadStream: StreamItem) {
+        fun enqueueDownload(
+            downloadStream: StreamItem,
+            audioSelection: HlsTrackSelection? = null,
+            subtitleSelection: HlsTrackSelection? = null,
+        ) {
             val result = DownloadsRepository.enqueueFromStream(
                 contentType = type,
                 videoId = videoId,
@@ -276,8 +292,41 @@ fun StreamsScreen(
                 episodeThumbnail = episodeThumbnail,
                 stream = downloadStream,
                 episodeOverview = episodeOverview,
+                hlsAudioSelection = audioSelection,
+                hlsSubtitleSelection = subtitleSelection,
             )
             NuvioToastController.show(result.toastMessage())
+        }
+        // #547: an HLS master that offers more than one audio track
+        // (dual) or subtitle renditions asks before enqueueing, with
+        // today's default pre-selected. Nothing to choose — or a probe
+        // that could not read the playlist — enqueues as before; a
+        // failed probe warns instead of silently skipping the choice.
+        fun enqueueWithTrackChoice(downloadStream: StreamItem) {
+            val directUrl = downloadStream.playableDirectUrl
+            if (directUrl == null ||
+                clipSourceKind(directUrl) != ClipSourceKind.Hls
+            ) {
+                enqueueDownload(downloadStream)
+                return
+            }
+            downloadScope.launch {
+                when (
+                    val probe = probeHlsDownloadTracks(
+                        sourceUrl = directUrl,
+                        sourceHeaders =
+                            downloadStream.behaviorHints.proxyHeaders?.request,
+                    )
+                ) {
+                    is HlsTrackProbeResult.Choice ->
+                        trackChoiceTarget = downloadStream to probe.options
+                    HlsTrackProbeResult.NoChoice -> enqueueDownload(downloadStream)
+                    HlsTrackProbeResult.Failed -> {
+                        NuvioToastController.show(trackProbeFailedText)
+                        enqueueDownload(downloadStream)
+                    }
+                }
+            }
         }
         if (stream.needsServerPreparation) {
             downloadScope.launch {
@@ -289,7 +338,7 @@ fun StreamsScreen(
                     NuvioToastController.show(error.serverDownloadMessage())
                     return@launch
                 }
-                enqueueDownload(prepared)
+                enqueueWithTrackChoice(prepared)
             }
         } else if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
             downloadScope.launch {
@@ -299,12 +348,13 @@ fun StreamsScreen(
                     episode = episodeNumber,
                 )
                 when (resolved) {
-                    is DirectDebridPlayableResult.Success -> enqueueDownload(resolved.stream)
+                    is DirectDebridPlayableResult.Success ->
+                        enqueueWithTrackChoice(resolved.stream)
                     else -> resolved.toastMessage()?.let { NuvioToastController.show(it) }
                 }
             }
         } else {
-            enqueueDownload(stream)
+            enqueueWithTrackChoice(stream)
         }
     }
 
@@ -435,6 +485,38 @@ fun StreamsScreen(
                 )
             },
         )
+
+        trackChoiceTarget?.let { (stream, options) ->
+            DownloadTrackChoiceSheet(
+                streamLabel = stream.streamLabel,
+                options = options,
+                onDismiss = { trackChoiceTarget = null },
+                onConfirm = { audioSelection, subtitleSelection ->
+                    // The sheet dismisses itself; onDismiss clears the
+                    // target after the hide animation, like the stream
+                    // actions sheet above.
+                    val result = DownloadsRepository.enqueueFromStream(
+                        contentType = type,
+                        videoId = videoId,
+                        parentMetaId = parentMetaId,
+                        parentMetaType = parentMetaType,
+                        title = title,
+                        logo = logo,
+                        poster = poster,
+                        background = background,
+                        seasonNumber = seasonNumber,
+                        episodeNumber = episodeNumber,
+                        episodeTitle = episodeTitle,
+                        episodeThumbnail = episodeThumbnail,
+                        stream = stream,
+                        episodeOverview = episodeOverview,
+                        hlsAudioSelection = audioSelection,
+                        hlsSubtitleSelection = subtitleSelection,
+                    )
+                    NuvioToastController.show(result.toastMessage())
+                },
+            )
+        }
     }
 }
 

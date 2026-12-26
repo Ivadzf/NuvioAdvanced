@@ -41,6 +41,8 @@ import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_action_pause
 import nuvio.composeapp.generated.resources.cw_action_go_to_details
 import nuvio.composeapp.generated.resources.downloads_export
+import nuvio.composeapp.generated.resources.downloads_track_chosen_audio
+import nuvio.composeapp.generated.resources.downloads_track_chosen_subtitle
 import nuvio.composeapp.generated.resources.downloads_share
 import nuvio.composeapp.generated.resources.player_live_record_stop
 import org.jetbrains.compose.resources.stringResource
@@ -177,6 +179,32 @@ private fun DownloadSheetHeader(
                     text = label,
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // Tracks picked before downloading (#547), so the saved
+            // file says which audio/subtitle it carries.
+            item.hlsAudioSelection?.let { selection ->
+                Text(
+                    text = stringResource(
+                        Res.string.downloads_track_chosen_audio,
+                        hlsTrackLabel(selection.name, selection.language),
+                    ),
+                    style = MaterialTheme.nuvioTypeScale.bodySm,
+                    color = tokens.colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            item.hlsSubtitleSelection?.let { selection ->
+                Text(
+                    text = stringResource(
+                        Res.string.downloads_track_chosen_subtitle,
+                        hlsTrackLabel(selection.name, selection.language),
+                    ),
+                    style = MaterialTheme.nuvioTypeScale.bodySm,
+                    color = tokens.colors.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
