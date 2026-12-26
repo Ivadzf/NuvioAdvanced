@@ -224,6 +224,16 @@ internal fun TabletStreamsLayout(
                             } else {
                                 null
                             }
+                            val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
+                            // Ordenacao inteligente desligada: so-PT/ocultar manual
+                            // continuam valendo pra lista, com contador e Mostrar tudo.
+                            val hiddenFiltered = remember(listUiState.uiState, smartSettings) {
+                                if (smartStreams == null && StreamVisibility.isActive(smartSettings)) {
+                                    filterHiddenGroups(listUiState.uiState.groups, smartSettings)
+                                } else {
+                                    null
+                                }
+                            }
                             val listHeader: @Composable () -> Unit = {
                                 Column {
                                     if ((resumePositionMs != null && resumePositionMs > 0L) || (resumeProgressFraction != null && resumeProgressFraction > 0f)) {
@@ -254,6 +264,14 @@ internal fun TabletStreamsLayout(
                                         )
                                     }
 
+                                    if (hiddenFiltered != null && hiddenFiltered.hiddenCount > 0) {
+                                        SmartHiddenNotice(
+                                            hiddenCount = hiddenFiltered.hiddenCount,
+                                            showingHiddenOnly = hiddenFiltered.showingHiddenOnly,
+                                            modifier = Modifier.padding(bottom = 8.dp),
+                                        )
+                                    }
+
                                     if (showSearchField) {
                                         StreamSearchField(
                                             query = searchQuery,
@@ -264,7 +282,6 @@ internal fun TabletStreamsLayout(
                                 }
                             }
 
-                            val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                             if (listUiState.isEmptyBecauseOfSearch) {
                                 listHeader()
                                 StreamSearchEmptyBlock(modifier = Modifier.weight(1f))
@@ -277,7 +294,9 @@ internal fun TabletStreamsLayout(
                             }
 
                             StreamList(
-                                uiState = smartStreams?.result?.listState ?: listUiState.uiState,
+                                uiState = smartStreams?.result?.listState
+                                    ?: hiddenFiltered?.let { listUiState.uiState.copy(groups = it.groups) }
+                                    ?: listUiState.uiState,
                                 smartStreams = smartStreams?.result?.sortedStreams,
                                 bestStream = smartStreams?.result?.best?.stream,
                                 debridEnabled = debridEnabled,

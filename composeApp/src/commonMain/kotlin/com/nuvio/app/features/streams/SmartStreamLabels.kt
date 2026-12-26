@@ -16,6 +16,11 @@ internal class SmartLabels(
     val sizeAny: String,
     val instantOnly: String,
     val showingLowQuality: String,
+    val onlyPortuguese: String,
+    private val hiddenRulesTemplate: String,
+    private val transportDebrid: String,
+    private val transportUsenet: String,
+    private val transportExternal: String,
 ) {
     fun limit(value: SmartResolutionLimit): String = when (value) {
         SmartResolutionLimit.AUTO -> limitAuto
@@ -35,6 +40,18 @@ internal class SmartLabels(
     fun underSize(gb: Int): String = underSizeTemplate.fill(gb)
 
     fun sizeUnder(gb: Int): String = sizeUnderTemplate.fill(gb)
+
+    fun hiddenRules(count: Int): String = hiddenRulesTemplate.fill(count)
+
+    fun transportBucket(bucket: StreamTransportBucket): String = when (bucket) {
+        StreamTransportBucket.HTTPS -> "HTTPS"
+        StreamTransportBucket.HTTP -> "HTTP"
+        StreamTransportBucket.P2P -> "P2P"
+        StreamTransportBucket.DEBRID -> transportDebrid
+        StreamTransportBucket.USENET -> transportUsenet
+        StreamTransportBucket.YOUTUBE -> "YouTube"
+        StreamTransportBucket.EXTERNAL -> transportExternal
+    }
 }
 
 private fun String.fill(vararg values: Any): String =
@@ -54,6 +71,11 @@ internal fun rememberSmartLabels(): SmartLabels = SmartLabels(
     sizeAny = stringResource(Res.string.smart_streams_size_any),
     instantOnly = stringResource(Res.string.smart_streams_instant_only),
     showingLowQuality = stringResource(Res.string.smart_streams_showing_low_quality),
+    onlyPortuguese = stringResource(Res.string.smart_streams_only_portuguese),
+    hiddenRulesTemplate = stringResource(Res.string.smart_streams_hidden_rules_chip),
+    transportDebrid = stringResource(Res.string.streams_transport_debrid),
+    transportUsenet = stringResource(Res.string.smart_streams_transport_usenet),
+    transportExternal = stringResource(Res.string.streams_transport_external),
 )
 
 @Composable

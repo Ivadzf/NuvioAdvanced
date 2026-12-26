@@ -89,6 +89,8 @@ internal data class SmartStreamsState(
     val result: SmartStreamsResult?,
     val settings: SmartStreamSettings,
     val device: SmartDeviceProfile,
+    /** Addons com fonte neste titulo, pros chips de ocultar manual. */
+    val addonNames: List<String> = emptyList(),
 )
 
 private const val SmartStreamsLoadingDebounceMs = 150L
@@ -142,11 +144,40 @@ internal fun rememberSmartStreams(
         }
         StreamQualityProbe.enqueue(ordered)
     }
-    return SmartStreamsState(result, settings, device)
+    val addonNames = remember(allState.groups) {
+        allState.groups
+            .filter { it.streams.isNotEmpty() }
+            .map { it.addonName.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+    return SmartStreamsState(result, settings, device, addonNames)
 }
 
 private fun updateFilters(transform: (SmartStreamFilters) -> SmartStreamFilters) {
     SmartStreamSettingsRepository.update { it.copy(filters = transform(it.filters)) }
+}
+
+private fun updateHideRules(transform: (StreamHideRules) -> StreamHideRules) {
+    SmartStreamSettingsRepository.update { it.copy(hideRules = transform(it.hideRules)) }
+}
+
+/** Mostrar tudo: limpa so-PT e o ocultar manual (filtros Smart ficam). */
+internal fun showAllHiddenSources() {
+    SmartStreamSettingsRepository.update {
+        it.copy(onlyPortuguese = false, hideRules = StreamHideRules())
+    }
+}
+
+/** Limpar tudo: filtros Smart + so-PT + ocultar manual. */
+private fun clearAllStreamFilters() {
+    SmartStreamSettingsRepository.update {
+        it.copy(
+            filters = SmartStreamFilters(),
+            onlyPortuguese = false,
+            hideRules = StreamHideRules(),
+        )
+    }
 }
 
 private fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
@@ -164,7 +195,6 @@ internal fun SmartStreamControls(
     var showBest by remember { mutableStateOf(false) }
     val result = state.result
     val best = result?.best
-    val filters = state.settings.filters
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (best != null) {
@@ -213,6 +243,15 @@ internal fun SmartStreamControls(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (result?.bestIsHidden == true) {
+                        Text(
+                            text = stringResource(Res.string.smart_streams_best_hidden_only),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onAccent.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -236,8 +275,8 @@ internal fun SmartStreamControls(
             SmartBarButton(
                 icon = { Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 label = stringResource(Res.string.smart_streams_filters),
-                highlighted = filters.activeCount > 0,
-                trailing = if (filters.activeCount > 0) {
+                highlighted = state.settings.activeFilterCount > 0,
+                trailing = if (state.settings.activeFilterCount > 0) {
                     {
                         Box(
                             modifier = Modifier
@@ -248,7 +287,7 @@ internal fun SmartStreamControls(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = filters.activeCount.toString(),
+                                text = state.settings.activeFilterCount.toString(),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onAccent,
                             )
@@ -262,7 +301,7 @@ internal fun SmartStreamControls(
             )
         }
 
-        val chips = activeFilterChips(filters, rememberSmartLabels())
+        val chips = activeFilterChips(state.settings, rememberSmartLabels())
         if (chips.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -314,7 +353,7 @@ internal fun SmartStreamControls(
                     color = colors.textSecondary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { updateFilters { SmartStreamFilters() } }
+                        .clickable { clearAllStreamFilters() }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 )
             }
@@ -335,6 +374,13 @@ internal fun SmartStreamControls(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
+
+        if (result != null && result.hiddenCount > 0) {
+            SmartHiddenNotice(
+                hiddenCount = result.hiddenCount,
+                showingHiddenOnly = result.showingHiddenOnly,
+            )
+        }
     }
 
     if (showSort) SmartSortSheet(state = state, onDismiss = { showSort = false })
@@ -345,6 +391,45 @@ internal fun SmartStreamControls(
             best = best,
             onPlay = { onPlay(best.stream) },
             onDismiss = { showBest = false },
+        )
+    }
+}
+
+/**
+ * Contador de fontes escondidas (so-PT/ocultar manual) + Mostrar tudo.
+ * Tambem usado com a ordenacao inteligente desligada, onde os controles
+ * Smart nao aparecem mas o filtro continua valendo pra lista.
+ */
+@Composable
+internal fun SmartHiddenNotice(
+    hiddenCount: Int,
+    showingHiddenOnly: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (showingHiddenOnly) {
+                stringResource(Res.string.smart_streams_hidden_only_showing, hiddenCount)
+            } else {
+                stringResource(Res.string.smart_streams_hidden_count, hiddenCount)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(Res.string.smart_streams_show_all),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.accent,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { showAllHiddenSources() }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
         )
     }
 }
@@ -396,7 +481,22 @@ private fun SmartBarButton(
 
 private data class SmartFilterChip(val label: String, val remove: () -> Unit)
 
-private fun activeFilterChips(filters: SmartStreamFilters, labels: SmartLabels): List<SmartFilterChip> = buildList {
+private fun activeFilterChips(settings: SmartStreamSettings, labels: SmartLabels): List<SmartFilterChip> = buildList {
+    val filters = settings.filters
+    if (settings.onlyPortuguese) {
+        add(
+            SmartFilterChip(labels.onlyPortuguese) {
+                SmartStreamSettingsRepository.update { it.copy(onlyPortuguese = false) }
+            },
+        )
+    }
+    if (settings.hideRules.isActive) {
+        add(
+            SmartFilterChip(labels.hiddenRules(settings.hideRules.activeCount)) {
+                updateHideRules { StreamHideRules() }
+            },
+        )
+    }
     SmartResolution.entries.reversed().filter { it in filters.resolutions }.forEach { value ->
         add(SmartFilterChip(value.label) { updateFilters { it.copy(resolutions = it.resolutions - value) } })
     }
@@ -730,14 +830,18 @@ private fun SmartSortSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
 @Composable
 private fun SmartFiltersSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
     val labels = rememberSmartLabels()
-    val filters = state.settings.filters
     SmartSheet(onDismiss = onDismiss) { close ->
         SheetTitle(stringResource(Res.string.smart_streams_filters))
-        SmartFilterSections(filters = filters, labels = labels)
+        SmartFilterSections(
+            settings = state.settings,
+            labels = labels,
+            availableAddons = state.addonNames,
+            hiddenCount = state.result?.hiddenCount ?: 0,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton(
                 text = stringResource(Res.string.smart_streams_reset),
-                onClick = { updateFilters { SmartStreamFilters() } },
+                onClick = { clearAllStreamFilters() },
                 modifier = Modifier.weight(1f),
             )
             PrimaryButton(
@@ -750,7 +854,23 @@ private fun SmartFiltersSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels) {
+private fun SmartFilterSections(
+    settings: SmartStreamSettings,
+    labels: SmartLabels,
+    availableAddons: List<String> = emptyList(),
+    hiddenCount: Int = 0,
+) {
+    val filters = settings.filters
+    GroupCard {
+        SwitchRow(
+            title = stringResource(Res.string.smart_streams_only_portuguese),
+            subtitle = stringResource(Res.string.smart_streams_only_portuguese_description),
+            checked = settings.onlyPortuguese,
+            onCheckedChange = { checked ->
+                SmartStreamSettingsRepository.update { it.copy(onlyPortuguese = checked) }
+            },
+        )
+    }
     ChipSection(
         title = stringResource(Res.string.smart_streams_section_resolution),
         options = SmartResolution.entries.reversed(),
@@ -811,6 +931,134 @@ private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels
             onCheckedChange = { checked -> updateFilters { it.copy(hideLowQuality = checked) } },
         )
     }
+    HideSourcesSections(
+        settings = settings,
+        labels = labels,
+        availableAddons = availableAddons,
+        hiddenCount = hiddenCount,
+    )
+}
+
+/**
+ * Ocultar manual estilo NuvioTV Cinema: por addon, qualidade declarada,
+ * transporte ou texto no nome. Sem prova nao esconde (qualidade/transporte
+ * nao declarado fica). Contador + Mostrar tudo no fim.
+ */
+@Composable
+private fun HideSourcesSections(
+    settings: SmartStreamSettings,
+    labels: SmartLabels,
+    availableAddons: List<String>,
+    hiddenCount: Int,
+) {
+    val rules = settings.hideRules
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_hide_sources))
+        Text(
+            text = stringResource(Res.string.smart_streams_hide_sources_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.nuvio.colors.textMuted,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+    val addonOptions = (availableAddons + rules.addonNames)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+    if (addonOptions.isNotEmpty()) {
+        ChipSection(
+            title = stringResource(Res.string.smart_streams_hide_by_addon),
+            options = addonOptions,
+            selected = addonOptions.filter { option ->
+                rules.addonNames.any { it.equals(option, ignoreCase = true) }
+            }.toSet(),
+            label = { it },
+            onToggle = { option ->
+                updateHideRules { current ->
+                    val alreadyHidden = current.addonNames.any { it.equals(option, ignoreCase = true) }
+                    current.copy(
+                        addonNames = if (alreadyHidden) {
+                            current.addonNames.filterNot { it.equals(option, ignoreCase = true) }.toSet()
+                        } else {
+                            current.addonNames + option
+                        },
+                    )
+                }
+            },
+        )
+    }
+    ChipSection(
+        title = stringResource(Res.string.smart_streams_hide_by_quality),
+        options = SmartResolution.entries.reversed(),
+        selected = rules.qualities,
+        label = { it.label },
+        onToggle = { value -> updateHideRules { it.copy(qualities = it.qualities.toggle(value)) } },
+    )
+    ChipSection(
+        title = stringResource(Res.string.smart_streams_hide_by_transport),
+        options = StreamTransportBucket.entries,
+        selected = StreamTransportBucket.entries
+            .filter { bucket -> bucket.kinds.all { it in rules.transports } }
+            .toSet(),
+        label = { bucket -> labels.transportBucket(bucket) },
+        onToggle = { bucket ->
+            updateHideRules { current ->
+                val alreadyHidden = bucket.kinds.all { it in current.transports }
+                current.copy(
+                    transports = if (alreadyHidden) {
+                        current.transports - bucket.kinds
+                    } else {
+                        current.transports + bucket.kinds
+                    },
+                )
+            }
+        },
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_hide_by_text))
+        HideTextField(
+            value = rules.nameContains,
+            onValueChange = { text ->
+                updateHideRules { it.copy(nameContains = text.take(80)) }
+            },
+        )
+    }
+    if (StreamVisibility.isActive(settings)) {
+        if (hiddenCount > 0) {
+            SmartHiddenNotice(
+                hiddenCount = hiddenCount,
+                showingHiddenOnly = false,
+            )
+        } else {
+            // Nas Configuracoes nao ha titulo aberto pra contar escondidas:
+            // fica so o Mostrar tudo.
+            SecondaryButton(
+                text = stringResource(Res.string.smart_streams_show_all),
+                onClick = { showAllHiddenSources() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HideTextField(value: String, onValueChange: (String) -> Unit) {
+    // Campo local sincronizado: digitar nao pode ser atropelado pelo estado
+    // persistido, e limpar por fora (Mostrar tudo) reflete aqui.
+    var text by remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        if (value != text && value.isEmpty()) text = value
+    }
+    com.nuvio.app.core.ui.NuvioInputField(
+        value = text,
+        onValueChange = { next ->
+            text = next
+            onValueChange(next)
+        },
+        placeholder = stringResource(Res.string.smart_streams_hide_by_text_placeholder),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -888,10 +1136,10 @@ internal fun SmartStreamPreferencesSheet(onDismiss: () -> Unit) {
             onClick = { SmartStreamSettingsRepository.resetCustomOrder() },
             modifier = Modifier.fillMaxWidth(),
         )
-        SmartFilterSections(filters = settings.filters, labels = labels)
+        SmartFilterSections(settings = settings, labels = labels)
         SecondaryButton(
             text = stringResource(Res.string.smart_streams_reset),
-            onClick = { updateFilters { SmartStreamFilters() } },
+            onClick = { clearAllStreamFilters() },
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -1324,7 +1572,7 @@ internal fun SmartFiltersEmptyBlock(modifier: Modifier = Modifier) {
         )
         SecondaryButton(
             text = stringResource(Res.string.smart_streams_clear_filters),
-            onClick = { updateFilters { SmartStreamFilters() } },
+            onClick = { clearAllStreamFilters() },
             modifier = Modifier.width(200.dp),
         )
     }

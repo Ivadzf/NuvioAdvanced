@@ -1,16 +1,10 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
-import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.SmartWaitMode
-import com.nuvio.app.features.streams.autoPlayRulesActive
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
-import com.nuvio.app.features.streams.formatAutoPlayCapMbps
-import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.autoplay_connection_cap_exceeded
-import org.jetbrains.compose.resources.getString
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -28,6 +22,7 @@ import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamVisibility
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +32,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.smart_streams_only_hidden_playing
+import org.jetbrains.compose.resources.getString
 
 internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     if (playbackSnapshotKey != activePlaybackKey || playbackSnapshot.isLoading ||
@@ -252,37 +250,16 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
-        // Frente 4: teto/regras do perfil valem no próximo episódio igual
-        // ao autoplay principal (regex explícito não é sobrescrito). Aviso
-        // de teto estourado uma vez só por busca, sem repetir a cada try.
-        val connectionRulesActive = effectiveMode != StreamAutoPlayMode.REGEX_MATCH &&
-            smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
-        var capNoticeShown = false
-
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            if (smartSettings.autoPlay || connectionRulesActive) {
-                val ranking = SmartStreamRanking.rankForAutoPlay(
+            if (smartSettings.autoPlay) {
+                SmartStreamRanking.rankForAutoPlay(
                     streams = streams,
                     settings = smartSettings,
                     device = currentSmartDeviceProfile(),
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     isEpisode = true,
                     preferredBingeGroup = currentStreamBingeGroup,
-                )
-                val picked = ranking.ranked.firstOrNull()?.stream
-                val exceededCap = ranking.capMbps
-                if (picked != null && ranking.capExceeded && exceededCap != null && !capNoticeShown) {
-                    capNoticeShown = true
-                    launch {
-                        NuvioToastController.show(
-                            getString(
-                                Res.string.autoplay_connection_cap_exceeded,
-                                formatAutoPlayCapMbps(exceededCap),
-                            ),
-                        )
-                    }
-                }
-                picked
+                ).ranked.firstOrNull()?.stream
             } else StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
                 mode = effectiveMode,
@@ -476,6 +453,10 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         val selected = resolveRun?.resolved
         onSearchingChanged(false)
         if (selected != null) {
+            if (StreamVisibility.isHidden(selected, SmartStreamSettingsRepository.state.value)) {
+                // So havia fonte escondida pelos filtros: toca ela, avisando.
+                NuvioToastController.show(getString(Res.string.smart_streams_only_hidden_playing))
+            }
             onSourceNameChanged((selected.name?.takeIf { it.isNotBlank() } ?: selected.addonName).trim())
             for (i in 3 downTo 1) {
                 onCountdownChanged(i)

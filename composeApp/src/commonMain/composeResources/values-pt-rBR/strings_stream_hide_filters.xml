@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_streams_only_portuguese">Só português</string>
+    <string name="smart_streams_only_portuguese_description">Esconde fontes declaradas em outro idioma. Fonte sem rótulo de idioma, MULTI e dual áudio sempre ficam.</string>
+    <string name="smart_streams_section_hide_sources">OCULTAR FONTES</string>
+    <string name="smart_streams_hide_sources_description">Oculta por addon, qualidade declarada, transporte ou texto no nome. Vale pra lista e pra escolha automática. Se só houver fonte escondida, uma delas toca com aviso.</string>
+    <string name="smart_streams_hide_by_addon">OCULTAR ADDON</string>
+    <string name="smart_streams_hide_by_quality">OCULTAR QUALIDADE DECLARADA</string>
+    <string name="smart_streams_hide_by_transport">OCULTAR TRANSPORTE</string>
+    <string name="smart_streams_hide_by_text">OCULTAR NOME CONTENDO</string>
+    <string name="smart_streams_hide_by_text_placeholder">ex.: CAM, sample, hardsub</string>
+    <string name="smart_streams_hidden_count">%1$d escondidas pelos seus filtros</string>
+    <string name="smart_streams_hidden_only_showing">Só há fonte escondida aqui (%1$d) — mostrando mesmo assim</string>
+    <string name="smart_streams_show_all">Mostrar tudo</string>
+    <string name="smart_streams_hidden_rules_chip">Ocultas: %1$d regras</string>
+    <string name="smart_streams_best_hidden_only">Só há fonte escondida — esta está escondida pelos seus filtros</string>
+    <string name="smart_streams_only_hidden_playing">Só havia fonte escondida, tocando uma delas.</string>
+    <string name="smart_streams_transport_usenet">Usenet</string>
+</resources>

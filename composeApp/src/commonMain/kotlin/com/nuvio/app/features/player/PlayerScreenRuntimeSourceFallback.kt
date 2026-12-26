@@ -1,9 +1,7 @@
 package com.nuvio.app.features.player
 
-import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
-import com.nuvio.app.features.streams.autoPlayRulesActive
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
@@ -11,7 +9,6 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
-import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.logging.InAppLogger
@@ -20,6 +17,7 @@ import com.nuvio.app.features.streams.SmartAudioKind
 import com.nuvio.app.features.streams.SmartStreamQuality
 import com.nuvio.app.features.streams.StreamCompatibility
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamVisibility
 import com.nuvio.app.features.streams.compatibility
 import com.nuvio.app.features.usenet.UsenetPlayback
 import kotlinx.coroutines.CancellationException
@@ -31,6 +29,7 @@ import nuvio.composeapp.generated.resources.player_source_fallback_audio_dropped
 import nuvio.composeapp.generated.resources.player_source_fallback_exhausted
 import nuvio.composeapp.generated.resources.player_source_fallback_switched
 import nuvio.composeapp.generated.resources.player_source_fallback_switched_codec
+import nuvio.composeapp.generated.resources.smart_streams_only_hidden_playing
 import org.jetbrains.compose.resources.getString
 
 private const val SOURCE_FALLBACK_POLL_COUNT = 30
@@ -379,7 +378,16 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
                 } else {
                     Res.string.player_source_fallback_switched
                 }
-                NuvioToastController.show(getString(toastRes, failedLabel, playable.fallbackLabel()))
+                val switchedMessage = getString(toastRes, failedLabel, playable.fallbackLabel())
+                // Substituta escondida pelos filtros so entra sem visivel: avisa junto.
+                val toastMessage = if (
+                    StreamVisibility.isHidden(next, SmartStreamSettingsRepository.state.value)
+                ) {
+                    switchedMessage + " " + getString(Res.string.smart_streams_only_hidden_playing)
+                } else {
+                    switchedMessage
+                }
+                NuvioToastController.show(toastMessage)
                 return@launch
             }
         } finally {
@@ -486,11 +494,7 @@ internal fun nextSourceFallbackCandidate(
                 stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
     }
     val smartSettings = SmartStreamSettingsRepository.state.value
-    // Frente 4: com teto/regras ligados, a próxima fonte do fallback em
-    // falha dura também é a que a conexão sustenta (regex explícito fora).
-    val connectionRulesActive = settings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
-        smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
-    if (smartSettings.autoPlay || connectionRulesActive) {
+    if (smartSettings.autoPlay) {
         return SmartStreamRanking.rankForAutoPlay(
             streams = untried,
             settings = smartSettings,

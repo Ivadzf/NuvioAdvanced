@@ -105,6 +105,63 @@ object StreamAutoPlaySelector {
             return StreamAutoPlayEvaluation()
         }
 
+        // So-PT/ocultar manual valem pra escolha automatica: escondida so
+        // entra se nenhuma visivel serve (quem toca avisa). No modo
+        // bingeGroupOnly (escolha antecipada) escondida nunca entra: outra
+        // fonte visivel ainda pode chegar.
+        val smartSettings = SmartStreamSettingsRepository.state.value
+        val (visibleCandidates, hiddenCandidates) =
+            StreamVisibility.partition(candidateStreams, smartSettings)
+        if (hiddenCandidates.isEmpty()) {
+            return selectFromCandidates(
+                candidateStreams = candidateStreams,
+                mode = mode,
+                regexPattern = regexPattern,
+                preferredBingeGroup = preferredBingeGroup,
+                preferBingeGroupInSelection = preferBingeGroupInSelection,
+                bingeGroupOnly = bingeGroupOnly,
+                debridEnabled = debridEnabled,
+                activeResolverProviderId = activeResolverProviderId,
+            )
+        }
+        val visibleEvaluation = selectFromCandidates(
+            candidateStreams = visibleCandidates,
+            mode = mode,
+            regexPattern = regexPattern,
+            preferredBingeGroup = preferredBingeGroup,
+            preferBingeGroupInSelection = preferBingeGroupInSelection,
+            bingeGroupOnly = bingeGroupOnly,
+            debridEnabled = debridEnabled,
+            activeResolverProviderId = activeResolverProviderId,
+        )
+        if (visibleEvaluation.stream != null || visibleEvaluation.hasPendingDebridCandidate || bingeGroupOnly) {
+            return visibleEvaluation
+        }
+        val hiddenEvaluation = selectFromCandidates(
+            candidateStreams = hiddenCandidates,
+            mode = mode,
+            regexPattern = regexPattern,
+            preferredBingeGroup = preferredBingeGroup,
+            preferBingeGroupInSelection = preferBingeGroupInSelection,
+            bingeGroupOnly = false,
+            debridEnabled = debridEnabled,
+            activeResolverProviderId = activeResolverProviderId,
+        )
+        return hiddenEvaluation.copy(onlyHiddenSources = hiddenEvaluation.stream != null)
+    }
+
+    private fun selectFromCandidates(
+        candidateStreams: List<StreamItem>,
+        mode: StreamAutoPlayMode,
+        regexPattern: String,
+        preferredBingeGroup: String?,
+        preferBingeGroupInSelection: Boolean,
+        bingeGroupOnly: Boolean,
+        debridEnabled: Boolean,
+        activeResolverProviderId: String?,
+    ): StreamAutoPlayEvaluation {
+        if (candidateStreams.isEmpty()) return StreamAutoPlayEvaluation()
+
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         val bingeGroupCandidates = if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
             candidateStreams.filter { stream -> stream.behaviorHints.bingeGroup == targetBingeGroup }
@@ -251,7 +308,6 @@ data class StreamAutoPlayEvaluation(
     val stream: StreamItem? = null,
     val readyStreams: List<StreamItem> = emptyList(),
     val hasPendingDebridCandidate: Boolean = false,
-    /** Escolhida passa do teto de Mbps do perfil: toca, mas avisa. */
-    val capExceeded: Boolean = false,
-    val capMbps: Double? = null,
+    /** A fonte escolhida estava escondida pelos filtros (so havia ela). */
+    val onlyHiddenSources: Boolean = false,
 )

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_streams_only_portuguese">Portuguese only</string>
+    <string name="smart_streams_only_portuguese_description">Hides streams declared in another language. Streams with no language label, MULTI and dual audio always stay.</string>
+    <string name="smart_streams_section_hide_sources">HIDE SOURCES</string>
+    <string name="smart_streams_hide_sources_description">Hide by addon, declared quality, transport or text in the name. Applies to the list and to automatic picking. If only hidden streams exist, one of them plays with a warning.</string>
+    <string name="smart_streams_hide_by_addon">HIDE ADDON</string>
+    <string name="smart_streams_hide_by_quality">HIDE DECLARED QUALITY</string>
+    <string name="smart_streams_hide_by_transport">HIDE TRANSPORT</string>
+    <string name="smart_streams_hide_by_text">HIDE NAME CONTAINING</string>
+    <string name="smart_streams_hide_by_text_placeholder">e.g. CAM, sample, hardsub</string>
+    <string name="smart_streams_hidden_count">%1$d hidden by your filters</string>
+    <string name="smart_streams_hidden_only_showing">Only hidden streams here (%1$d) — showing them anyway</string>
+    <string name="smart_streams_show_all">Show all</string>
+    <string name="smart_streams_hidden_rules_chip">Hidden: %1$d rules</string>
+    <string name="smart_streams_best_hidden_only">Only hidden streams available — this one is hidden by your filters</string>
+    <string name="smart_streams_only_hidden_playing">Only hidden streams were available, playing one of them.</string>
+    <string name="smart_streams_transport_usenet">Usenet</string>
+</resources>

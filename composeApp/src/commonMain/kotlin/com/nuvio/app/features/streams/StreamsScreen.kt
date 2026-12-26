@@ -552,8 +552,27 @@ private fun MobileStreamsLayout(
                         return@Column
                     }
 
+                    // Ordenacao inteligente desligada: so-PT/ocultar manual
+                    // continuam valendo pra lista, com contador e Mostrar tudo.
+                    val hiddenFiltered = remember(listUiState.uiState, smartSettings) {
+                        if (smartStreams == null && StreamVisibility.isActive(smartSettings)) {
+                            filterHiddenGroups(listUiState.uiState.groups, smartSettings)
+                        } else {
+                            null
+                        }
+                    }
+                    if (hiddenFiltered != null && hiddenFiltered.hiddenCount > 0) {
+                        SmartHiddenNotice(
+                            hiddenCount = hiddenFiltered.hiddenCount,
+                            showingHiddenOnly = hiddenFiltered.showingHiddenOnly,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+
                     StreamList(
-                        uiState = smartStreams?.result?.listState ?: listUiState.uiState,
+                        uiState = smartStreams?.result?.listState
+                            ?: hiddenFiltered?.let { listUiState.uiState.copy(groups = it.groups) }
+                            ?: listUiState.uiState,
                         smartStreams = smartStreams?.result?.sortedStreams,
                         bestStream = smartStreams?.result?.best?.stream,
                         debridEnabled = debridEnabled,

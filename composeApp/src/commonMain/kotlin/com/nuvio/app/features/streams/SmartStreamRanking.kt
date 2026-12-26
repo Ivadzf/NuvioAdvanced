@@ -18,14 +18,8 @@ internal data class SmartRankedStream(
 internal data class SmartAutoPlayRanking(
     val ranked: List<SmartRankedStream>,
     val goodEnough: Boolean,
-    /** Teto de Mbps efetivo aplicado (configurado e/ou medido); null = sem teto. */
-    val capMbps: Double? = null,
-    /**
-     * A fonte escolhida passa do teto com prova (nenhuma que servia cabia
-     * no grupo dela): ela toca do mesmo jeito — nunca travar sem tocar —
-     * e quem chama avisa a pessoa.
-     */
-    val capExceeded: Boolean = false,
+    /** So havia fonte escondida pelos filtros: quem toca avisa o usuario. */
+    val onlyHidden: Boolean = false,
 )
 
 internal sealed interface SmartReason {
@@ -55,6 +49,12 @@ internal data class SmartStreamsResult(
     val shownCount: Int,
     val totalCount: Int,
     val emptyBecauseOfFilters: Boolean,
+    /** Fontes escondidas pelos filtros so-PT/ocultar manual nesta lista. */
+    val hiddenCount: Int = 0,
+    /** Todas eram escondidas: a lista mostra mesmo assim, com aviso. */
+    val showingHiddenOnly: Boolean = false,
+    /** A melhor fonte e escondida (so havia escondida selecionavel). */
+    val bestIsHidden: Boolean = false,
 )
 
 internal data class SmartTarget(
@@ -134,7 +134,7 @@ internal object SmartStreamRanking {
         if (target.explicitLimit != null && lines != null && lines > target.explicitLimit) score -= 25.0
         if (lines != null && lines > device.maxComfortableLines) score -= 60.0
 
-        val mbps = estimatedStreamMbps(info, runtimeSeconds)
+        val mbps = info.sizeBytes?.let { it * 8.0 / runtimeSeconds / 1_000_000.0 }
         score += when {
             mbps == null -> 4.0
             mbps < target.sweetLowMbps -> 10.0 * mbps / target.sweetLowMbps
@@ -498,52 +498,6 @@ internal object SmartStreamRanking {
         }
     }
 
-    /**
-     * Comparador da escolha automática: faixas da Frente 4 por fora,
-     * comparador vigente (legado/criterios da Frente 2) por dentro. Sem
-     * ordem personalizada, o grupo de áudio vem antes do teto (áudio
-     * primeiro é regra vigente); personalizado, os criterios do usuário
-     * mandam depois do teto/regras que ele mesmo ligou. Nada coube no
-     * teto: menor estimada que serve no lugar da faixa do teto.
-     */
-    private fun autoPlayComparator(
-        settings: SmartStreamSettings,
-        target: SmartTarget,
-        runtimeSeconds: Int,
-        capMbps: Double?,
-        noneFitsCap: Boolean,
-    ): Comparator<SmartRankedStream> {
-        var cmp = compareByDescending<SmartRankedStream> { autoPlayDubbedTier(it.info, settings) }
-        if (!settings.hasCustomOrder) {
-            cmp = cmp.thenByDescending { audioTier(it.info, target.languages) }
-        }
-        cmp = if (noneFitsCap) {
-            cmp.thenBy { estimatedStreamMbps(it.info, runtimeSeconds) ?: Double.MAX_VALUE }
-        } else {
-            cmp.thenByDescending { autoPlayCapTier(it.info, runtimeSeconds, capMbps) }
-        }
-        cmp = cmp.thenByDescending { autoPlayQualityRangeTier(it.info, settings) }
-        return cmp.thenComparator(comparator(settings, target, SmartSortMode.BEST_MATCH))
-    }
-
-    /**
-     * Ordenação da escolha automática (autoplay inteligente, próximo
-     * episódio, fallback em falha dura, candidata do aviso de buffering).
-     *
-     * Frente 4 — conexão e regras do perfil entram como faixas de
-     * preferência, sem duplicar ranking e sem virar filtro: "só dublado"
-     * (opt-in) na frente, depois o grupo de áudio de sempre, depois quem
-     * cabe no teto de Mbps (configurado e/ou velocidade medida fresca) e
-     * faixa de qualidade mínima/máxima; depois manda o comparador vigente
-     * (legado ou criterios personalizados da Frente 2, com a prioridade
-     * de addon dela — addon preferido nao duplica). Com tudo desligado
-     * (padrão), as faixas novas empatam e a ordem é exatamente a atual.
-     *
-     * Se nenhuma fonte couber no teto com prova, dentro do grupo de áudio
-     * ganha a menor estimada que serve (tamanho desconhecido depois das
-     * conhecidas) e [SmartAutoPlayRanking.capExceeded] avisa quem chama —
-     * a fonte toca do mesmo jeito, nunca travar sem tocar.
-     */
     fun rankForAutoPlay(
         streams: List<StreamItem>,
         settings: SmartStreamSettings,
@@ -551,15 +505,10 @@ internal object SmartStreamRanking {
         debridEnabled: Boolean,
         isEpisode: Boolean,
         preferredBingeGroup: String? = null,
-        measuredMbps: Double? = ConnectionSpeedStore.measuredMbps(),
-        preferredLanguages: List<String>? = null,
     ): SmartAutoPlayRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
         val runtime = runtimeSeconds(isEpisode)
-        val target = target(device, settings).let { base ->
-            if (preferredLanguages == null) base else base.copy(languages = preferredLanguages)
-        }
-        val capMbps = effectiveAutoPlayCapMbps(settings, measuredMbps)
+        val target = target(device, settings)
         val candidates = streams
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
@@ -573,26 +522,21 @@ internal object SmartStreamRanking {
                 )
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
+        // So-PT/ocultar manual valem pra escolha automatica: escondida so
+        // entra se nao houver nenhuma visivel (quem toca avisa).
+        val (visibleCandidates, hiddenCandidates) = candidates.partition { rankedStream ->
+            !StreamVisibility.isHidden(rankedStream.stream, rankedStream.info, settings)
+        }
+        val onlyHidden = visibleCandidates.isEmpty() && hiddenCandidates.isNotEmpty()
+        val ranked = (if (onlyHidden) hiddenCandidates else visibleCandidates)
+            .sortedWith(comparator(settings, target, SmartSortMode.BEST_MATCH))
             .let { all -> all.filter { it.info.instant != SmartInstant.NO }.ifEmpty { all } }
-        val noneFitsCap = capMbps != null && candidates.isNotEmpty() &&
-            candidates.none { autoPlayCapTier(it.info, runtime, capMbps) == 2 }
-        val ranked = candidates.sortedWith(
-            autoPlayComparator(settings, target, runtime, capMbps, noneFitsCap),
-        )
         val best = ranked.firstOrNull()
-        val bestEstimatedMbps = best?.let { estimatedStreamMbps(it.info, runtime) }
-        val capExceeded = capMbps != null && bestEstimatedMbps != null && bestEstimatedMbps > capMbps
         val goodEnough = best != null &&
-            !capExceeded &&
             best.compatibility != StreamCompatibility.WONT_PLAY &&
             best.info.instant == SmartInstant.YES &&
             (best.info.effectiveLines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
-        return SmartAutoPlayRanking(
-            ranked = ranked,
-            goodEnough = goodEnough,
-            capMbps = capMbps,
-            capExceeded = capExceeded,
-        )
+        return SmartAutoPlayRanking(ranked = ranked, goodEnough = goodEnough, onlyHidden = onlyHidden)
     }
 
     fun compute(
@@ -618,7 +562,13 @@ internal object SmartStreamRanking {
                     transport = if (settings.hasCustomOrder) stream.transport() else null,
                 )
             }
-        val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
+        // Melhor fonte respeita so-PT/ocultar manual; escondida so vira a
+        // melhor se nao houver visivel selecionavel (com aviso na tela).
+        val (visibleCandidates, hiddenCandidates) = candidates.partition { rankedStream ->
+            !StreamVisibility.isHidden(rankedStream.stream, rankedStream.info, settings)
+        }
+        val bestPool = visibleCandidates.ifEmpty { hiddenCandidates }
+        val decent = bestPool.filterNot { it.info.isLowQuality }.ifEmpty { bestPool }
         val top = if (settings.hasCustomOrder) {
             decent.minWithOrNull(comparator(settings, target, SmartSortMode.BEST_MATCH))
         } else {
@@ -633,10 +583,11 @@ internal object SmartStreamRanking {
         val best = top?.let { SmartPick(it.stream, it.info, reasons(it.info, device, target)) }
 
         val filters = settings.filters
-        val filteredGroups = listState.groups.map { group ->
+        val smartFilteredGroups = listState.groups.map { group ->
             group.copy(streams = group.streams.filter { matches(infoOf(it), filters) })
         }
-        val filteredState = listState.copy(groups = filteredGroups)
+        val hiddenResult = filterHiddenGroups(smartFilteredGroups, settings, infoOf)
+        val filteredState = listState.copy(groups = hiddenResult.groups)
         val total = listState.filteredGroups.sumOf { it.streams.size }
         val shown = filteredState.filteredGroups.sumOf { it.streams.size }
 
@@ -661,6 +612,10 @@ internal object SmartStreamRanking {
             shownCount = shown,
             totalCount = total,
             emptyBecauseOfFilters = total > 0 && shown == 0,
+            hiddenCount = hiddenResult.hiddenCount,
+            showingHiddenOnly = hiddenResult.showingHiddenOnly,
+            bestIsHidden = top != null &&
+                StreamVisibility.isHidden(top.stream, top.info, settings),
         )
     }
 }

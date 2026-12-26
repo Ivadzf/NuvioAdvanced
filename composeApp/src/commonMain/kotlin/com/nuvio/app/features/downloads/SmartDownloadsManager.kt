@@ -23,7 +23,9 @@ import com.nuvio.app.features.streams.SmartStreamQuality
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamQualityProbe
+import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.StreamSourcePrefillSelector
+import com.nuvio.app.features.streams.StreamVisibility
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -1070,8 +1072,38 @@ internal fun rankSmartDownloadCandidates(
     infoOf: (StreamItem) -> SmartStreamInfo = { stream ->
         SmartStreamQuality.cached(stream).withVerified(StreamQualityProbe.verifiedLines(stream))
     },
+    applyHideRules: Boolean = true,
 ): List<StreamItem> {
     if (streams.isEmpty() || maxCandidates <= 0) return emptyList()
+    if (applyHideRules) {
+        // So-PT/ocultar manual tambem valem pro download automatico:
+        // visiveis primeiro, escondidas so como reserva no fim da fila.
+        val smartSettings = SmartStreamSettingsRepository.state.value
+        if (StreamVisibility.isActive(smartSettings)) {
+            val (visible, hidden) = StreamVisibility.partition(streams, smartSettings, infoOf)
+            if (hidden.isNotEmpty()) {
+                val rankedVisible = rankSmartDownloadCandidates(
+                    streams = visible,
+                    preferredResolution = preferredResolution,
+                    preferredBingeGroup = preferredBingeGroup,
+                    maxCandidates = maxCandidates,
+                    preferredLanguages = preferredLanguages,
+                    infoOf = infoOf,
+                    applyHideRules = false,
+                )
+                val rankedHidden = rankSmartDownloadCandidates(
+                    streams = hidden,
+                    preferredResolution = preferredResolution,
+                    preferredBingeGroup = preferredBingeGroup,
+                    maxCandidates = maxCandidates,
+                    preferredLanguages = preferredLanguages,
+                    infoOf = infoOf,
+                    applyHideRules = false,
+                )
+                return (rankedVisible + rankedHidden).take(maxCandidates)
+            }
+        }
+    }
     val bingeKey = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
     fun keyOf(stream: StreamItem): SmartCandidateRankKey = smartCandidateRankKey(
         info = infoOf(stream),

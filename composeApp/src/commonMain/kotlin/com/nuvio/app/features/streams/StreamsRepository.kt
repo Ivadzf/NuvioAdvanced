@@ -141,14 +141,7 @@ object StreamsRepository {
         val autoPlayMode = playerSettings.streamAutoPlayMode
         val smartSettings = SmartStreamSettingsRepository.state.value
         val smartAutoPlay = !manualSelection && smartSettings.autoPlay
-        // Frente 4: teto/regras do perfil (opt-in, padrão desligado) valem
-        // também no autoplay "primeira fonte" — a escolha passa pela mesma
-        // ordenação inteligente, sem duplicar seletor. Regex é padrão
-        // explícito da pessoa e não é sobrescrito.
-        val connectionRulesActive = !manualSelection &&
-            autoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
-            smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
-        val smartDevice = if (smartAutoPlay || connectionRulesActive) currentSmartDeviceProfile() else null
+        val smartDevice = if (smartAutoPlay) currentSmartDeviceProfile() else null
         val isAutoPlayEnabled = smartAutoPlay || (
             !manualSelection && autoPlayMode != StreamAutoPlayMode.MANUAL &&
                 !(autoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
@@ -393,13 +386,12 @@ object StreamsRepository {
                 return StreamAutoPlayEvaluation(
                     stream = ready.firstOrNull(),
                     readyStreams = ready,
-                    capExceeded = ranking.capExceeded,
-                    capMbps = ranking.capMbps,
+                    onlyHiddenSources = ranking.onlyHidden && ready.isNotEmpty(),
                 )
             }
 
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
-                if ((smartAutoPlay || connectionRulesActive) && !bingeGroupOnly) {
+                if (smartAutoPlay && !bingeGroupOnly) {
                     smartRanking()?.let(::smartEvaluation) ?: StreamAutoPlayEvaluation()
                 } else StreamAutoPlaySelector.evaluateAutoPlayStream(
                     streams = _uiState.value.groups.flatMap { it.streams },
@@ -419,21 +411,10 @@ object StreamsRepository {
             fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
                 if (autoSelectTriggered) return
                 autoSelectTriggered = true
-                // Nada coube no teto de Mbps: a menor que serve toca do
-                // mesmo jeito (nunca travar sem tocar), com aviso curto.
-                val exceededCap = evaluation.capMbps
-                if (evaluation.stream != null && evaluation.capExceeded && exceededCap != null) {
-                    InAppLogger.info(
-                        "Streams/StreamsRepository",
-                        "Autoplay cap exceeded capMbps=${formatAutoPlayCapMbps(exceededCap)}; playing smallest that serves",
-                    )
+                if (evaluation.onlyHiddenSources && evaluation.stream != null) {
+                    // So havia fonte escondida pelos filtros: toca ela, avisando.
                     scope.launch {
-                        NuvioToastController.show(
-                            getString(
-                                Res.string.autoplay_connection_cap_exceeded,
-                                formatAutoPlayCapMbps(exceededCap),
-                            ),
-                        )
+                        NuvioToastController.show(getString(Res.string.smart_streams_only_hidden_playing))
                     }
                 }
                 _uiState.update { current ->
@@ -471,7 +452,8 @@ object StreamsRepository {
                         }
                         val bingeAndFilename = allStreams.firstOrNull { stream ->
                             stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, nextFilename)
+                                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, nextFilename) &&
+                                !StreamVisibility.isHidden(stream, smartSettings)
                         }
                         if (bingeAndFilename != null) {
                             settleAutoPlay(StreamAutoPlayEvaluation(bingeAndFilename, allStreams))
@@ -482,7 +464,8 @@ object StreamsRepository {
                     if (persistedInfoHash != null) {
                         val bingeAndInfoHash = allStreams.firstOrNull { stream ->
                             stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                stream.infoHash?.equals(persistedInfoHash, ignoreCase = true) == true
+                                stream.infoHash?.equals(persistedInfoHash, ignoreCase = true) == true &&
+                                !StreamVisibility.isHidden(stream, smartSettings)
                         }
                         if (bingeAndInfoHash != null) {
                             settleAutoPlay(StreamAutoPlayEvaluation(bingeAndInfoHash, allStreams))
@@ -507,7 +490,9 @@ object StreamsRepository {
                     when {
                         allLoaded -> settleAutoPlay(smartEvaluation(ranking))
                         // Frente 2: comecar na primeira que ja serve pro aparelho.
-                        smartSettings.waitMode == SmartWaitMode.FIRST_GOOD && ranking.goodEnough ->
+                        // Frente 3: escondida nao settleia cedo; visivel ainda pode chegar.
+                        smartSettings.waitMode == SmartWaitMode.FIRST_GOOD && ranking.goodEnough &&
+                            !ranking.onlyHidden ->
                             settleAutoPlay(smartEvaluation(ranking))
                         timeoutElapsed && ranking.ranked.isNotEmpty() -> settleAutoPlay(smartEvaluation(ranking))
                     }
@@ -521,7 +506,11 @@ object StreamsRepository {
                     persistedBingeGroup != null -> evaluateAutoPlay(bingeGroupOnly = true)
                     else -> null
                 }
-                if (earlyEvaluation?.stream != null) {
+                // Frente 3: no FIRST_GOOD, fonte escondida nao settleia cedo.
+                val earlyIsHiddenOnly = earlyEvaluation?.onlyHiddenSources == true &&
+                    !timeoutElapsed &&
+                    smartSettings.waitMode == SmartWaitMode.FIRST_GOOD
+                if (earlyEvaluation?.stream != null && !earlyIsHiddenOnly) {
                     settleAutoPlay(earlyEvaluation)
                     return
                 }
