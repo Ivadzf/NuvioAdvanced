@@ -534,10 +534,20 @@ kotlin {
                 implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
-                // Explicit: WindowInsetsControllerCompat/WindowCompat (player system bars)
-                // must not rely on a transitive androidx.core.
+                // Explicit: artifacts whose classes androidMain/androidFull import
+                // directly must be declared directly. core-ktx alone does not put
+                // the Java core classes (WindowCompat/WindowInsetsCompat/
+                // WindowInsetsControllerCompat, NotificationCompat, FileProvider,
+                // ...) on the compile classpath -- they only arrived transitively
+                // via appcompat/core-ktx, which broke the fullRelease compile
+                // (runs 51966334117 and 51968194261) when the player system-bars
+                // file recompiled. Same for activity (ComponentActivity,
+                // enableEdgeToEdge, result contracts) and media3-ui (PlayerView),
+                // previously transitive-only via activity-compose/media3-session.
+                implementation(libs.androidx.core.lib)
                 implementation(libs.androidx.core.ktx)
                 implementation(libs.androidx.documentfile)
+                implementation(libs.androidx.activity.lib)
                 implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.core.splashscreen)
                 implementation(libs.androidx.work.runtime)
@@ -564,6 +574,7 @@ kotlin {
                 implementation(libs.androidx.media3.decoder)
                 implementation(libs.androidx.media3.effect)
                 implementation(libs.androidx.media3.session)
+                implementation(libs.androidx.media3.ui)
                 implementation(libs.androidx.media3.common)
                 implementation(libs.androidx.media3.container)
                 implementation(libs.androidx.media3.extractor)
