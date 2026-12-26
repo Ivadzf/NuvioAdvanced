@@ -123,4 +123,11 @@ data class MetaDetailsUiState(
     val isLoading: Boolean = false,
     val meta: MetaDetails? = null,
     val errorMessage: String? = null,
+    /**
+     * [meta] is only the catalog preview the title was opened from, shown
+     * while the real details load behind it. It has no episodes and its id
+     * may still be a tmdb: id, so actions that write state (play, library,
+     * watched) stay disabled until the loaded meta replaces it.
+     */
+    val isPreviewSeed: Boolean = false,
 )

@@ -3,6 +3,7 @@ package com.nuvio.app.features.tmdb
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.watched.WatchedClock
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -62,9 +63,15 @@ object TmdbService {
         val cacheKey = "$tmdbId:${normalizeMediaType(mediaType)}"
         cacheMutex.withLock {
             loadSavedImdbIds()
-            tmdbToImdbCache[cacheKey]?.let {
-                InAppLogger.debug("Metadata/TMDB", "cache hit tmdbToImdb key=$cacheKey")
-                return it
+            tmdbToImdbCache[cacheKey]?.let { cached ->
+                if (cached.startsWith("tt")) {
+                    InAppLogger.debug("Metadata/TMDB", "cache hit tmdbToImdb key=$cacheKey")
+                    return cached
+                }
+                if (isFreshNegativeImdbId(cached, WatchedClock.nowEpochMs())) {
+                    InAppLogger.debug("Metadata/TMDB", "cache hit tmdbToImdb negative key=$cacheKey")
+                    return null
+                }
             }
         }
 
@@ -72,8 +79,20 @@ object TmdbService {
             "tv" -> "tv/$tmdbId/external_ids"
             else -> "movie/$tmdbId/external_ids"
         }
+        // A failed request (offline, bad key, rate limit) says nothing about the
+        // title, so only a successful response without an IMDb id is cached as
+        // a negative; otherwise every tap on such a title refetched external_ids.
         val body = fetch<TmdbExternalIdsResponse>(endpoint = endpoint, apiKey = apiKey) ?: return null
-        val imdbId = body.imdbId?.trim()?.takeIf(String::isNotBlank) ?: return null
+        val imdbId = body.imdbId?.trim()?.takeIf(String::isNotBlank)
+        if (imdbId == null) {
+            cacheMutex.withLock {
+                tmdbToImdbCache[cacheKey] = negativeImdbIdValue(WatchedClock.nowEpochMs())
+                tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
+                saveImdbIds()
+            }
+            InAppLogger.debug("Metadata/TMDB", "tmdbToImdb no imdb id tmdbId=$tmdbId type=${normalizeMediaType(mediaType)}")
+            return null
+        }
 
         cacheMutex.withLock {
             tmdbToImdbCache[cacheKey] = imdbId
@@ -92,7 +111,7 @@ object TmdbService {
      */
     fun cachedTmdbToImdb(tmdbId: Int, mediaType: String): String? {
         val cacheKey = "$tmdbId:${normalizeMediaType(mediaType)}"
-        tmdbToImdbSnapshot[cacheKey]?.let { return it }
+        tmdbToImdbSnapshot[cacheKey]?.takeIf { it.startsWith("tt") }?.let { return it }
         if (cacheMutex.tryLock()) {
             try {
                 loadSavedImdbIds()
@@ -101,17 +120,34 @@ object TmdbService {
                 cacheMutex.unlock()
             }
         }
-        return tmdbToImdbSnapshot[cacheKey]
+        return tmdbToImdbSnapshot[cacheKey]?.takeIf { it.startsWith("tt") }
+    }
+
+    /**
+     * Records a TMDB -> IMDb mapping learned without an external_ids request
+     * (e.g. the addon meta for a tmdb: route already carried the IMDb id), so
+     * the next tap on the title resolves from the persistent cache.
+     */
+    suspend fun rememberTmdbImdbMapping(tmdbId: Int, mediaType: String, imdbId: String) {
+        val normalizedImdbId = imdbId.trim().substringBefore(':')
+        if (tmdbId <= 0 || !normalizedImdbId.startsWith("tt", ignoreCase = true)) return
+        val normalizedType = normalizeMediaType(mediaType)
+        cacheMutex.withLock {
+            loadSavedImdbIds()
+            if (tmdbToImdbCache["$tmdbId:$normalizedType"] == normalizedImdbId) return
+            tmdbToImdbCache["$tmdbId:$normalizedType"] = normalizedImdbId
+            imdbToTmdbCache["$normalizedImdbId:$normalizedType"] = tmdbId.toString()
+            tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
+            saveImdbIds()
+        }
     }
 
     /** Called with [cacheMutex] held: fills the in-memory cache with the ids saved on earlier launches. */
     private fun loadSavedImdbIds() {
         if (savedImdbIdsLoaded) return
         savedImdbIdsLoaded = true
-        TmdbSettingsStorage.loadImdbIdCache()?.lineSequence()?.forEach { line ->
-            val key = line.substringBefore('=', "")
-            val imdbId = line.substringAfter('=', "")
-            if (key.isNotEmpty() && imdbId.startsWith("tt") && key !in tmdbToImdbCache) {
+        parseImdbIdCache(TmdbSettingsStorage.loadImdbIdCache()).forEach { (key, imdbId) ->
+            if (key !in tmdbToImdbCache) {
                 tmdbToImdbCache[key] = imdbId
             }
         }
@@ -120,10 +156,7 @@ object TmdbService {
     /** Called with [cacheMutex] held: keeps the newest ids for the next launch. */
     private fun saveImdbIds() {
         TmdbSettingsStorage.saveImdbIdCache(
-            tmdbToImdbCache.entries
-                .toList()
-                .takeLast(MaxSavedImdbIds)
-                .joinToString("\n") { "${it.key}=${it.value}" },
+            formatImdbIdCache(tmdbToImdbCache.entries.toList().takeLast(MaxSavedImdbIds)),
         )
     }
 
@@ -131,9 +164,20 @@ object TmdbService {
         val normalizedType = normalizeMediaType(mediaType)
         val cacheKey = "$imdbId:$normalizedType"
         cacheMutex.withLock {
+            loadSavedImdbIds()
             imdbToTmdbCache[cacheKey]?.let {
                 InAppLogger.debug("Metadata/TMDB", "cache hit imdbToTmdb key=$cacheKey")
                 return it
+            }
+            // Mappings saved by tmdbToImdb answer the reverse direction too,
+            // without another find/ request after a relaunch.
+            tmdbToImdbCache.entries.firstOrNull { (key, value) ->
+                value == imdbId && key.endsWith(":$normalizedType")
+            }?.let { (key, _) ->
+                val tmdbId = key.substringBefore(':')
+                imdbToTmdbCache[cacheKey] = tmdbId
+                InAppLogger.debug("Metadata/TMDB", "cache hit imdbToTmdb reversed key=$cacheKey")
+                return tmdbId
             }
         }
 
@@ -154,6 +198,7 @@ object TmdbService {
                 imdbToTmdbCache[cacheKey] = resultId
                 tmdbToImdbCache["$resultId:$normalizedType"] = imdbId
                 tmdbToImdbSnapshot = tmdbToImdbCache.toMap()
+                saveImdbIds()
             }
             InAppLogger.info("Metadata/TMDB", "imdbToTmdb imdb=$imdbId type=$normalizedType tmdb=$resultId")
         } else {
@@ -188,6 +233,38 @@ object TmdbService {
             else -> mediaType.trim().lowercase()
         }
 }
+
+/**
+ * Persistent TMDB -> IMDb cache format: one `tmdbId:type=imdbId` line per
+ * title. A title TMDB has no IMDb id for is stored as `-<epochMs>` (the day
+ * that was learned) and trusted for [NegativeImdbIdTtlMs]; an IMDb id can be
+ * added on TMDB later, so a negative must not stick forever. The mapping is
+ * the same for every profile, so the storage key is deliberately not
+ * profile-scoped (the API key that fills it stays the user's, per profile).
+ */
+internal const val NegativeImdbIdTtlMs = 7L * 24 * 60 * 60 * 1000
+
+internal fun negativeImdbIdValue(nowEpochMs: Long): String = "-$nowEpochMs"
+
+internal fun isFreshNegativeImdbId(value: String, nowEpochMs: Long): Boolean {
+    val learnedAt = value.removePrefix("-").toLongOrNull() ?: return false
+    return value.startsWith("-") && nowEpochMs - learnedAt in 0 until NegativeImdbIdTtlMs
+}
+
+internal fun parseImdbIdCache(raw: String?): Map<String, String> =
+    raw?.lineSequence()
+        ?.mapNotNull { line ->
+            val key = line.substringBefore('=', "")
+            val value = line.substringAfter('=', "")
+            val isPositive = value.startsWith("tt")
+            val isNegative = value.startsWith("-") && value.drop(1).toLongOrNull() != null
+            if (key.isNotEmpty() && (isPositive || isNegative)) key to value else null
+        }
+        ?.toMap()
+        .orEmpty()
+
+internal fun formatImdbIdCache(entries: List<Map.Entry<String, String>>): String =
+    entries.joinToString("\n") { "${it.key}=${it.value}" }
 
 internal fun buildTmdbUrl(
     endpoint: String,

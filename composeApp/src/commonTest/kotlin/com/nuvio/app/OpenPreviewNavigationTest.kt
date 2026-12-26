@@ -7,7 +7,6 @@ import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.test.runTest
 
 class OpenPreviewNavigationTest {
     private val ironMan = DetailRoute(type = "movie", id = "tt0371746", title = "Iron Man")
@@ -35,7 +34,7 @@ class OpenPreviewNavigationTest {
     }
 
     @Test
-    fun collectionClickOnAPageKeyedByItsTmdbIdDoesNotPushAfterResolution() = runTest {
+    fun collectionClickOnAPageKeyedByItsTmdbIdDoesNotPush() {
         val previous = DetailRoute(type = "movie", id = "tt0848228", title = "The Avengers")
         val tmdbIronMan = DetailRoute(type = "movie", id = "tmdb:1726", title = "Iron Man")
         val backStack = NavBackStack<NavKey>(previous, tmdbIronMan)
@@ -51,7 +50,7 @@ class OpenPreviewNavigationTest {
     }
 
     @Test
-    fun collectionClickThatResolvesToTheCurrentTitleDoesNotPushADuplicateRoute() = runTest {
+    fun collectionClickWithCachedImdbIdForTheCurrentTitleDoesNotPushADuplicateRoute() {
         val previous = DetailRoute(type = "movie", id = "tt0848228", title = "The Avengers")
         val backStack = NavBackStack<NavKey>(previous, ironMan)
         val navigator = NuvioNavigator(backStack)
@@ -65,7 +64,7 @@ class OpenPreviewNavigationTest {
     }
 
     @Test
-    fun collectionClickOnAnotherTmdbTitlePushesTheResolvedRoute() = runTest {
+    fun collectionClickOnAnotherTmdbTitleWithCachedImdbIdPushesTheResolvedRoute() {
         val backStack = NavBackStack<NavKey>(ironMan)
         val navigator = NuvioNavigator(backStack)
 
@@ -76,6 +75,25 @@ class OpenPreviewNavigationTest {
 
         assertEquals(
             listOf<NavKey>(ironMan, DetailRoute(type = "movie", id = "tt1228705", title = "Iron Man 2")),
+            backStack.toList(),
+        )
+    }
+
+    @Test
+    fun collectionClickOnUncachedTmdbTitleOpensImmediatelyUnderItsTmdbId() {
+        val backStack = NavBackStack<NavKey>(ironMan)
+        val navigator = NuvioNavigator(backStack)
+
+        // No cached mapping: the page opens now under the tmdb: id and the
+        // details repository resolves external_ids behind the loading page,
+        // instead of the tap waiting on that request.
+        navigator.openMeta(
+            MetaPreview(id = "tmdb:10138", type = "movie", name = "Iron Man 2"),
+            tmdbToImdb = { _, _ -> null },
+        )
+
+        assertEquals(
+            listOf<NavKey>(ironMan, DetailRoute(type = "movie", id = "tmdb:10138", title = "Iron Man 2")),
             backStack.toList(),
         )
     }

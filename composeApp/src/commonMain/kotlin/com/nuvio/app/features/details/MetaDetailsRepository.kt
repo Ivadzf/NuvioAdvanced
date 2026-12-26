@@ -13,6 +13,7 @@ import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
@@ -68,7 +69,7 @@ object MetaDetailsRepository {
         weigh = { entry -> 1 + maxOf(entry.baseMeta.videos.size, entry.metaScreenMeta?.videos?.size ?: 0) },
     )
 
-    fun load(type: String, id: String) {
+    fun load(type: String, id: String, preview: MetaPreview? = null) {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
         val requestKey = "$type:$id"
@@ -156,7 +157,15 @@ object MetaDetailsRepository {
 
         activeRequestKey = requestKey
         if (savedOfflineMeta == null) {
-            _uiState.value = MetaDetailsUiState(isLoading = true)
+            // Open with what the catalog already showed (name, poster,
+            // synopsis) instead of a blank spinner while external_ids and
+            // the addon meta resolve behind it.
+            val seed = preview?.takeIf { it.type == type && it.id == id }?.toPreviewSeedMeta()
+            _uiState.value = if (seed != null) {
+                MetaDetailsUiState(isLoading = true, meta = seed, isPreviewSeed = true)
+            } else {
+                MetaDetailsUiState(isLoading = true)
+            }
         }
 
         scope.launch {
@@ -193,6 +202,7 @@ object MetaDetailsRepository {
                 fetchFirstAvailableMeta(manifests, type, metaLookupId)
             }
             if (result != null) {
+                rememberTmdbMapping(originalId = id, type = type, meta = result)
                 publishLoadedMeta(
                     requestKey = requestKey,
                     meta = result,
@@ -319,6 +329,7 @@ object MetaDetailsRepository {
         }
 
         return (meta ?: tryFetchTmdbFallbackMeta(type = type, id = id))?.also { result ->
+            rememberTmdbMapping(originalId = id, type = type, meta = result)
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
             }
@@ -596,6 +607,45 @@ object MetaDetailsRepository {
 
     private fun com.nuvio.app.features.addons.AddonsUiState.hasPendingEnabledAddonManifests(): Boolean =
         addons.enabledAddons().any { addon -> addon.manifest == null && addon.isRefreshing }
+
+    private fun MetaPreview.toPreviewSeedMeta(): MetaDetails? {
+        if (name.isBlank()) return null
+        return MetaDetails(
+            id = id,
+            type = type,
+            name = name,
+            imdbId = id.takeIf { it.startsWith("tt", ignoreCase = true) },
+            poster = poster,
+            background = banner ?: landscapePoster,
+            logo = logo,
+            description = description,
+            releaseInfo = releaseInfo,
+            imdbRating = imdbRating,
+            externalRatings = externalRatings,
+            genres = genres,
+            runtime = runtime,
+            ageRating = ageRating,
+            language = language,
+        )
+    }
+
+    /**
+     * A tmdb: route whose loaded meta carries the IMDb id teaches the
+     * persistent TMDB cache the mapping, so the next tap on this title
+     * opens straight under its IMDb id.
+     */
+    private suspend fun rememberTmdbMapping(originalId: String, type: String, meta: MetaDetails) {
+        val tmdbId = originalId
+            .takeIf { it.startsWith("tmdb:", ignoreCase = true) }
+            ?.substringAfter(':')
+            ?.substringBefore(':')
+            ?.toIntOrNull()
+            ?: return
+        val imdbId = meta.imdbId?.takeIf { it.startsWith("tt", ignoreCase = true) }
+            ?: meta.id.takeIf { it.startsWith("tt", ignoreCase = true) }
+            ?: return
+        TmdbService.rememberTmdbImdbMapping(tmdbId = tmdbId, mediaType = type, imdbId = imdbId)
+    }
 
     private suspend fun resolveMetaLookupId(itemId: String, itemType: String): String {
         val tmdbId = itemId

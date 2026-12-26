@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -251,6 +252,9 @@ fun MetaDetailsScreen(
     }.collectAsStateWithLifecycle()
     val rawDisplayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
         ?: MetaDetailsRepository.peek(type, id)
+    // The catalog preview shown while details load: render it, but do not
+    // let it drive writes (play/library/watched) until the real meta lands.
+    val isPreviewSeed = uiState.isPreviewSeed && uiState.meta?.id == id && uiState.meta?.type == type
     // Modo infantil: semelhantes/colecao filtrados; o titulo em si e
     // conferido na exibicao (bloqueado nao mostra play nem episodios).
     val displayedMeta = remember(rawDisplayedMeta, kidsState.config) {
@@ -395,6 +399,7 @@ fun MetaDetailsScreen(
     }
 
     val shouldShowComments = commentsEnabled &&
+        !isPreviewSeed &&
         traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
         displayedMeta != null &&
         (displayedMeta.type.equals("movie", ignoreCase = true) || displayedMeta.type.isEpisodicType(includeAnime = false))
@@ -575,33 +580,35 @@ fun MetaDetailsScreen(
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     )
                 }
-                val openLibraryListPicker = remember(meta) {
+                val openLibraryListPicker = remember(meta, isPreviewSeed) {
                     {
-                        val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L)
-                        pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
-                        pickerMembership = pickerTabs.associate { it.key to false }
-                        pickerPending = true
-                        pickerError = null
-                        showLibraryListPicker = true
-                        detailsScope.launch {
-                            runCatching {
-                                val snapshot = LibraryRepository.getMembershipSnapshot(libraryItem)
-                                val tabs = LibraryRepository.libraryListTabs(libraryItem)
-                                pickerTabs = tabs
-                                pickerMembership = tabs.associate { tab ->
-                                    tab.key to (snapshot[tab.key] == true)
+                        if (!isPreviewSeed) {
+                            val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L)
+                            pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
+                            pickerMembership = pickerTabs.associate { it.key to false }
+                            pickerPending = true
+                            pickerError = null
+                            showLibraryListPicker = true
+                            detailsScope.launch {
+                                runCatching {
+                                    val snapshot = LibraryRepository.getMembershipSnapshot(libraryItem)
+                                    val tabs = LibraryRepository.libraryListTabs(libraryItem)
+                                    pickerTabs = tabs
+                                    pickerMembership = tabs.associate { tab ->
+                                        tab.key to (snapshot[tab.key] == true)
+                                    }
+                                }.onFailure { error ->
+                                    pickerError = error.message ?: getString(Res.string.trakt_lists_load_failed)
                                 }
-                            }.onFailure { error ->
-                                pickerError = error.message ?: getString(Res.string.trakt_lists_load_failed)
+                                pickerPending = false
                             }
-                            pickerPending = false
                         }
                         Unit
                     }
                 }
-                val toggleSaved = remember(meta, trackingListsUpdateFailedMessage) {
+                val toggleSaved = remember(meta, trackingListsUpdateFailedMessage, isPreviewSeed) {
                     {
-                        detailsScope.launch {
+                        if (!isPreviewSeed) detailsScope.launch {
                             toggleLibraryWithFeedback(
                                 item = meta.toLibraryItem(savedAtEpochMs = 0L),
                                 failureMessage = trackingListsUpdateFailedMessage,
@@ -611,9 +618,9 @@ fun MetaDetailsScreen(
                         Unit
                     }
                 }
-                val toggleWatched = remember(metaPreview) {
+                val toggleWatched = remember(metaPreview, isPreviewSeed) {
                     {
-                        detailsScope.launch {
+                        if (!isPreviewSeed) detailsScope.launch {
                             WatchingActions.togglePosterWatched(metaPreview)
                         }
                         Unit
@@ -654,7 +661,7 @@ fun MetaDetailsScreen(
                     watchedUiState.watchedKeys,
                     watchProgressUiState.entries,
                 ) {
-                    if (watchedUiState.isLoaded && watchProgressUiState.hasLoadedRemoteProgress) {
+                    if (!isPreviewSeed && watchedUiState.isLoaded && watchProgressUiState.hasLoadedRemoteProgress) {
                         WatchingActions.reconcileSeriesWatchedState(
                             meta = meta,
                             todayIsoDate = todayIsoDate,
@@ -683,7 +690,7 @@ fun MetaDetailsScreen(
                 val hasShuffleEpisodes = remember(meta.videos) {
                     meta.videos.any { (it.season ?: 0) > 0 && (it.episode ?: 0) > 0 }
                 }
-                val showShuffleButton = shuffleProfile.available &&
+                val showShuffleButton = !isPreviewSeed && shuffleProfile.available &&
                     meta.type.lowercase() in setOf("series", "tv", "show", "tvshow") &&
                     (shuffleSettings.enabled || hasShuffleEpisodes)
                 val saveShuffle = rememberShuffleSave(meta.id, shuffleProfileId, shuffleSettings)
@@ -873,14 +880,14 @@ fun MetaDetailsScreen(
                     meta.alternateStreamVideoId(meta.type, primaryVideoId, parentMetaId = meta.id)
                 }
                 val shufflePoolEmpty = shuffleSettings.enabled && seriesAction == null
-                val isPrimaryPlayEnabled = shufflePoolEmpty || playbackAvailability.canPlay(
+                val isPrimaryPlayEnabled = !isPreviewSeed && (shufflePoolEmpty || playbackAvailability.canPlay(
                     type = meta.type,
                     videoId = primaryVideoId,
                     parentMetaId = meta.id,
                     seasonNumber = seriesAction?.seasonNumber,
                     episodeNumber = seriesAction?.episodeNumber,
                     alternateVideoId = primaryAlternateStreamVideoId,
-                )
+                ))
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val watchAgainText = stringResource(Res.string.action_watch_again)
@@ -1952,6 +1959,13 @@ fun MetaDetailsScreen(
                 ),
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        if (isPreviewSeed) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
             )
         }
         }

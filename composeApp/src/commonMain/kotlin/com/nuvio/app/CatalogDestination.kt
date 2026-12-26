@@ -48,7 +48,7 @@ internal fun NuvioNavigator.isShowingDetailFor(meta: MetaPreview): Boolean {
 
 internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
     val collection = ServerCatalog.collectionTarget(meta)
-    if (collection == null) MetaDetailsRepository.load(meta.type, meta.id)
+    if (collection == null) MetaDetailsRepository.load(meta.type, meta.id, preview = meta)
 
     if (collection == null) {
         if (isShowingDetailFor(meta)) return
@@ -70,7 +70,7 @@ internal fun NuvioNavigator.openPreviewEpisode(meta: MetaPreview, season: Int, e
         openPreview(meta)
         return
     }
-    MetaDetailsRepository.load(meta.type, meta.id)
+    MetaDetailsRepository.load(meta.type, meta.id, preview = meta)
     val current = currentRoute as? DetailRoute
     if (current != null && current.type == meta.type && current.id == meta.id &&
         current.initialSeasonNumber == season && current.initialEpisodeNumber == episode

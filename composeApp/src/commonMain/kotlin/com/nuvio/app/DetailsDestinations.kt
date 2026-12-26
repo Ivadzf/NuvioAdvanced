@@ -5,7 +5,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
@@ -19,7 +18,6 @@ import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.EntityBrowseRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PersonDetailRoute
-import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.details_more_like_this
 import nuvio.composeapp.generated.resources.person_role_creator
@@ -45,17 +43,21 @@ internal typealias ContentPlayAction = (
 ) -> Unit
 
 @Composable
-internal fun rememberOpenMeta(navController: NuvioNavigator): (MetaPreview) -> Unit {
-    val scope = rememberCoroutineScope()
-    return { preview ->
-        scope.launch { navController.openMeta(preview) }
-    }
-}
+internal fun rememberOpenMeta(navController: NuvioNavigator): (MetaPreview) -> Unit =
+    { preview -> navController.openMeta(preview) }
 
-internal suspend fun NuvioNavigator.openMeta(
+/**
+ * Opens a title without waiting on TMDB. A tmdb: preview whose IMDb id is
+ * already in the persistent cache opens under that id, exactly as before;
+ * an uncached one opens right away under its tmdb: id (the same route a
+ * TMDB catalog poster already used) and MetaDetailsRepository resolves
+ * external_ids behind the loading page, caching the mapping for next time.
+ * [tmdbToImdb] is therefore a cache-only lookup and must not suspend.
+ */
+internal fun NuvioNavigator.openMeta(
     preview: MetaPreview,
-    tmdbToImdb: suspend (tmdbId: Int, mediaType: String) -> String? = { tmdbId, mediaType ->
-        TmdbService.tmdbToImdb(tmdbId = tmdbId, mediaType = mediaType)
+    tmdbToImdb: (tmdbId: Int, mediaType: String) -> String? = { tmdbId, mediaType ->
+        TmdbService.cachedTmdbToImdb(tmdbId = tmdbId, mediaType = mediaType)
     },
 ) {
     if (isShowingDetailFor(preview)) return
