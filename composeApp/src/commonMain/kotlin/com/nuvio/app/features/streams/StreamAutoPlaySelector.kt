@@ -251,4 +251,7 @@ data class StreamAutoPlayEvaluation(
     val stream: StreamItem? = null,
     val readyStreams: List<StreamItem> = emptyList(),
     val hasPendingDebridCandidate: Boolean = false,
+    /** Escolhida passa do teto de Mbps do perfil: toca, mas avisa. */
+    val capExceeded: Boolean = false,
+    val capMbps: Double? = null,
 )

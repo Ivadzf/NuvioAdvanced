@@ -50,6 +50,7 @@ import com.nuvio.app.features.diagnostics.formatMb
 import com.nuvio.app.features.diagnostics.formatMbps
 import com.nuvio.app.features.diagnostics.readDeviceDiagnostics
 import com.nuvio.app.features.diagnostics.runDiagnosticsSpeedTest
+import com.nuvio.app.features.streams.ConnectionSpeedStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -420,6 +421,9 @@ private fun DeviceDiagnosticsSection(isTablet: Boolean) {
                         speedTestFailed = false
                         scope.launch {
                             val result = runCatching { runDiagnosticsSpeedTest() }.getOrNull()
+                            // Frente 4: medição real alimenta o teto do
+                            // autoplay ciente da conexão (validade curta).
+                            result?.let { ConnectionSpeedStore.recordSpeedTestMbps(it.downloadMbps) }
                             speedTest = result
                             speedTestFailed = result == null
                             speedTestRunning = false

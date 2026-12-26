@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.StreamTransport
 import com.nuvio.app.features.streams.StreamTransportKind
 import kotlinx.coroutines.delay
@@ -75,7 +76,7 @@ internal fun PlayerExpandedInfoRow(
     ) {
         value = PlayerExpandedInfoSnapshot()
         while (true) {
-            value = playerExpandedInfoSnapshot(
+            val next = playerExpandedInfoSnapshot(
                 isP2p = input.isP2p,
                 p2pState = P2pStreamingEngine.state.value,
                 engineDownloadBytesPerSecond = if (input.isP2p) {
@@ -86,6 +87,15 @@ internal fun PlayerExpandedInfoRow(
                 hideTorrentStats = input.hideTorrentStats,
                 isCasting = input.isCasting,
             )
+            // Frente 4: a taxa real que o player mediu alimenta a medição
+            // da conexão do autoplay (pico fresco; P2P/cast fora — snapshot
+            // já zera cast e P2P é taxa do engine, não da fonte direta).
+            if (!input.isP2p && !input.isCasting) {
+                next.downloadBytesPerSecond?.let { bytesPerSecond ->
+                    ConnectionSpeedStore.recordPlaybackBytesPerSecond(bytesPerSecond)
+                }
+            }
+            value = next
             delay(1_000L)
         }
     }

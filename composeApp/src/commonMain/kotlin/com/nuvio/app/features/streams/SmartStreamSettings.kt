@@ -116,6 +116,23 @@ internal data class SmartStreamSettings(
     val addonPriority: List<String> = emptyList(),
     /** Modo de espera da reproducao automatica (Frente 2). */
     val waitMode: SmartWaitMode = SmartWaitMode.CURRENT,
+    /**
+     * Autoplay ciente da conexão (Frente 4), por perfil (o storage já é
+     * profile-scoped no Android). Padrão tudo desligado = comportamento
+     * atual, maior qualidade no VOD. Regras são preferência na ordenação,
+     * nunca exclusão: sem fonte que caiba, a melhor que serve toca.
+     */
+    /** Teto de Mbps estimado da fonte no autoplay; null = sem teto. */
+    val autoPlayMaxMbps: Int? = null,
+    /** Usar a última velocidade medida (teste/playback) como teto. */
+    val autoPlayUseMeasuredSpeed: Boolean = false,
+    /** Preferir só dublado/dual no autoplay. */
+    val autoPlayDubbedOnly: Boolean = false,
+    /** Qualidade mínima preferida no autoplay (linhas); null = qualquer. */
+    val autoPlayMinLines: Int? = null,
+    /** Qualidade máxima preferida no autoplay (linhas); null = qualquer. */
+    val autoPlayMaxLines: Int? = null,
+    /** Addon preferido = prioridade de addon da Frente 2, via comparador. */
 ) {
     /** So personalizou de verdade quem mexeu nos criterios ou na prioridade. */
     val hasCustomOrder: Boolean
@@ -184,6 +201,11 @@ internal object SmartStreamSettingsRepository {
             "maxgb=${f.maxSizeGb ?: ""}",
             "instant=${if (f.instantOnly) 1 else 0}",
             "lowq=${if (f.hideLowQuality) 1 else 0}",
+            "capmbps=${settings.autoPlayMaxMbps ?: ""}",
+            "usemeasured=${if (settings.autoPlayUseMeasuredSpeed) 1 else 0}",
+            "dubbedonly=${if (settings.autoPlayDubbedOnly) 1 else 0}",
+            "minlines=${settings.autoPlayMinLines ?: ""}",
+            "maxlines=${settings.autoPlayMaxLines ?: ""}",
         ).joinToString(";")
     }
 
@@ -204,6 +226,11 @@ internal object SmartStreamSettingsRepository {
             criteriaOrder = criteriaOrder(map["criteria"]),
             addonPriority = addonPriority(map["addonprio"]),
             waitMode = enumOr(map["wait"], SmartWaitMode.CURRENT),
+            autoPlayMaxMbps = map["capmbps"]?.toIntOrNull()?.takeIf { it > 0 },
+            autoPlayUseMeasuredSpeed = map["usemeasured"] == "1",
+            autoPlayDubbedOnly = map["dubbedonly"] == "1",
+            autoPlayMinLines = map["minlines"]?.toIntOrNull()?.takeIf { it > 0 },
+            autoPlayMaxLines = map["maxlines"]?.toIntOrNull()?.takeIf { it > 0 },
             filters = SmartStreamFilters(
                 resolutions = enumSet<SmartResolution>(map["res"]),
                 hdr = enumSet<SmartHdrFilter>(map["hdr"]),

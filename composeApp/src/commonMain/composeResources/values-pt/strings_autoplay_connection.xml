@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autoplay_connection_section">Autoplay e ligação</string>
+    <string name="autoplay_connection_cap_exceeded">Nenhuma fonte cabe no seu limite de %1$s Mbps — a tocar a mais pequena que funciona</string>
+    <string name="autoplay_connection_max_mbps">Limite da ligação</string>
+    <string name="autoplay_connection_max_mbps_description">O autoplay prefere fontes estimadas até esta velocidade. Desligado mantém o comportamento atual. Se nenhuma couber, a mais pequena que funciona toca na mesma.</string>
+    <string name="autoplay_connection_off">Desligado</string>
+    <string name="autoplay_connection_mbps_value">%1$d Mbps</string>
+    <string name="autoplay_connection_use_measured">Usar velocidade medida</string>
+    <string name="autoplay_connection_use_measured_description">Limita o autoplay a 85% da última medição real (teste de velocidade ou reprodução). As medições expiram depressa e nunca são inventadas.</string>
+    <string name="autoplay_connection_measure_now">Medir velocidade agora</string>
+    <string name="autoplay_connection_measure_none">Sem medição recente. O teste pode usar até cerca de 25 MB de dados.</string>
+    <string name="autoplay_connection_measure_value">%1$s Mbps medidos recentemente. Toque para medir outra vez (até cerca de 25 MB).</string>
+    <string name="autoplay_connection_measure_running">A medir…</string>
+    <string name="autoplay_connection_measure_failed">Não foi possível medir a velocidade agora</string>
+    <string name="autoplay_connection_dubbed_only">Só dobrado</string>
+    <string name="autoplay_connection_dubbed_only_description">O autoplay põe fontes dobradas ou com áudio duplo primeiro. Se não houver nenhuma, a melhor fonte toca na mesma.</string>
+    <string name="autoplay_connection_min_quality">Qualidade mínima</string>
+    <string name="autoplay_connection_max_quality">Qualidade máxima</string>
+    <string name="autoplay_connection_quality_description">Preferência só para o autoplay, com a qualidade provada quando existe, senão a declarada. Fontes fora do intervalo não são escondidas.</string>
+    <string name="autoplay_connection_any_quality">Qualquer</string>
+    <string name="autoplay_connection_preferred_addon">Addon preferido</string>
+    <string name="autoplay_connection_preferred_addon_description">Definido nas Preferências Smart Streams (prioridade de addon). Respeitado pelo autoplay depois do limite da ligação.</string>
+</resources>

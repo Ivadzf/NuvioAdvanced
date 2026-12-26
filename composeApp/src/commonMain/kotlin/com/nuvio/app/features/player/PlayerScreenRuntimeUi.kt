@@ -57,6 +57,7 @@ import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
+import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.playerTransport
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.usenet.UsenetPlayback
@@ -1249,7 +1250,12 @@ private fun BoxScope.RenderPlaybackOverlays(
             var seenTraffic = false
             while (true) {
                 val bytesPerSecond = playerController?.networkSpeedBytesPerSecond()
-                if (bytesPerSecond != null && bytesPerSecond > 0L) seenTraffic = true
+                if (bytesPerSecond != null && bytesPerSecond > 0L) {
+                    seenTraffic = true
+                    // Frente 4: enchimento do buffer inicial é medição real
+                    // do que a conexão sustentou até esta fonte.
+                    ConnectionSpeedStore.recordPlaybackBytesPerSecond(bytesPerSecond)
+                }
                 value = if (bytesPerSecond != null && seenTraffic) {
                     formatNetworkSpeed(bytesPerSecond, networkSpeedSeparator)
                 } else {

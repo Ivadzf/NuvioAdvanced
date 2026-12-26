@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autoplay_connection_section">Autoplay and connection</string>
+    <string name="autoplay_connection_cap_exceeded">No source fits your %1$s Mbps cap — playing the smallest one that works</string>
+    <string name="autoplay_connection_max_mbps">Connection cap</string>
+    <string name="autoplay_connection_max_mbps_description">Autoplay prefers sources estimated up to this speed. Off keeps the current behaviour. If none fits, the smallest one that works still plays.</string>
+    <string name="autoplay_connection_off">Off</string>
+    <string name="autoplay_connection_mbps_value">%1$d Mbps</string>
+    <string name="autoplay_connection_use_measured">Use measured speed</string>
+    <string name="autoplay_connection_use_measured_description">Caps autoplay at 85% of the last real measurement (speed test or playback). Measurements expire quickly and are never invented.</string>
+    <string name="autoplay_connection_measure_now">Measure speed now</string>
+    <string name="autoplay_connection_measure_none">No recent measurement. The test can use up to about 25 MB of data.</string>
+    <string name="autoplay_connection_measure_value">%1$s Mbps measured recently. Tap to measure again (up to about 25 MB).</string>
+    <string name="autoplay_connection_measure_running">Measuring…</string>
+    <string name="autoplay_connection_measure_failed">Could not measure the speed now</string>
+    <string name="autoplay_connection_dubbed_only">Dubbed only</string>
+    <string name="autoplay_connection_dubbed_only_description">Autoplay puts dubbed or dual-audio sources first. If there is none, the best source still plays.</string>
+    <string name="autoplay_connection_min_quality">Minimum quality</string>
+    <string name="autoplay_connection_max_quality">Maximum quality</string>
+    <string name="autoplay_connection_quality_description">Preference for autoplay only, using proven quality when available, otherwise the declared one. Sources outside the range are not hidden.</string>
+    <string name="autoplay_connection_any_quality">Any</string>
+    <string name="autoplay_connection_preferred_addon">Preferred addon</string>
+    <string name="autoplay_connection_preferred_addon_description">Set in Smart Stream preferences (addon priority). Respected by autoplay after the connection cap.</string>
+</resources>

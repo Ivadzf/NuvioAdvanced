@@ -24,7 +24,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.diagnostics.runDiagnosticsSpeedTest
+import com.nuvio.app.features.streams.ConnectionSpeedStore
+import com.nuvio.app.features.streams.formatAutoPlayCapMbps
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,6 +69,12 @@ internal fun PlaybackStreamSettings(
     var showAutoPlayAddonSelectionDialog by remember { mutableStateOf(false) }
     var showAutoPlayPluginSelectionDialog by remember { mutableStateOf(false) }
     var showAutoPlayRegexDialog by remember { mutableStateOf(false) }
+    var showAutoPlayCapDialog by remember { mutableStateOf(false) }
+    var showAutoPlayMinQualityDialog by remember { mutableStateOf(false) }
+    var showAutoPlayMaxQualityDialog by remember { mutableStateOf(false) }
+    var measuredMbps by remember { mutableStateOf(ConnectionSpeedStore.measuredMbps()) }
+    var measuringSpeed by remember { mutableStateOf(false) }
+    val settingsScope = rememberCoroutineScope()
     val pluginsEnabled = AppFeaturePolicy.pluginsEnabled
     val addonUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val pluginUiState = if (pluginsEnabled) {
@@ -271,6 +283,98 @@ internal fun PlaybackStreamSettings(
                 }
             }
         }
+
+        // Frente 4: autoplay ciente da conexão + regras simples, por
+        // perfil. Padrão tudo desligado = comportamento atual. Regra é
+        // preferência na ordenação, nunca esconde fonte nem trava o play.
+        SettingsSection(
+            title = stringResource(Res.string.autoplay_connection_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.autoplay_connection_max_mbps),
+                    description = smartStreamSettings.autoPlayMaxMbps?.let { cap ->
+                        stringResource(Res.string.autoplay_connection_mbps_value, cap)
+                    } ?: stringResource(Res.string.autoplay_connection_off),
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayCapDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.autoplay_connection_use_measured),
+                    description = stringResource(Res.string.autoplay_connection_use_measured_description),
+                    checked = smartStreamSettings.autoPlayUseMeasuredSpeed,
+                    isTablet = isTablet,
+                    onCheckedChange = { checked ->
+                        SmartStreamSettingsRepository.update { it.copy(autoPlayUseMeasuredSpeed = checked) }
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                val measureFailedMessage = stringResource(Res.string.autoplay_connection_measure_failed)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.autoplay_connection_measure_now),
+                    description = when {
+                        measuringSpeed -> stringResource(Res.string.autoplay_connection_measure_running)
+                        measuredMbps != null -> stringResource(
+                            Res.string.autoplay_connection_measure_value,
+                            formatAutoPlayCapMbps(measuredMbps ?: 0.0),
+                        )
+                        else -> stringResource(Res.string.autoplay_connection_measure_none)
+                    },
+                    enabled = !measuringSpeed,
+                    isTablet = isTablet,
+                    onClick = {
+                        measuringSpeed = true
+                        settingsScope.launch {
+                            val result = runCatching { runDiagnosticsSpeedTest() }.getOrNull()
+                            if (result != null) {
+                                ConnectionSpeedStore.recordSpeedTestMbps(result.downloadMbps)
+                                measuredMbps = ConnectionSpeedStore.measuredMbps()
+                            } else {
+                                NuvioToastController.show(measureFailedMessage)
+                            }
+                            measuringSpeed = false
+                        }
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.autoplay_connection_dubbed_only),
+                    description = stringResource(Res.string.autoplay_connection_dubbed_only_description),
+                    checked = smartStreamSettings.autoPlayDubbedOnly,
+                    isTablet = isTablet,
+                    onCheckedChange = { checked ->
+                        SmartStreamSettingsRepository.update { it.copy(autoPlayDubbedOnly = checked) }
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.autoplay_connection_min_quality),
+                    description = autoPlayQualityLabel(smartStreamSettings.autoPlayMinLines),
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayMinQualityDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.autoplay_connection_max_quality),
+                    description = autoPlayQualityLabel(smartStreamSettings.autoPlayMaxLines),
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayMaxQualityDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                // Addon preferido nao duplica: e a prioridade de addon da
+                // Frente 2, editada nas Preferencias Smart Streams.
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.autoplay_connection_preferred_addon),
+                    description = stringResource(
+                        Res.string.autoplay_connection_preferred_addon_description,
+                    ),
+                    isTablet = isTablet,
+                    onClick = { showSmartStreamPreferences = true },
+                )
+            }
+        }
     }
 
     if (showReuseCacheDurationDialog) {
@@ -377,6 +481,107 @@ internal fun PlaybackStreamSettings(
             },
             onDismiss = { showAutoPlayRegexDialog = false },
         )
+    }
+
+    if (showAutoPlayCapDialog) {
+        val offLabel = stringResource(Res.string.autoplay_connection_off)
+        AutoPlayOptionDialog(
+            title = stringResource(Res.string.autoplay_connection_max_mbps),
+            options = listOf<Pair<Int?, String>>(
+                null to offLabel,
+                5 to stringResource(Res.string.autoplay_connection_mbps_value, 5),
+                10 to stringResource(Res.string.autoplay_connection_mbps_value, 10),
+                15 to stringResource(Res.string.autoplay_connection_mbps_value, 15),
+                25 to stringResource(Res.string.autoplay_connection_mbps_value, 25),
+                40 to stringResource(Res.string.autoplay_connection_mbps_value, 40),
+                80 to stringResource(Res.string.autoplay_connection_mbps_value, 80),
+            ),
+            selected = smartStreamSettings.autoPlayMaxMbps,
+            onSelected = { cap ->
+                SmartStreamSettingsRepository.update { it.copy(autoPlayMaxMbps = cap) }
+                showAutoPlayCapDialog = false
+            },
+            onDismiss = { showAutoPlayCapDialog = false },
+        )
+    }
+
+    if (showAutoPlayMinQualityDialog) {
+        val anyLabel = stringResource(Res.string.autoplay_connection_any_quality)
+        AutoPlayOptionDialog(
+            title = stringResource(Res.string.autoplay_connection_min_quality),
+            options = listOf<Pair<Int?, String>>(
+                null to anyLabel,
+                720 to autoPlayQualityLabel(720),
+                1080 to autoPlayQualityLabel(1080),
+                2160 to autoPlayQualityLabel(2160),
+            ),
+            selected = smartStreamSettings.autoPlayMinLines,
+            onSelected = { lines ->
+                SmartStreamSettingsRepository.update { it.copy(autoPlayMinLines = lines) }
+                showAutoPlayMinQualityDialog = false
+            },
+            onDismiss = { showAutoPlayMinQualityDialog = false },
+        )
+    }
+
+    if (showAutoPlayMaxQualityDialog) {
+        val anyLabel = stringResource(Res.string.autoplay_connection_any_quality)
+        AutoPlayOptionDialog(
+            title = stringResource(Res.string.autoplay_connection_max_quality),
+            options = listOf<Pair<Int?, String>>(
+                null to anyLabel,
+                480 to autoPlayQualityLabel(480),
+                720 to autoPlayQualityLabel(720),
+                1080 to autoPlayQualityLabel(1080),
+            ),
+            selected = smartStreamSettings.autoPlayMaxLines,
+            onSelected = { lines ->
+                SmartStreamSettingsRepository.update { it.copy(autoPlayMaxLines = lines) }
+                showAutoPlayMaxQualityDialog = false
+            },
+            onDismiss = { showAutoPlayMaxQualityDialog = false },
+        )
+    }
+
+}
+
+@Composable
+private fun autoPlayQualityLabel(lines: Int?): String = when (lines) {
+    null -> stringResource(Res.string.autoplay_connection_any_quality)
+    2160 -> "4K"
+    else -> "${lines}p"
+}
+
+@Composable
+private fun <T> AutoPlayOptionDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = title,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (value, label) ->
+                DialogOption(
+                    text = label,
+                    selected = value == selected,
+                    onClick = { onSelected(value) },
+                )
+            }
+        }
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_done),
+                onClick = onDismiss,
+            )
+        }
     }
 }
 

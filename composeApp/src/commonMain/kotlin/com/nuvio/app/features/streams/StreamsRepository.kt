@@ -5,6 +5,7 @@ import nuvio.composeapp.generated.resources.cloud_stream_source
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
@@ -140,7 +141,14 @@ object StreamsRepository {
         val autoPlayMode = playerSettings.streamAutoPlayMode
         val smartSettings = SmartStreamSettingsRepository.state.value
         val smartAutoPlay = !manualSelection && smartSettings.autoPlay
-        val smartDevice = if (smartAutoPlay) currentSmartDeviceProfile() else null
+        // Frente 4: teto/regras do perfil (opt-in, padrão desligado) valem
+        // também no autoplay "primeira fonte" — a escolha passa pela mesma
+        // ordenação inteligente, sem duplicar seletor. Regex é padrão
+        // explícito da pessoa e não é sobrescrito.
+        val connectionRulesActive = !manualSelection &&
+            autoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
+            smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
+        val smartDevice = if (smartAutoPlay || connectionRulesActive) currentSmartDeviceProfile() else null
         val isAutoPlayEnabled = smartAutoPlay || (
             !manualSelection && autoPlayMode != StreamAutoPlayMode.MANUAL &&
                 !(autoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
@@ -382,11 +390,16 @@ object StreamsRepository {
 
             fun smartEvaluation(ranking: SmartAutoPlayRanking): StreamAutoPlayEvaluation {
                 val ready = ranking.ranked.map { it.stream }
-                return StreamAutoPlayEvaluation(stream = ready.firstOrNull(), readyStreams = ready)
+                return StreamAutoPlayEvaluation(
+                    stream = ready.firstOrNull(),
+                    readyStreams = ready,
+                    capExceeded = ranking.capExceeded,
+                    capMbps = ranking.capMbps,
+                )
             }
 
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
-                if (smartAutoPlay && !bingeGroupOnly) {
+                if ((smartAutoPlay || connectionRulesActive) && !bingeGroupOnly) {
                     smartRanking()?.let(::smartEvaluation) ?: StreamAutoPlayEvaluation()
                 } else StreamAutoPlaySelector.evaluateAutoPlayStream(
                     streams = _uiState.value.groups.flatMap { it.streams },
@@ -406,6 +419,23 @@ object StreamsRepository {
             fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
                 if (autoSelectTriggered) return
                 autoSelectTriggered = true
+                // Nada coube no teto de Mbps: a menor que serve toca do
+                // mesmo jeito (nunca travar sem tocar), com aviso curto.
+                val exceededCap = evaluation.capMbps
+                if (evaluation.stream != null && evaluation.capExceeded && exceededCap != null) {
+                    InAppLogger.info(
+                        "Streams/StreamsRepository",
+                        "Autoplay cap exceeded capMbps=${formatAutoPlayCapMbps(exceededCap)}; playing smallest that serves",
+                    )
+                    scope.launch {
+                        NuvioToastController.show(
+                            getString(
+                                Res.string.autoplay_connection_cap_exceeded,
+                                formatAutoPlayCapMbps(exceededCap),
+                            ),
+                        )
+                    }
+                }
                 _uiState.update { current ->
                     if (evaluation.stream == null) {
                         current.copy(
