@@ -531,7 +531,7 @@ internal object SmartStreamRanking {
             cmp.thenByDescending { autoPlayCapTier(it.info, runtimeSeconds, capMbps) }
         }
         cmp = cmp.thenByDescending { autoPlayQualityRangeTier(it.info, settings) }
-        return cmp.thenComparator(comparator(settings, target, SmartSortMode.BEST_MATCH))
+        return cmp.then(comparator(settings, target, SmartSortMode.BEST_MATCH))
     }
 
     /**

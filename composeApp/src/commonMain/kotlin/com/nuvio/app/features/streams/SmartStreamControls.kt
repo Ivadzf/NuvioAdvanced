@@ -26,7 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectVerticalDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1374,7 +1374,7 @@ private fun <T> DraggableOrderList(
                     modifier = Modifier
                         .size(44.dp)
                         .pointerInput(key) {
-                            detectVerticalDragGesturesAfterLongPress(
+                            detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     draggingKey = key
                                     dragOffsetPx = 0f
@@ -1389,7 +1389,7 @@ private fun <T> DraggableOrderList(
                                 },
                             ) { change, dragAmount ->
                                 change.consume()
-                                var offset = dragOffsetPx + dragAmount
+                                var offset = dragOffsetPx + dragAmount.y
                                 var list = localItems
                                 var currentIndex = list.indexOfFirst { keyOf(it) == key }
                                 while (offset > rowHeightPx / 2 && currentIndex in 0 until list.lastIndex) {
