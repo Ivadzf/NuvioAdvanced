@@ -17,6 +17,8 @@ class TraktLibraryPersistenceTest {
             saves += payload
             this.payload = payload
         }
+
+        override fun saveForProfile(profileId: Int, payload: String) = save(payload)
     }
 
     private lateinit var store: MemoryLibraryStore

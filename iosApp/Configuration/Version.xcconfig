@@ -13,5 +13,8 @@
 // 10006 is the 1.0.1 release build: same fixes, temporary copy-log
 // button removed from the profile selection screen after the crash
 // was confirmed fixed on device (2026-12-25).
-CURRENT_PROJECT_VERSION=10006
+// 10007 is a post-1.0.1 build (Trakt incremental library refresh, upstream
+// #3114); MARKETING_VERSION stays 1.0.1 until Davi decides the next
+// public version name.
+CURRENT_PROJECT_VERSION=10007
 MARKETING_VERSION=1.0.1

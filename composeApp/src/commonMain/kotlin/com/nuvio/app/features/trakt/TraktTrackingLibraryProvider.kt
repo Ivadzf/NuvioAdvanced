@@ -27,9 +27,10 @@ object TraktTrackingLibraryProvider : TrackingLibraryProvider {
 
     override suspend fun refresh(intent: TrackingRefreshIntent) = when (intent) {
         TrackingRefreshIntent.AUTOMATIC -> TraktLibraryRepository.ensureFresh()
-        TrackingRefreshIntent.USER_INITIATED,
-        TrackingRefreshIntent.INVALIDATED,
-        -> TraktLibraryRepository.refreshNow()
+        // Manual sync downloads everything; a write or (re)connection only
+        // downloads the watchlist/lists whose change markers moved.
+        TrackingRefreshIntent.USER_INITIATED -> TraktLibraryRepository.refreshNow()
+        TrackingRefreshIntent.INVALIDATED -> TraktLibraryRepository.refreshChanged()
     }
 
     override fun snapshot(): TrackingLibrarySnapshot {
@@ -86,6 +87,7 @@ object TraktTrackingLibraryProvider : TrackingLibraryProvider {
         TraktLibraryRepository.applyMembershipChanges(
             item = item,
             changes = TraktMembershipChanges(desiredMembership = desiredMembership),
+            profileId = profileId,
         )
         return null
     }

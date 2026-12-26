@@ -24,6 +24,13 @@ internal actual object TraktLibraryStorage {
             ?.apply()
     }
 
+    actual fun savePayloadForProfile(profileId: Int, payload: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(payloadKey, profileId), payload)
+            ?.apply()
+    }
+
     actual fun removeProfile(profileId: Int) {
         preferences
             ?.edit()
