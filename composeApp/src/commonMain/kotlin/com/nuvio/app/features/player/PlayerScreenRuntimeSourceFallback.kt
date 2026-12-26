@@ -236,9 +236,11 @@ private fun StreamItem.fallbackLabel(): String =
  * fonte externa. O aviso de buffering nao muda: travamento sem erro
  * continua so oferecendo troca, nunca trocando sem aceite.
  *
- * [startupTimeout] e o caminho antigo do relogio de abertura: fonte lenta
- * nao e erro duro, entao ele so vale pra fonte automatica com a opcao
- * ligada, como antes.
+ * [startupTimeout] e o relogio de abertura (Origin PR#652): fonte pendurada
+ * carregando, sem erro duro e sem primeiro frame, troca depois do tempo
+ * configurado (0 = desligado), com contagem e cancelar na tela. Vale pra
+ * fonte manual e automatica; a falhada entra nas tentadas da sessao e nao
+ * volta como candidata. Quem chama garante que nao esta tocando.
  *
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
@@ -253,7 +255,6 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
     if (isPartyControlLocked) return false
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank()) return false
-    if (startupTimeout && failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= settings.streamAutoPlayFallbackMaxSources) return false
     val videoId = activeVideoId ?: return false
 

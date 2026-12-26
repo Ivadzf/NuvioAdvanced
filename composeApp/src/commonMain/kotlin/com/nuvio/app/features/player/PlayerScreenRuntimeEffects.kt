@@ -169,16 +169,63 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         resetAddonSubtitlesIfSourceChanged()
         WatchProgressRepository.ensureLoaded()
 
-        // Fonte automatica que nao abre no tempo configurado conta como
-        // falha. Fonte escolhida na mao lenta nao e erro duro: o relogio
-        // nao troca ela (quem troca e erro de verdade, na Frente 1).
+        // Origin PR#652: fonte que nao comeca (pendurada carregando, sem erro
+        // duro) conta como falha depois do tempo configurado por perfil
+        // (0 = desligado), tenha sido escolhida na mao ou automaticamente.
+        // Nos ultimos 10s a contagem aparece na tela com cancelar/trocar ja;
+        // cancelar vale so pra esta tentativa desta fonte. Nunca troca no
+        // meio tocando: comecou (primeiro frame/playing) ou deu erro duro,
+        // o relogio desarma e quem manda e o fallback de erro.
+        startupTimeoutCountdownSeconds = null
+        startupTimeoutSwitchNowRequested = false
+        if (startupTimeoutCancelledForUrl != activeSourceUrl) {
+            startupTimeoutCancelledForUrl = null
+        }
         val startupTimeoutSeconds = playerSettingsUiState.streamAutoPlayFallbackStartupTimeoutSeconds
-        delay(startupTimeoutSeconds * 1_000L)
-        if (!initialLoadCompleted && errorMessage == null) {
-            tryFallbackToNextSourceAfterError(
-                getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
-                startupTimeout = true,
-            )
+        val startupClockUrl = activeSourceUrl
+        if (startupTimeoutSeconds > 0 &&
+            playerSettingsUiState.streamAutoPlayFallbackActive &&
+            !isLiveTvPlayback &&
+            !parentMetaType.equals("live", ignoreCase = true) &&
+            !isPartyControlLocked &&
+            startupClockUrl.isNotBlank() &&
+            startupTimeoutCancelledForUrl != startupClockUrl &&
+            sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources
+        ) {
+            var elapsedMs = 0L
+            val limitMs = startupTimeoutSeconds * 1_000L
+            while (elapsedMs < limitMs) {
+                if (initialLoadCompleted || playbackSnapshot.isPlaying || errorMessage != null) break
+                if (startupTimeoutCancelledForUrl == startupClockUrl) break
+                if (startupTimeoutSwitchNowRequested) break
+                val remainingSeconds = ((limitMs - elapsedMs + 999L) / 1_000L).toInt()
+                startupTimeoutCountdownSeconds = remainingSeconds.takeIf { it <= 10 }
+                delay(500L)
+                elapsedMs += 500L
+            }
+            startupTimeoutCountdownSeconds = null
+            val switchNow = startupTimeoutSwitchNowRequested
+            startupTimeoutSwitchNowRequested = false
+            val stillHung = !initialLoadCompleted &&
+                !playbackSnapshot.isPlaying &&
+                errorMessage == null &&
+                startupTimeoutCancelledForUrl != startupClockUrl &&
+                activeSourceUrl == startupClockUrl &&
+                (switchNow || elapsedMs >= limitMs)
+            if (stillHung) {
+                val started = tryFallbackToNextSourceAfterError(
+                    getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
+                    startupTimeout = true,
+                )
+                if (!started && errorMessage == null && !initialLoadCompleted) {
+                    // Sem tentativa restante: tela de erro em vez de pendurar pra sempre.
+                    errorMessage = getString(
+                        Res.string.player_error_source_startup_timeout,
+                        startupTimeoutSeconds,
+                    )
+                    controlsVisible = !playerControlsLocked
+                }
+            }
         }
     }
 

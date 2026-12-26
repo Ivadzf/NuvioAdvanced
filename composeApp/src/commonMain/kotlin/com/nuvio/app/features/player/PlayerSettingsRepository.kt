@@ -169,10 +169,22 @@ data class PlayerSettingsUiState(
 const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 3
 val SOURCE_FALLBACK_MAX_SOURCES_RANGE = 1..10
 
-/** How long a source may take to start before falling back treats it as failed, by default and the allowed range, in seconds. */
-const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 15
-val SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE = 5..45
+/**
+ * How long a source may take to start before falling back treats it as failed, by default and
+ * the allowed range, in seconds. Zero turns the startup clock off: a hung source then waits
+ * forever instead of switching. The slider steps by [SOURCE_STARTUP_TIMEOUT_SECONDS_STEP], so
+ * the smallest enabled value is one step.
+ */
+const val DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS = 20
+val SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE = 0..45
 const val SOURCE_STARTUP_TIMEOUT_SECONDS_STEP = 5
+
+/** Zero (off) stays zero; any enabled value is clamped to at least one slider step. */
+internal fun normalizeSourceStartupTimeoutSeconds(seconds: Int): Int =
+    if (seconds <= 0) 0 else seconds.coerceIn(
+        SOURCE_STARTUP_TIMEOUT_SECONDS_STEP,
+        SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE.last,
+    )
 
 /**
  * Frente 1: fonte VOD que morre troca pra proxima melhor conhecida, tenha
@@ -562,7 +574,7 @@ object PlayerSettingsRepository {
             ?.coerceIn(SOURCE_FALLBACK_MAX_SOURCES_RANGE)
             ?: DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
         streamAutoPlayFallbackStartupTimeoutSeconds = PlayerSettingsStorage.loadStreamAutoPlayFallbackStartupTimeoutSeconds()
-            ?.coerceIn(SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE)
+            ?.let(::normalizeSourceStartupTimeoutSeconds)
             ?: DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
         androidLibmpvVideoOutput = PlayerSettingsStorage.loadAndroidLibmpvVideoOutput()
             ?.let { runCatching { AndroidLibmpvVideoOutput.valueOf(it) }.getOrNull() }
@@ -1128,7 +1140,7 @@ object PlayerSettingsRepository {
 
     fun setStreamAutoPlayFallbackStartupTimeoutSeconds(seconds: Int) {
         ensureLoaded()
-        val normalized = seconds.coerceIn(SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE)
+        val normalized = normalizeSourceStartupTimeoutSeconds(seconds)
         if (streamAutoPlayFallbackStartupTimeoutSeconds == normalized) return
         streamAutoPlayFallbackStartupTimeoutSeconds = normalized
         publish()

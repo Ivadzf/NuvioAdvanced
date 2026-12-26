@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_startup_timeout_countdown">Fonte não iniciou — trocando em %1$ds</string>
+    <string name="player_startup_timeout_cancel">Ficar</string>
+    <string name="player_startup_timeout_switch_now">Trocar já</string>
+    <string name="settings_playback_fallback_startup_timeout_off">Desligado</string>
+    <string name="settings_playback_fallback_startup_timeout_description">Se uma fonte travar carregando sem iniciar, troca pra próxima melhor fonte depois desse tempo, com contagem que você pode cancelar. Desligado nunca troca fonte travada. Nunca troca depois que a reprodução começou.</string>
+</resources>

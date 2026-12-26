@@ -55,6 +55,111 @@ internal data class SubtitleAutoSelectionPlan(
     val mode: SubtitleAutoSelectionMode,
 )
 
+/**
+ * Origin PR#647: faixas que a selecao automatica nao escolhe como padrao —
+ * comentario/descricao no audio e forced/signs/comentario na legenda — salvo
+ * se forem a unica opcao ou escolha manual/salva do usuario (essas nao passam
+ * por aqui). So nome/flags da faixa, sem inventar: rotulo sem marcador e
+ * faixa comum.
+ */
+private fun normalizeTrackLabelForKindCheck(values: Array<out String?>): String {
+    val accents = mapOf(
+        'á' to 'a', 'à' to 'a', 'â' to 'a', 'ã' to 'a', 'ä' to 'a',
+        'é' to 'e', 'è' to 'e', 'ê' to 'e', 'ë' to 'e',
+        'í' to 'i', 'ì' to 'i', 'î' to 'i', 'ï' to 'i',
+        'ó' to 'o', 'ò' to 'o', 'ô' to 'o', 'õ' to 'o', 'ö' to 'o',
+        'ú' to 'u', 'ù' to 'u', 'û' to 'u', 'ü' to 'u',
+        'ç' to 'c', 'ñ' to 'n',
+    )
+    return values.filterNotNull().joinToString(" ").lowercase()
+        .map { char -> accents[char] ?: char }
+        .joinToString("")
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+}
+
+internal fun trackLabelIndicatesCommentaryOrDescription(vararg values: String?): Boolean {
+    val text = normalizeTrackLabelForKindCheck(values)
+    if (text.isBlank()) return false
+    val phrases = listOf(
+        "commentary", "commentaries", "comentario", "comentarios",
+        "audio description", "descriptive audio", "described video",
+        "video description", "audiodescricao", "audio descricao",
+        "descricao de audio", "descripcion de audio", "audiodescripcion",
+        "descriptive", "descritivo", "descritiva",
+    )
+    if (phrases.any { phrase -> " $text ".contains(" $phrase ") || text.contains(phrase) }) {
+        return true
+    }
+    // "Director" sozinho em faixa e comentario do diretor; "Director's Cut"
+    // e versao do filme, nao faixa de comentario.
+    val tokens = text.split(" ")
+    return tokens.any { it == "director" || it == "directors" || it == "diretor" } &&
+        "director cut" !in text && "directors cut" !in text && "diretor cut" !in text
+}
+
+internal fun trackLabelIndicatesForcedOrSigns(vararg values: String?): Boolean {
+    val text = normalizeTrackLabelForKindCheck(values)
+    if (text.isBlank()) return false
+    val phrases = listOf(
+        "forced", "forcado", "forcada", "forzado", "forzada",
+        "only foreign", "foreign parts", "foreign dialogue", "foreign dialog",
+        "forced narrative",
+    )
+    if (phrases.any { phrase -> text.contains(phrase) }) return true
+    val tokens = text.split(" ").toSet()
+    return "signs" in tokens || "sign" in tokens
+}
+
+internal fun AudioTrack.isCommentaryOrDescriptiveTrack(): Boolean =
+    trackLabelIndicatesCommentaryOrDescription(label, id)
+
+internal fun SubtitleTrack.isCommentaryOrDescriptiveTrack(): Boolean =
+    trackLabelIndicatesCommentaryOrDescription(label, id)
+
+internal fun SubtitleTrack.isForcedOrSignsTrack(): Boolean =
+    isForced || trackLabelIndicatesForcedOrSigns(label, id)
+
+/** Legenda que nao e padrao automatico: forced/signs ou comentario/descricao. */
+internal fun SubtitleTrack.isNonDefaultSubtitleTrack(): Boolean =
+    isForcedOrSignsTrack() || isCommentaryOrDescriptiveTrack()
+
+/**
+ * Audio automatico sem cair em comentario/descricao: so intervem quando ha
+ * faixa de comentario no caminho (no idioma preferido ou ja selecionada pelo
+ * motor) e existe alternativa comum; sem isso devolve -1 e o motor escolhe
+ * com o criterio dele (canais/qualidade). Comentario como unica opcao fica.
+ */
+internal fun findPreferredAudioTrackIndexAvoidingCommentary(
+    tracks: List<AudioTrack>,
+    targets: List<String>,
+): Int {
+    if (tracks.size <= 1) return -1
+    val cleanTracks = tracks.filterNot { it.isCommentaryOrDescriptiveTrack() }
+    if (cleanTracks.isEmpty() || cleanTracks.size == tracks.size) return -1
+    val selected = tracks.firstOrNull { it.isSelected }
+    val commentaryInTheWay = selected?.isCommentaryOrDescriptiveTrack() == true ||
+        tracks.any { track ->
+            track.isCommentaryOrDescriptiveTrack() &&
+                targets.any { target -> audioTrackMatchesLanguage(track, target) }
+        }
+    if (!commentaryInTheWay) return -1
+    for (target in targets) {
+        cleanTracks.firstOrNull { audioTrackMatchesLanguage(it, target) }
+            ?.let { return it.index }
+    }
+    if (selected != null && selected.isCommentaryOrDescriptiveTrack()) {
+        val selectedLanguage = normalizeLanguageCode(selected.language)
+        if (selectedLanguage != null) {
+            cleanTracks.firstOrNull {
+                normalizeLanguageCode(it.language) == selectedLanguage
+            }?.let { return it.index }
+        }
+        return cleanTracks.first().index
+    }
+    return -1
+}
+
 internal fun resolveAudioTrackLanguageTarget(track: AudioTrack?): String? {
     if (track == null) return null
 
@@ -135,12 +240,14 @@ internal fun findPreferredSubtitleTrackIndex(
     targets: List<String>,
     mode: SubtitleAutoSelectionMode,
     selectedAudioTrack: AudioTrack? = null,
+    allowForcedAsOnlyOption: Boolean = false,
 ): Int = findBestInternalSubtitleTrackIndex(
     tracks = tracks,
     targets = targets,
     forcedOnly = mode == SubtitleAutoSelectionMode.FORCED_ONLY,
     normalOnly = mode == SubtitleAutoSelectionMode.NORMAL_ONLY,
     selectedAudioTrack = selectedAudioTrack,
+    allowForcedAsOnlyOption = allowForcedAsOnlyOption,
 )
 
 internal fun findBestInternalSubtitleTrackIndex(
@@ -149,7 +256,19 @@ internal fun findBestInternalSubtitleTrackIndex(
     forcedOnly: Boolean = false,
     normalOnly: Boolean = false,
     selectedAudioTrack: AudioTrack? = null,
+    allowForcedAsOnlyOption: Boolean = false,
 ): Int {
+    // Origin PR#647: forced/signs/comentario so entra se for a unica opcao em
+    // todos os idiomas alvo (e forced/signs so com a opcao de forced ligada);
+    // faixa comum em qualquer alvo ganha dela.
+    var onlyOptionFallbackIndex = -1
+    fun rememberOnlyOptionFallback(candidateIndexes: List<Int>) {
+        if (onlyOptionFallbackIndex >= 0) return
+        onlyOptionFallbackIndex = candidateIndexes.firstOrNull { index ->
+            val track = tracks[index]
+            !track.isForcedOrSignsTrack() || allowForcedAsOnlyOption || !normalOnly
+        } ?: -1
+    }
     for ((targetPosition, target) in targets.withIndex()) {
         if (forcedOnly) {
             val forcedIndex = findBestForcedSubtitleTrackIndex(
@@ -164,30 +283,61 @@ internal fun findBestInternalSubtitleTrackIndex(
 
         val normalizedTarget = SubtitleLanguageMatching.normalizeLanguageCode(target)
         val candidateIndexes = tracks.indices.filter { index ->
-            val track = tracks[index]
-            (!normalOnly || !track.isForced) && subtitleTrackMatchesLanguage(track, target)
+            subtitleTrackMatchesLanguage(tracks[index], target)
         }
-        if (candidateIndexes.isEmpty()) {
+        val cleanCandidateIndexes = candidateIndexes.filter { index ->
+            !tracks[index].isNonDefaultSubtitleTrack()
+        }
+        if (cleanCandidateIndexes.isEmpty()) {
+            if (candidateIndexes.isNotEmpty()) {
+                // So forced/signs/comentario neste alvo: guarda como unica
+                // opcao e segue procurando faixa comum (generica ou no
+                // proximo alvo) antes de aceitar.
+                if (normalizedTarget == "pt-br") {
+                    val brazilianFromGenericPt = findBrazilianPortugueseInGenericPtTracks(tracks, normalOnly)
+                    if (brazilianFromGenericPt >= 0 &&
+                        !tracks[brazilianFromGenericPt].isNonDefaultSubtitleTrack()
+                    ) {
+                        return brazilianFromGenericPt
+                    }
+                }
+                if (normalizedTarget == "es-419") {
+                    val latinoFromGenericEs = findLatinoSpanishInGenericEsTracks(tracks, normalOnly)
+                    if (latinoFromGenericEs >= 0 &&
+                        !tracks[latinoFromGenericEs].isNonDefaultSubtitleTrack()
+                    ) {
+                        return latinoFromGenericEs
+                    }
+                }
+                rememberOnlyOptionFallback(candidateIndexes)
+                continue
+            }
             if (normalizedTarget == "pt-br") {
                 val brazilianFromGenericPt = findBrazilianPortugueseInGenericPtTracks(tracks, normalOnly)
-                if (brazilianFromGenericPt >= 0) return brazilianFromGenericPt
-                if (targetPosition == 0) return -1
+                if (brazilianFromGenericPt >= 0) {
+                    if (!tracks[brazilianFromGenericPt].isNonDefaultSubtitleTrack()) {
+                        return brazilianFromGenericPt
+                    }
+                    rememberOnlyOptionFallback(listOf(brazilianFromGenericPt))
+                    continue
+                }
+                if (targetPosition == 0) return onlyOptionFallbackIndex
             }
             if (normalizedTarget == "es-419") {
                 val latinoFromGenericEs = findLatinoSpanishInGenericEsTracks(tracks, normalOnly)
-                if (latinoFromGenericEs >= 0) return latinoFromGenericEs
-                if (targetPosition == 0) return -1
+                if (latinoFromGenericEs >= 0) {
+                    if (!tracks[latinoFromGenericEs].isNonDefaultSubtitleTrack()) {
+                        return latinoFromGenericEs
+                    }
+                    rememberOnlyOptionFallback(listOf(latinoFromGenericEs))
+                    continue
+                }
+                if (targetPosition == 0) return onlyOptionFallbackIndex
             }
             continue
         }
 
-        val preferredCandidateIndexes = candidateIndexes.filter { index -> !tracks[index].isForced }
-            .takeIf { it.isNotEmpty() }
-            ?: if (normalOnly) {
-                continue
-            } else {
-                candidateIndexes
-            }
+        val preferredCandidateIndexes = cleanCandidateIndexes
 
         if (preferredCandidateIndexes.size == 1) {
             if (normalizedTarget == "pt" || normalizedTarget == "es") {
@@ -214,7 +364,7 @@ internal fun findBestInternalSubtitleTrackIndex(
         }
         return preferredCandidateIndexes.first()
     }
-    return -1
+    return onlyOptionFallbackIndex
 }
 
 internal fun findBestForcedSubtitleTrackIndex(
@@ -224,6 +374,7 @@ internal fun findBestForcedSubtitleTrackIndex(
 ): Int {
     val directMatch = tracks.indexOfFirst { track ->
         track.isForced &&
+            !track.isCommentaryOrDescriptiveTrack() &&
             subtitleTrackMatchesLanguage(track, target) &&
             selectedAudioTrack != null &&
             subtitleTrackMatchesSelectedAudioLanguage(track, selectedAudioTrack)
@@ -234,6 +385,7 @@ internal fun findBestForcedSubtitleTrackIndex(
     if (normalizedTarget == "pt-br" || normalizedTarget == "es-419") {
         return tracks.indexOfFirst { track ->
             track.isForced &&
+                !track.isCommentaryOrDescriptiveTrack() &&
                 selectedAudioTrack != null &&
                 subtitleTrackMatchesSelectedAudioLanguage(track, selectedAudioTrack) &&
                 SubtitleLanguageMatching.detectTrackLanguageVariant(
@@ -297,10 +449,27 @@ internal fun subtitleTrackMatchesSelectedAudioLanguage(
     return !subtitleLanguageName.isNullOrBlank() && audioHaystack.contains(subtitleLanguageName)
 }
 
-internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean {
-    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName)
-        .any { value -> value.contains("forced", ignoreCase = true) }
-}
+internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean =
+    trackLabelIndicatesForcedOrSigns(
+        subtitle.id,
+        subtitle.url,
+        subtitle.addonName,
+        subtitle.display,
+        subtitle.label,
+        subtitle.title,
+    )
+
+internal fun addonSubtitleIsCommentaryOrDescriptive(subtitle: AddonSubtitle): Boolean =
+    trackLabelIndicatesCommentaryOrDescription(
+        subtitle.id,
+        subtitle.display,
+        subtitle.label,
+        subtitle.title,
+    )
+
+/** Legenda de addon que nao e padrao automatico: forced/signs ou comentario. */
+internal fun addonSubtitleIsNonDefault(subtitle: AddonSubtitle): Boolean =
+    addonSubtitleIsForced(subtitle) || addonSubtitleIsCommentaryOrDescriptive(subtitle)
 
 internal fun addonSubtitleMatchesLanguage(subtitle: AddonSubtitle, target: String): Boolean {
     if (SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)) return true
@@ -344,18 +513,21 @@ internal fun findBrazilianPortugueseInGenericPtTracks(
     if (genericPtIndexes.isEmpty()) return -1
 
     val brazilianNonForced = genericPtIndexes.filter { index ->
-        !tracks[index].isForced &&
+        !tracks[index].isNonDefaultSubtitleTrack() &&
             subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS) &&
             !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
     }
     if (brazilianNonForced.isNotEmpty()) return brazilianNonForced.first()
 
-    return genericPtIndexes.firstOrNull { index ->
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS) &&
-            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
-    } ?: genericPtIndexes.firstOrNull { index ->
+    val brazilian = genericPtIndexes.filter { index ->
         subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.BRAZILIAN_TAGS)
-    } ?: -1
+    }
+    return brazilian.firstOrNull { index ->
+        !tracks[index].isNonDefaultSubtitleTrack() &&
+            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
+    } ?: brazilian.firstOrNull { index ->
+        !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.EUROPEAN_PT_TAGS)
+    } ?: brazilian.firstOrNull() ?: -1
 }
 
 internal fun findLatinoSpanishInGenericEsTracks(
@@ -370,18 +542,21 @@ internal fun findLatinoSpanishInGenericEsTracks(
     if (genericEsIndexes.isEmpty()) return -1
 
     val latinoNonForced = genericEsIndexes.filter { index ->
-        !tracks[index].isForced &&
+        !tracks[index].isNonDefaultSubtitleTrack() &&
             subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.LATINO_TAGS) &&
             !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.CASTILIAN_TAGS)
     }
     if (latinoNonForced.isNotEmpty()) return latinoNonForced.first()
 
-    return genericEsIndexes.firstOrNull { index ->
-        subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.LATINO_TAGS) &&
-            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.CASTILIAN_TAGS)
-    } ?: genericEsIndexes.firstOrNull { index ->
+    val latino = genericEsIndexes.filter { index ->
         subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.LATINO_TAGS)
-    } ?: -1
+    }
+    return latino.firstOrNull { index ->
+        !tracks[index].isNonDefaultSubtitleTrack() &&
+            !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.CASTILIAN_TAGS)
+    } ?: latino.firstOrNull { index ->
+        !subtitleHasAnyTag(tracks[index], SubtitleLanguageMatching.CASTILIAN_TAGS)
+    } ?: latino.firstOrNull() ?: -1
 }
 
 internal fun breakPortugueseSubtitleTie(

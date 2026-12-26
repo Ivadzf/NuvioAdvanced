@@ -203,8 +203,17 @@ internal fun PlaybackStreamSettings(
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSliderRow(
                         title = stringResource(Res.string.settings_playback_fallback_startup_timeout),
+                        description = stringResource(
+                            Res.string.settings_playback_fallback_startup_timeout_description,
+                        ),
                         value = settings.streamAutoPlayFallbackStartupTimeoutSeconds,
-                        valueText = { seconds -> stringResource(Res.string.settings_playback_timeout_seconds, seconds) },
+                        valueText = { seconds ->
+                            if (seconds <= 0) {
+                                stringResource(Res.string.settings_playback_fallback_startup_timeout_off)
+                            } else {
+                                stringResource(Res.string.settings_playback_timeout_seconds, seconds)
+                            }
+                        },
                         valueRange = SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE,
                         step = SOURCE_STARTUP_TIMEOUT_SECONDS_STEP,
                         isTablet = isTablet,

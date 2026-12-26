@@ -41,6 +41,23 @@ internal fun PlayerScreenRuntime.applyPreferredAudioTrack(targets: List<String>)
         languages = targets,
         tracks = audioTracks.map { it.copy(isSelected = false) },
     )
+    // Origin PR#647: comentario/descricao nao e o audio padrao. Se o motor
+    // cairia numa faixa dessas havendo alternativa comum, escolhe a comum
+    // direto (a preferencia de idioma do motor nao distingue comentario).
+    // Escolha manual/salva ja saiu acima (isUserExplicitAudioSelection).
+    val avoidingCommentaryIndex = findPreferredAudioTrackIndexAvoidingCommentary(
+        tracks = audioTracks,
+        targets = targets,
+    )
+    if (avoidingCommentaryIndex >= 0) {
+        if (selectedAudioIndex != avoidingCommentaryIndex) {
+            controller.selectAudioTrack(avoidingCommentaryIndex)
+            selectedAudioIndex = avoidingCommentaryIndex
+        }
+        appliedAudioPreferences = preferences
+        preferredAudioSelectionApplied = true
+        return
+    }
     if (appliedAudioPreferences != preferences) {
         controller.applyAudioLanguagePreferences(targets)
         appliedAudioPreferences = preferences

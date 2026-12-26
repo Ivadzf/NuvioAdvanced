@@ -241,7 +241,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         }
         val currentRank = targetRank(currentSelectedLang)
         val bestAddonRank = addonSubtitles
-            .filter { !subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(it) }
+            .filter { !addonSubtitleIsNonDefault(it) }
             .minOfOrNull { targetRank(it.language) } ?: Int.MAX_VALUE
         if (bestAddonRank >= currentRank) return
         // Wait for the full addon list unless it already holds a primary-language subtitle.
@@ -271,6 +271,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         targets = selectionPlan.targets,
         mode = selectionPlan.mode,
         selectedAudioTrack = selectedAudioTrack,
+        allowForcedAsOnlyOption = subtitleStyle.useForcedSubtitles,
     )
     if (internalIndex >= 0 && hasScannedTextTracksOnce) {
         val matchedTrack = subtitleTracks[internalIndex]
@@ -289,7 +290,8 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         }
         if (matchedTargetPosition > 0 && !isLoadingAddonSubtitles) {
             val primaryAddonMatch = addonSubtitles.firstOrNull { subtitle ->
-                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, selectionPlan.targets.first())
+                !addonSubtitleIsNonDefault(subtitle) &&
+                    SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, selectionPlan.targets.first())
             }
             if (primaryAddonMatch != null) {
                 preferredSubtitleSelectionApplied = true
@@ -349,7 +351,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
 
     val selectedAddon = selectedAddonSubtitle
     val selectedAddonMatchesTarget = selectedAddon != null &&
-        (!subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(selectedAddon)) &&
+        !addonSubtitleIsNonDefault(selectedAddon) &&
         selectionPlan.targets.any { target ->
             SubtitleLanguageMatching.matchesLanguageCode(selectedAddon.language, target)
         }
@@ -381,9 +383,17 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     } else {
         addonSubtitles
     }
+    // Origin PR#647: forced/signs/comentario de addon so como unica opcao
+    // (forced/signs so com a opcao de forced ligada); comum ganha sempre.
     val addonMatch = selectionPlan.targets.firstNotNullOfOrNull { target ->
         addonCandidates.firstOrNull { subtitle ->
-            (!subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
+            !addonSubtitleIsNonDefault(subtitle) &&
+                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
+        }
+    } ?: selectionPlan.targets.firstNotNullOfOrNull { target ->
+        addonCandidates.firstOrNull { subtitle ->
+            addonSubtitleIsNonDefault(subtitle) &&
+                (!addonSubtitleIsForced(subtitle) || subtitleStyle.useForcedSubtitles) &&
                 SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
         }
     }

@@ -611,6 +611,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     .align(Alignment.TopCenter)
                     .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
             )
+            StartupTimeoutNotice(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp, start = horizontalSafePadding, end = horizontalSafePadding),
+            )
             PlayerSleepTimerPanel(
                 visible = showSleepTimerPanel,
                 armedMinutes = sleepTimerMinutes,

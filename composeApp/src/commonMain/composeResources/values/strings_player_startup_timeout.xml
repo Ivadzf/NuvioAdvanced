@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_startup_timeout_countdown">Source not starting — switching in %1$ds</string>
+    <string name="player_startup_timeout_cancel">Stay</string>
+    <string name="player_startup_timeout_switch_now">Switch now</string>
+    <string name="settings_playback_fallback_startup_timeout_off">Off</string>
+    <string name="settings_playback_fallback_startup_timeout_description">If a source hangs loading without starting, switch to the next best source after this time, with a countdown you can cancel. Off never switches a hung source. Never switches once playback has started.</string>
+</resources>

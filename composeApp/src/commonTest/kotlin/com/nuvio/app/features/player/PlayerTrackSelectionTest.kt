@@ -415,6 +415,117 @@ class PlayerTrackSelectionTest {
         assertEquals("pl-second", findPersistedAddonSubtitle(subtitles, preference)?.id)
     }
 
+    @Test
+    fun audioAutoSelectionSkipsCommentaryInPreferredLanguage() {
+        val tracks = listOf(
+            AudioTrack(index = 0, id = "a0", label = "English (Director's Commentary)", language = "en", isSelected = true),
+            AudioTrack(index = 1, id = "a1", label = "English 5.1", language = "en"),
+        )
+        assertEquals(1, findPreferredAudioTrackIndexAvoidingCommentary(tracks, listOf("en")))
+    }
+
+    @Test
+    fun audioAutoSelectionSkipsSelectedDescriptiveTrack() {
+        val tracks = listOf(
+            AudioTrack(index = 0, id = "a0", label = "Audio Description", language = "en", isSelected = true),
+            AudioTrack(index = 1, id = "a1", label = "English", language = "en"),
+        )
+        assertEquals(1, findPreferredAudioTrackIndexAvoidingCommentary(tracks, emptyList()))
+    }
+
+    @Test
+    fun audioAutoSelectionKeepsCommentaryWhenItIsTheOnlyOption() {
+        val tracks = listOf(
+            AudioTrack(index = 0, id = "a0", label = "Commentary", language = "en", isSelected = true),
+            AudioTrack(index = 1, id = "a1", label = "Comentário do diretor", language = "pt"),
+        )
+        assertEquals(-1, findPreferredAudioTrackIndexAvoidingCommentary(tracks, listOf("en")))
+    }
+
+    @Test
+    fun audioAutoSelectionDoesNotInterveneWithoutCommentary() {
+        val tracks = listOf(
+            AudioTrack(index = 0, id = "a0", label = "Director's Cut 5.1", language = "en", isSelected = true),
+            AudioTrack(index = 1, id = "a1", label = "English 2.0", language = "en"),
+        )
+        assertEquals(-1, findPreferredAudioTrackIndexAvoidingCommentary(tracks, listOf("en")))
+    }
+
+    @Test
+    fun subtitleAutoSelectionSkipsSignsAndForcedWhenNormalExists() {
+        val tracks = listOf(
+            subtitleTrack(index = 0, language = "en", label = "Signs & Songs", isForced = false),
+            subtitleTrack(index = 1, language = "en", label = "English Forced", isForced = true),
+            subtitleTrack(index = 2, language = "en", label = "English", isForced = false),
+        )
+        assertEquals(
+            2,
+            findPreferredSubtitleTrackIndex(tracks, listOf("en"), SubtitleAutoSelectionMode.NORMAL_ONLY),
+        )
+    }
+
+    @Test
+    fun subtitleAutoSelectionUsesForcedOnlyWhenItIsTheOnlyOption() {
+        val tracks = listOf(
+            subtitleTrack(index = 0, language = "en", label = "English (Only Foreign Parts)", isForced = false),
+        )
+        assertEquals(
+            0,
+            findPreferredSubtitleTrackIndex(
+                tracks,
+                listOf("en"),
+                SubtitleAutoSelectionMode.NORMAL_ONLY,
+                allowForcedAsOnlyOption = true,
+            ),
+        )
+        assertEquals(
+            -1,
+            findPreferredSubtitleTrackIndex(
+                tracks,
+                listOf("en"),
+                SubtitleAutoSelectionMode.NORMAL_ONLY,
+                allowForcedAsOnlyOption = false,
+            ),
+        )
+    }
+
+    @Test
+    fun subtitleAutoSelectionPrefersNormalSecondaryOverSignsPrimary() {
+        val tracks = listOf(
+            subtitleTrack(index = 0, language = "pt", label = "Português (Signs)", isForced = false),
+            subtitleTrack(index = 1, language = "en", label = "English", isForced = false),
+        )
+        assertEquals(
+            1,
+            findPreferredSubtitleTrackIndex(tracks, listOf("pt", "en"), SubtitleAutoSelectionMode.NORMAL_ONLY),
+        )
+    }
+
+    @Test
+    fun addonSubtitleNonDefaultClassification() {
+        val signs = AddonSubtitle(
+            id = "s1", url = "https://example.com/s1.srt", language = "en",
+            display = "English Signs & Songs", addonName = "Addon",
+        )
+        val normal = AddonSubtitle(
+            id = "s2", url = "https://example.com/s2.srt", language = "en",
+            display = "English", addonName = "Addon",
+        )
+        assertEquals(true, addonSubtitleIsNonDefault(signs))
+        assertEquals(true, addonSubtitleIsForced(signs))
+        assertEquals(false, addonSubtitleIsNonDefault(normal))
+    }
+
+    @Test
+    fun startupTimeoutNormalizationKeepsOffAndClamps() {
+        assertEquals(0, normalizeSourceStartupTimeoutSeconds(0))
+        assertEquals(0, normalizeSourceStartupTimeoutSeconds(-5))
+        assertEquals(5, normalizeSourceStartupTimeoutSeconds(3))
+        assertEquals(20, normalizeSourceStartupTimeoutSeconds(20))
+        assertEquals(45, normalizeSourceStartupTimeoutSeconds(60))
+        assertEquals(20, DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS)
+    }
+
     private fun addonSubtitle(
         id: String,
         language: String,

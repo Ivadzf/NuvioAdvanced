@@ -159,8 +159,10 @@ class PlayerSourceFallbackTest {
     }
 
     @Test
-    fun startupTimeoutOnlyFallsBackForAutoSelectedSource() {
-        assertFalse(runtime(autoSelected = false).tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
+    fun startupTimeoutFallsBackForManualAndAutoSelectedSource() {
+        // Origin PR#652: fonte pendurada sem comecar troca tenha sido
+        // escolhida na mao ou automaticamente (contagem/cancelar na tela).
+        assertTrue(runtime(autoSelected = false).tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
         assertTrue(runtime(autoSelected = true).tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
     }
 
@@ -276,9 +278,8 @@ class PlayerSourceFallbackTest {
 
         assertNull(runtime.autoSelectedSourceUrl)
         assertEquals(0, runtime.sourceFallbackAttempts)
-        // Erro duro ainda troca; so o relogio de abertura nao vale pra ele.
-        assertFalse(runtime.tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
-        assertTrue(runtime.tryFallbackToNextSourceAfterError("HTTP 404"))
+        // Erro duro e relogio de abertura trocam tambem no episodio escolhido.
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("slow", startupTimeout = true))
     }
 
     private fun settings() = PlayerSettingsUiState(

@@ -44,6 +44,9 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_buffering_notice_switch
 import nuvio.composeapp.generated.resources.player_buffering_notice_title
+import nuvio.composeapp.generated.resources.player_startup_timeout_cancel
+import nuvio.composeapp.generated.resources.player_startup_timeout_countdown
+import nuvio.composeapp.generated.resources.player_startup_timeout_switch_now
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -283,6 +286,90 @@ internal fun PlayerScreenRuntime.BufferingNotice(modifier: Modifier = Modifier) 
                     .clip(shape)
                     .background(tokens.colors.accent)
                     .clickable { acceptBufferingNotice() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/** Cancela a troca por relogio de abertura so pra fonte atual nesta tentativa. */
+internal fun PlayerScreenRuntime.cancelStartupTimeoutSwitch() {
+    startupTimeoutCancelledForUrl = activeSourceUrl
+    startupTimeoutCountdownSeconds = null
+}
+
+/** Pede a troca imediata; o relogio no Effects dispara o fallback existente. */
+internal fun PlayerScreenRuntime.switchSourceNowFromStartupTimeout() {
+    startupTimeoutSwitchNowRequested = true
+    startupTimeoutCountdownSeconds = null
+}
+
+/**
+ * Origin PR#652: contagem dos ultimos segundos antes de trocar uma fonte que
+ * nao comecou, com cancelar (fica nesta fonte) e trocar ja. O relogio e a
+ * troca moram no Effects/fallback; aqui e so o aviso.
+ */
+@Composable
+internal fun PlayerScreenRuntime.StartupTimeoutNotice(modifier: Modifier = Modifier) {
+    val remainingSeconds = startupTimeoutCountdownSeconds ?: return
+    if (initialLoadCompleted || playbackSnapshot.isPlaying || errorMessage != null) return
+    val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(999.dp)
+    AnimatedVisibility(
+        visible = true,
+        modifier = modifier,
+        enter = fadeIn() + slideInVertically { -it / 2 },
+        exit = fadeOut() + slideOutVertically { -it / 2 },
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .clip(shape)
+                .ambientLiquidGlass(
+                    shape = shape,
+                    tint = Color(0xFF17171A).copy(alpha = 0.72f),
+                    fallback = Color(0xFF17171A).copy(alpha = 0.94f),
+                    blurRadius = 24.dp,
+                    refractionHeight = 10.dp,
+                    refractionAmount = 14.dp,
+                )
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = 0.1f),
+                    shape = shape,
+                )
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    Res.string.player_startup_timeout_countdown,
+                    remainingSeconds,
+                ),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(Res.string.player_startup_timeout_cancel),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(shape)
+                    .clickable { cancelStartupTimeoutSwitch() }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+            Text(
+                text = stringResource(Res.string.player_startup_timeout_switch_now),
+                color = tokens.colors.onAccent,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(shape)
+                    .background(tokens.colors.accent)
+                    .clickable { switchSourceNowFromStartupTimeout() }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
