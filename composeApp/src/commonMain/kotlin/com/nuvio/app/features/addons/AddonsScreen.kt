@@ -67,6 +67,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.*
+import com.nuvio.app.features.search.AddonSearchSettingsRepository
 import com.nuvio.app.features.usenet.UsenetNoticeDialog
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.UsenetSourceConfiguration
@@ -645,6 +646,45 @@ private fun InstalledAddonCard(
                 isRefreshing = addon.isRefreshing,
                 onTestNowClick = onRefreshClick,
             )
+
+            if (manifest != null && manifest.catalogs.any { catalog ->
+                    catalog.extra.any { property -> property.name == "search" }
+                }
+            ) {
+                val excludedFromSearch by AddonSearchSettingsRepository.excludedManifestUrls
+                    .collectAsStateWithLifecycle()
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.addons_search_participation),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(Res.string.addons_search_participation_description),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = addon.manifestUrl !in excludedFromSearch,
+                        onCheckedChange = { included ->
+                            AddonSearchSettingsRepository.setIncludedInSearch(addon.manifestUrl, included)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                        ),
+                    )
+                }
+            }
 
             when {
                 addon.isRefreshing -> {

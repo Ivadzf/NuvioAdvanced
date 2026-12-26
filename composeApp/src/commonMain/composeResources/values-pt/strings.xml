@@ -41,6 +41,8 @@
     <string name="addons_badge_catalogs">%1$d catálogos</string>
     <string name="addons_badge_configurable">Configurável</string>
     <string name="addons_badge_disabled">Desativado</string>
+    <string name="addons_search_participation">Mostrar na pesquisa</string>
+    <string name="addons_search_participation_description">Desligado, este addon não cria resultados na pesquisa. Catálogos, streams e TV ao vivo continuam a funcionar.</string>
     <string name="addons_badge_refreshing">A atualizar</string>
     <string name="addons_badge_resources">%1$d recursos</string>
     <string name="addons_badge_unavailable">Indisponível</string>

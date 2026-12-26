@@ -89,7 +89,9 @@ object SearchRepository {
         val enabledAddons = addons.enabledAddons()
         val hasPendingAddonManifests = enabledAddons.hasPendingEnabledManifests()
         val addonManifestErrorMessage = enabledAddons.firstEnabledManifestError()
-        val activeAddons = enabledAddons.filter { it.manifest != null }
+        val manifestAddons = enabledAddons.filter { it.manifest != null }
+        val activeAddons = manifestAddons
+            .filter { addon -> AddonSearchSettingsRepository.isIncludedInSearch(addon.manifestUrl) }
         val serverSearches = ServerCatalog.searchTargets()
         if (activeAddons.isEmpty() && serverSearches.isEmpty()) {
             activeJob?.cancel()
@@ -99,6 +101,7 @@ object SearchRepository {
                 emptyStateReason = when {
                     hasPendingAddonManifests -> null
                     addonManifestErrorMessage != null -> SearchEmptyStateReason.RequestFailed
+                    manifestAddons.isNotEmpty() -> SearchEmptyStateReason.NoSearchCatalogs
                     else -> SearchEmptyStateReason.NoActiveAddons
                 },
                 errorMessage = addonManifestErrorMessage,

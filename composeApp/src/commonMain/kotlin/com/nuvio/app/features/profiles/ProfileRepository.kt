@@ -34,6 +34,7 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SubtitleDevicePreferencesRepository
 import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.search.AddonSearchSettingsRepository
 import com.nuvio.app.features.search.SearchHistoryRepository
 import com.nuvio.app.features.search.SearchRepository
 import com.nuvio.app.features.servers.ServerRepository
@@ -229,6 +230,7 @@ object ProfileRepository {
         profileStep("P2pSettingsRepository") { P2pSettingsRepository.onProfileChanged() }
         profileStep("UsenetRepository") { UsenetRepository.onProfileChanged() }
         profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }
+        profileStep("AddonSearchSettingsRepository") { AddonSearchSettingsRepository.onProfileChanged() }
         profileStep("HomeRepository") { HomeRepository.clear() }
         profileStep("MetaScreenSettingsRepository") { MetaScreenSettingsRepository.onProfileChanged() }
         profileStep("EpisodeShuffleRepository") { com.nuvio.app.features.shuffle.EpisodeShuffleRepository.onProfileChanged() }

@@ -55,5 +55,8 @@
 // candidato melhor provado (lista e autoplay) e Xtream Sob demanda
 // tolerante a category_ids array e catalogo gigante truncado no teto
 // de leitura (salva itens completos). MARKETING_VERSION stays 1.0.1.
-CURRENT_PROJECT_VERSION=10014
+// 10015: desativar addon na busca por perfil (issue #1): toggle no card
+// do addon, padrao todos participando, catalogo/streams/TV intactos.
+// MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10015
 MARKETING_VERSION=1.0.1
