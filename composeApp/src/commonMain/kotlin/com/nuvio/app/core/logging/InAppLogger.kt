@@ -376,7 +376,10 @@ object InAppLogger {
      */
     private fun parsePersistedEntries(lines: List<String>): List<InAppLogEntry> {
         val entries = mutableListOf<InAppLogEntry>()
-        for (raw in lines) {
+        for (stored in lines) {
+            // Re-redige na leitura: linha gravada por versao anterior a
+            // uma correcao de redacao nao volta com segredo.
+            val raw = InAppLogRedaction.redact(stored)
             val match = persistedLineRegex.matchEntire(raw)
             if (match != null) {
                 val (timestamp, levelLabel, tag, message) = match.destructured

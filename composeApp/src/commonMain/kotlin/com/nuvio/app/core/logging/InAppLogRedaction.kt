@@ -9,7 +9,9 @@ package com.nuvio.app.core.logging
  * chave (TMDB/tracker), URL de playlist com credencial, MAC, conta/e-mail
  * nem config de addon embutida no caminho da URL (o padrao
  * host/<config base64>/manifest.json e host/c/<codigo>/manifest.json:
- * a config carrega chave/conta do addon e nao pode ir pro log).
+ * a config carrega chave/conta do addon e nao pode ir pro log), nem
+ * chave de debrid no meio do caminho (sort=quality|torbox=<chave>,
+ * /resolve/realdebrid/<chave>/...).
  *
  * O que sobra e o que diagnostica: esquema + host (sem IP), nome do
  * addon (campo separado na linha), caminho sem credencial/config
@@ -32,7 +34,7 @@ internal object InAppLogRedaction {
 
     // chave=valor / chave: valor com nome sensivel.
     private val sensitivePairRegex = Regex(
-        """(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|pwd|secret|client[_-]?secret|private[_-]?key|authorization|cookie|session|username|user[_-]?name|mac[_-]?address|mac|account|email|e-mail|config|configure|cfg|credential|credentials)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&\]]+)""",
+        """(?i)\b(api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|pwd|senha|secret|client[_-]?secret|private[_-]?key|authorization|cookie|session|username|user[_-]?name|usuario|mac[_-]?address|mac|account|email|e-mail|config|configure|cfg|credential|credentials|debrid[_-]?key|passkey|signature|torbox|realdebrid|alldebrid|premiumize|debridlink|offcloud|putio|easydebrid|[a-z0-9]+[_-](?:key|token|secret))\b(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&\]|/<>]+)""",
     )
 
     private val bearerRegex = Regex("""(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+""")
@@ -106,7 +108,7 @@ internal object InAppLogRedaction {
             val slashIndex = rest.indexOf('/')
             val authority = if (slashIndex >= 0) rest.take(slashIndex) else rest
             val path = if (slashIndex >= 0) rest.drop(slashIndex) else ""
-            val hostPort = authority.substringAfter('@')
+            val hostPort = authority.substringAfterLast('@')
             val (host, port) = splitHostPort(hostPort)
             buildString {
                 append(scheme)
@@ -145,7 +147,7 @@ internal object InAppLogRedaction {
         if (slashIndex < 0) return withoutQuery
         val authority = withoutQuery.take(slashIndex)
         val path = withoutQuery.drop(slashIndex)
-        val hostPort = authority.substringAfter('@')
+        val hostPort = authority.substringAfterLast('@')
         val (host, port) = splitHostPort(hostPort)
         return buildString {
             append(safeHost(host))
@@ -182,6 +184,11 @@ internal object InAppLogRedaction {
         if (path.isEmpty()) return path
         val segments = path.split('/')
         val redacted = segments.mapIndexed { index, segment ->
+            // Par nomeado no meio do caminho (sort=quality|torbox=KEY):
+            // so o valor sensivel sai, o resto do segmento fica legivel.
+            // Antes de manifest/stream o segmento inteiro continua saindo
+            // como config (isConfigBeforeEndpoint), sem afrouxar.
+            val namedPairs = redactSensitiveNamedPairs(segment)
             when {
                 segment.isEmpty() || segment == REDACTED -> segment
                 // Xtream: /live|movie|series|timeshift/<usuario>/<senha>/...
@@ -193,11 +200,82 @@ internal object InAppLogRedaction {
                 // Config logo antes do endpoint do addon:
                 // host/<config>/manifest.json, host/<config>/stream/...
                 isConfigBeforeEndpoint(index, segment, segments) -> REDACTED
+                namedPairs != null -> namedPairs
                 looksLikeOpaqueSegment(segment) -> REDACTED
                 else -> segment
             }
         }
         return redacted.joinToString("/")
+    }
+
+    /**
+     * Segmento com pares nome=valor separados por |, & ou %7C (pipe
+     * urlencoded, comum em config de addon): mascara o valor dos nomes
+     * sensiveis (debrid, *key, token...) e mantem os demais pares.
+     * Devolve null se nenhum nome sensivel aparece.
+     */
+    private fun redactSensitiveNamedPairs(segment: String): String? {
+        if ('=' !in segment) return null
+        val parts = mutableListOf<String>()
+        val separators = mutableListOf<String>()
+        var start = 0
+        var index = 0
+        while (index < segment.length) {
+            val separator = when {
+                segment[index] == '|' || segment[index] == '&' -> segment[index].toString()
+                segment.startsWith("%7C", index, ignoreCase = true) -> segment.substring(index, index + 3)
+                else -> null
+            }
+            if (separator == null) {
+                index++
+            } else {
+                parts += segment.substring(start, index)
+                separators += separator
+                index += separator.length
+                start = index
+            }
+        }
+        parts += segment.substring(start)
+
+        var changed = false
+        val redactedParts = parts.map { part ->
+            val equals = part.indexOf('=')
+            when {
+                equals <= 0 ->
+                    if (looksLikeOpaqueSegment(part)) {
+                        changed = true
+                        REDACTED
+                    } else {
+                        part
+                    }
+                // Nome sensivel sai sempre; valor opaco de nome qualquer
+                // tambem (nao afrouxar o que o segmento inteiro escondia).
+                isSensitivePairName(part.substring(0, equals)) ||
+                    looksLikeOpaqueSegment(part.substring(equals + 1)) -> {
+                    changed = true
+                    part.substring(0, equals) + "=" + REDACTED
+                }
+                else -> part
+            }
+        }
+        if (!changed) return null
+        return buildString {
+            redactedParts.forEachIndexed { partIndex, part ->
+                if (partIndex > 0) append(separators[partIndex - 1])
+                append(part)
+            }
+        }
+    }
+
+    private fun isSensitivePairName(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower in DEBRID_PROVIDERS ||
+            lower in SENSITIVE_PAIR_KEYS ||
+            lower in SENSITIVE_PREFIXES ||
+            lower in setOf("passkey", "signature", "senha", "usuario", "debridkey") ||
+            lower.endsWith("_key") || lower.endsWith("-key") ||
+            lower.endsWith("_token") || lower.endsWith("-token") ||
+            lower.endsWith("_secret") || lower.endsWith("-secret")
     }
 
     private fun isXtreamCredential(index: Int, segments: List<String>): Boolean {
@@ -332,11 +410,21 @@ internal object InAppLogRedaction {
 
     private val XTREAM_KINDS = setOf("live", "movie", "series", "timeshift")
 
+    // Servicos de debrid cuja chave costuma ir no caminho do link do
+    // addon: /resolve/realdebrid/<chave>/..., sort=quality|torbox=<chave>.
+    private val DEBRID_PROVIDERS = setOf(
+        "torbox", "realdebrid", "alldebrid", "premiumize", "debridlink",
+        "offcloud", "putio", "easydebrid",
+    )
+
     private val SENSITIVE_PREFIXES = setOf(
         "c", "config", "configure", "cfg", "token", "auth", "key", "apikey",
         "api-key", "secret", "session", "account", "user", "username",
         "password", "passwd", "pass", "private", "credential", "credentials",
         "access", "code", "invite", "share",
+        // Depois de /<debrid>/ (inclusive /resolve/<debrid>/) vem a chave.
+        "torbox", "realdebrid", "alldebrid", "premiumize", "debridlink",
+        "offcloud", "putio", "easydebrid",
     )
 
     private val SENSITIVE_PAIR_KEYS = setOf(
