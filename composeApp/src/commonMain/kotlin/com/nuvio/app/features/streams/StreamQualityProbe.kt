@@ -93,6 +93,19 @@ internal object StreamQualityProbe {
         return _bitrates.value[url]
     }
 
+    /**
+     * Sondado e falhou (sem prova registrada): na sondagem precisa essa
+     * fonte não volta a ser tentada na mesma sessão nem mantém o topo
+     * pela qualidade declarada — o ranking a rebaixa (ver
+     * SmartStreamRanking.rankForAutoPlay). Provou qualidade sem medir
+     * bitrate não é falha: resultado não-nulo.
+     */
+    fun probeFailed(stream: StreamItem): Boolean {
+        val url = stream.playableDirectUrl ?: return false
+        val results = _results.value
+        return results.containsKey(url) && results[url] == null
+    }
+
     fun isProbed(stream: StreamItem): Boolean {
         val url = stream.playableDirectUrl ?: return false
         return _results.value.containsKey(url)
@@ -206,7 +219,10 @@ internal object StreamQualityProbe {
             }
         }
         toProbe.forEach { (stream, url) ->
-            scope.launch { probeAndRecord(stream, url) }
+            // Precisa é uma tentativa só: repetir fonte que já falhou
+            // (Veyra Cinema 3x no celular, 2026-12-26) só atrasa o play;
+            // quem falhou é rebaixado no ranking, não tentado de novo.
+            scope.launch { probeAndRecord(stream, url, retryOnFailure = false) }
         }
         val deadlineMark = TimeSource.Monotonic.markNow()
         var lastDone = -1
@@ -223,14 +239,18 @@ internal object StreamQualityProbe {
         }
     }
 
-    private suspend fun probeAndRecord(stream: StreamItem, url: String) {
+    private suspend fun probeAndRecord(
+        stream: StreamItem,
+        url: String,
+        retryOnFailure: Boolean = true,
+    ) {
         var outcome: ProbeOutcome = ProbeOutcome.Failed("erro")
         try {
             semaphore.withPermit {
                 val client = createApiHttpClient()
                 try {
                     outcome = attempt(client, stream, url)
-                    if (outcome is ProbeOutcome.Failed && outcome.retryable) {
+                    if (retryOnFailure && outcome is ProbeOutcome.Failed && outcome.retryable) {
                         val measuredBeforeRetry = outcome.measuredMbps
                         delay(RETRY_DELAY_MS)
                         val retried = attempt(client, stream, url)

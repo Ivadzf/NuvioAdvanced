@@ -11,4 +11,5 @@
     <string name="precise_probe_description">Before automatic playback starts, measures the real quality and bitrate of up to 8 top sources (up to 15 seconds, cancellable). The measured bitrate counts for the connection cap. Off keeps the current behaviour.</string>
     <string name="precise_probe_progress">Measuring real quality… %1$d of %2$d sources</string>
     <string name="precise_probe_skip">Use the best one now</string>
+    <string name="precise_probe_weak_fallback">The better sources did not respond — playing the best one left</string>
 </resources>

@@ -313,4 +313,6 @@ data class StreamAutoPlayEvaluation(
     /** Escolhida passa do teto de Mbps do perfil: toca, mas avisa. */
     val capExceeded: Boolean = false,
     val capMbps: Double? = null,
+    /** Só restou fonte fraca após a sondagem precisa: toca, mas avisa. */
+    val weakFallback: Boolean = false,
 )

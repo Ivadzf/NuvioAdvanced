@@ -427,6 +427,7 @@ object StreamsRepository {
                     onlyHiddenSources = ranking.onlyHidden && ready.isNotEmpty(),
                     capExceeded = ranking.capExceeded,
                     capMbps = ranking.capMbps,
+                    weakFallback = ranking.weakFallback,
                 )
             }
 
@@ -485,6 +486,13 @@ object StreamsRepository {
                                 Res.string.autoplay_connection_cap_exceeded,
                                 formatAutoPlayCapMbps(exceededCap),
                             ),
+                        )
+                    }
+                }
+                if (evaluation.stream != null && evaluation.weakFallback) {
+                    scope.launch {
+                        NuvioToastController.show(
+                            getString(Res.string.precise_probe_weak_fallback),
                         )
                     }
                 }

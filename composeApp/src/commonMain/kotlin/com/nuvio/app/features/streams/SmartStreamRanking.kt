@@ -13,6 +13,12 @@ internal data class SmartRankedStream(
     val compatibility: StreamCompatibility = StreamCompatibility.NONE,
     /** Transporte/seeds ja resolvidos; so preenchido com ordem personalizada. */
     val transport: StreamTransport? = null,
+    /**
+     * Falhou na sondagem precisa (ou é do mesmo addon de quem falhou e
+     * não provou nada): rebaixada na escolha automática, nunca tentada
+     * de novo na mesma sessão antes de candidato distinto.
+     */
+    val probeFailed: Boolean = false,
 )
 
 internal data class SmartAutoPlayRanking(
@@ -28,6 +34,12 @@ internal data class SmartAutoPlayRanking(
      * e quem chama avisa a pessoa.
      */
     val capExceeded: Boolean = false,
+    /**
+     * Só restou fonte fraca (480p ou menos, ou a própria que falhou na
+     * sondagem) depois de rebaixar quem falhou: toca do mesmo jeito,
+     * mas quem chama avisa em vez de cair em 480p qualquer calado.
+     */
+    val weakFallback: Boolean = false,
 )
 
 internal sealed interface SmartReason {
@@ -525,6 +537,14 @@ internal object SmartStreamRanking {
         if (!settings.hasCustomOrder) {
             cmp = cmp.thenByDescending { audioTier(it.info, target.languages) }
         }
+        if (settings.preciseProbeBeforeAutoPlay) {
+            // Quem falhou na sondagem precisa (ou é do mesmo addon de
+            // quem falhou, sem prova própria) vai pra trás de qualquer
+            // candidato distinto não tentado/provado, dentro do grupo
+            // de áudio: qualidade declarada não segura o topo de fonte
+            // que já provou não responder.
+            cmp = cmp.thenByDescending { !it.probeFailed }
+        }
         cmp = if (noneFitsCap) {
             cmp.thenBy { estimatedStreamMbps(it.info, runtimeSeconds) ?: Double.MAX_VALUE }
         } else {
@@ -568,6 +588,16 @@ internal object SmartStreamRanking {
             if (preferredLanguages == null) base else base.copy(languages = preferredLanguages)
         }
         val capMbps = effectiveAutoPlayCapMbps(settings, measuredMbps)
+        // Addons com fonte que falhou na sondagem precisa: as outras
+        // fontes deles sem prova própria também rebaixam (era o Veyra
+        // Cinema tentado 3x, variante atrás de variante, 2026-12-26).
+        val probeFailedAddons = if (settings.preciseProbeBeforeAutoPlay) {
+            streams.filter { StreamQualityProbe.probeFailed(it) }
+                .map { it.addonName }
+                .toSet()
+        } else {
+            emptySet()
+        }
         val candidates = streams
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
@@ -581,6 +611,10 @@ internal object SmartStreamRanking {
                     stream, info, score(info, device, target, runtime) + bingeBonus, index,
                     stream.compatibility(info),
                     transport = if (settings.hasCustomOrder) stream.transport() else null,
+                    probeFailed = settings.preciseProbeBeforeAutoPlay &&
+                        StreamQualityProbe.verifiedLines(stream) == null &&
+                        (StreamQualityProbe.probeFailed(stream) ||
+                            stream.addonName in probeFailedAddons),
                 )
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
@@ -606,12 +640,20 @@ internal object SmartStreamRanking {
             best.compatibility != StreamCompatibility.WONT_PLAY &&
             best.info.instant == SmartInstant.YES &&
             (best.info.effectiveLines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
+        val weakFallback = settings.preciseProbeBeforeAutoPlay && best != null &&
+            (best.probeFailed ||
+                ((best.info.effectiveLines ?: Int.MAX_VALUE) <= 480 &&
+                    pool.any { candidate ->
+                        candidate.probeFailed &&
+                            (candidate.info.effectiveLines ?: 0) > 480
+                    }))
         return SmartAutoPlayRanking(
             ranked = ranked,
             goodEnough = goodEnough,
             onlyHidden = onlyHidden,
             capMbps = capMbps,
             capExceeded = capExceeded,
+            weakFallback = weakFallback,
         )
     }
 

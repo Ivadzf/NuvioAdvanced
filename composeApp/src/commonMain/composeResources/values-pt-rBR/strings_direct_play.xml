@@ -11,4 +11,5 @@
     <string name="precise_probe_description">Antes de reproduzir automaticamente, mede a qualidade e o bitrate reais de até 8 fontes do topo (até 15 segundos, dá pra cancelar). O bitrate medido vale pro teto da conexão. Desligado mantém o comportamento atual.</string>
     <string name="precise_probe_progress">Medindo qualidade real… %1$d de %2$d fontes</string>
     <string name="precise_probe_skip">Usar a melhor agora</string>
+    <string name="precise_probe_weak_fallback">As melhores fontes não responderam — tocando a melhor que restou</string>
 </resources>
