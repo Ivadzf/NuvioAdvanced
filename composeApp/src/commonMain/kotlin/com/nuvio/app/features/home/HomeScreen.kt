@@ -66,7 +66,10 @@ import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomP
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.tracking.RewatchRunPosition
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.details.MoreLikeThisSource
 import com.nuvio.app.features.tmdb.TmdbKeyNoticeHost
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watched.WatchedItem
@@ -393,6 +396,38 @@ fun HomeScreen(
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    // Fileiras "Para você": só com chave TMDB pessoal do perfil (sem chave,
+    // sem fileira; o aviso de primeira vez já é o TmdbKeyNoticeHost acima).
+    // No modo infantil somem, como as coleções.
+    val tmdbSettings by remember {
+        TmdbSettingsRepository.snapshot()
+        TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val forYouSeeds = remember(watchedUiState.items, watchProgressUiState.entries) {
+        homeForYouSeeds(watched = watchedUiState.items, progress = watchProgressUiState.entries)
+    }
+    val forYouExcludedIds = remember(watchedUiState.items, watchProgressUiState.entries) {
+        buildSet {
+            watchedUiState.items.forEach { add(it.id.trim()) }
+            watchProgressUiState.entries.forEach { add(it.parentMetaId.trim()) }
+        }
+    }
+    val forYouSeedKey = remember(forYouSeeds) {
+        forYouSeeds.take(6).joinToString(",") { "${it.type}:${it.id}" }
+    }
+    var forYouRows by remember(activeProfileId) { mutableStateOf<List<HomeForYouRow>>(emptyList()) }
+    LaunchedEffect(activeProfileId, tmdbSettings, forYouSeedKey, kidsState.isActive) {
+        forYouRows = if (kidsState.isActive || !homeForYouEnabled(tmdbSettings)) {
+            emptyList()
+        } else {
+            HomeForYouRepository.load(
+                profileId = activeProfileId,
+                settings = tmdbSettings,
+                seeds = forYouSeeds,
+                excludedIds = forYouExcludedIds,
+            )
+        }
+    }
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
     var hasUserScrolledContinueWatching by remember(activeProfileId) { mutableStateOf(false) }
     var hasUserScrolledUpcoming by remember(activeProfileId) { mutableStateOf(false) }
@@ -1090,7 +1125,8 @@ fun HomeScreen(
             item.isCollection && collectionsMap[item.key] != null
         }
     }
-    val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows
+    val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows ||
+        forYouRows.isNotEmpty()
     val showHeroSlot = shouldShowHomeHeroSlot(
         heroEnabled = homeSettingsUiState.heroEnabled,
         hasHeroItems = homeUiState.heroItems.isNotEmpty(),
@@ -1105,7 +1141,8 @@ fun HomeScreen(
         addonManifestsLoading = addonManifestsLoading,
         homeCatalogLoading = homeUiState.isLoading,
     )
-    val showNoSources = !hasActiveAddons && !hasServerLibraries && !hasRenderableCollectionRows
+    val showNoSources = !hasActiveAddons && !hasServerLibraries && !hasRenderableCollectionRows &&
+        forYouRows.isEmpty()
     var heroArtworkSettled by remember { mutableStateOf(false) }
     var heroArtworkWaitElapsed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1304,7 +1341,7 @@ fun HomeScreen(
 
                     homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
                         (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
-                        !hasRenderableCollectionRows -> {
+                        !hasRenderableCollectionRows && forYouRows.isEmpty() -> {
                         item {
                             val loadFailed = !homeUiState.errorMessage.isNullOrBlank()
                             if (networkStatusUiState.isOfflineLike && loadFailed) {
@@ -1356,6 +1393,41 @@ fun HomeScreen(
                             onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
+
+                        forYouRows.forEach { row ->
+                            item(
+                                key = "home_for_you_${row.seed.type}:${row.seed.id}",
+                                contentType = HOME_CATALOG_ROW_CONTENT_TYPE,
+                            ) {
+                                HomeCatalogRowSection(
+                                    section = HomeCatalogSection(
+                                        key = "home_for_you_${row.seed.type}:${row.seed.id}",
+                                        title = stringResource(
+                                            Res.string.home_for_you_because_you_watched,
+                                            row.seed.name,
+                                        ),
+                                        subtitle = "",
+                                        addonName = "TMDB",
+                                        target = CatalogTarget.MoreLikeThis(
+                                            itemId = row.seed.id,
+                                            itemType = row.seed.type,
+                                            source = MoreLikeThisSource.TMDB,
+                                        ),
+                                        items = row.items,
+                                        availableItemCount = row.items.size,
+                                        hasMore = false,
+                                    ),
+                                    entries = row.items,
+                                    modifier = Modifier.padding(bottom = 12.dp),
+                                    sectionPadding = homeSectionPadding,
+                                    onViewAllClick = null,
+                                    watchedKeys = watchedUiState.watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    onPosterClick = onPosterClick,
+                                    onPosterLongClick = onPosterLongClick,
+                                )
+                            }
+                        }
 
                         keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                             val settingsItem = keyedSettingsItem.value

@@ -1335,6 +1335,8 @@
     <string name="settings_tmdb_module_episodes_description">Títulos de episódios, resumos, miniaturas e duração do TMDB</string>
     <string name="settings_tmdb_module_more_like_this">Mais semelhante a isto</string>
     <string name="settings_tmdb_module_more_like_this_description">Fundos de recomendações do TMDB na página de detalhes</string>
+    <string name="settings_tmdb_module_for_you">Linhas Para si</string>
+    <string name="settings_tmdb_module_for_you_description">Recomendações do TMDB no Início, com base no que este perfil viu. Só com a sua própria chave da API do TMDB.</string>
     <string name="settings_tmdb_module_networks">Canais</string>
     <string name="settings_tmdb_module_networks_description">Canais com logótipos do TMDB</string>
     <string name="settings_tmdb_module_production_companies">Produções</string>
@@ -1646,6 +1648,7 @@
     <string name="home_empty_no_active_addons_message">Ativa ou adiciona uma extensão para ver catálogos no Início.</string>
     <string name="home_empty_no_rows_message">As tuas extensões ativadas não fornecem catálogos que possam ser mostrados no Início.</string>
     <string name="home_empty_no_rows_title">Sem conteúdos disponíveis no Início</string>
+    <string name="home_for_you_because_you_watched">Porque viu %1$s</string>
     <string name="home_load_failed_title">Não foi possível carregar o Início</string>
     <string name="home_view_details">Ver detalhes</string>
     <string name="meta_section_actions_description">Controlos de reprodução e gravação.</string>

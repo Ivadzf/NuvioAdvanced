@@ -31,6 +31,7 @@ object TmdbSettingsRepository {
     private var useSeasonPosters = true
     private var useMoreLikeThis = true
     private var useCollections = true
+    private var useForYouRows = true
     private var titleLanguage = TmdbTitleLanguage.APP
     private var keyNoticeSeen = false
 
@@ -188,6 +189,13 @@ object TmdbSettingsRepository {
         persist = TmdbSettingsStorage::saveUseCollections,
     )
 
+    fun setUseForYouRows(value: Boolean) = setBoolean(
+        current = useForYouRows,
+        next = value,
+        update = { useForYouRows = it },
+        persist = TmdbSettingsStorage::saveUseForYouRows,
+    )
+
     fun setTitleLanguage(value: TmdbTitleLanguage) {
         ensureLoaded()
         if (titleLanguage == value) return
@@ -247,6 +255,7 @@ object TmdbSettingsRepository {
         useSeasonPosters = TmdbSettingsStorage.loadUseSeasonPosters() ?: true
         useMoreLikeThis = TmdbSettingsStorage.loadUseMoreLikeThis() ?: true
         useCollections = TmdbSettingsStorage.loadUseCollections() ?: true
+        useForYouRows = TmdbSettingsStorage.loadUseForYouRows() ?: true
         titleLanguage = TmdbTitleLanguage.fromStorageId(TmdbSettingsStorage.loadTitleLanguage())
         publish()
         if (wasLoaded && previousApiKey != apiKey) {
@@ -274,6 +283,7 @@ object TmdbSettingsRepository {
             useSeasonPosters = useSeasonPosters,
             useMoreLikeThis = useMoreLikeThis,
             useCollections = useCollections,
+            useForYouRows = useForYouRows,
             titleLanguage = titleLanguage,
         )
     }

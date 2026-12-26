@@ -16,6 +16,7 @@ data class TmdbSettings(
     val useSeasonPosters: Boolean = true,
     val useMoreLikeThis: Boolean = true,
     val useCollections: Boolean = true,
+    val useForYouRows: Boolean = true,
     val titleLanguage: TmdbTitleLanguage = TmdbTitleLanguage.APP,
 )
 

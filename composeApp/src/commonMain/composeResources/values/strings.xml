@@ -1647,6 +1647,8 @@
     <string name="settings_omdb_enter_api_key">Key from omdbapi.com/apikey.aspx to retrieve IMDb ratings per episode.</string>
     <string name="settings_tmdb_module_more_like_this">More Like This</string>
     <string name="settings_tmdb_module_more_like_this_description">TMDB recommendation backdrops on detail page</string>
+    <string name="settings_tmdb_module_for_you">For You rows</string>
+    <string name="settings_tmdb_module_for_you_description">TMDB recommendations on Home, based on what this profile watched. Only with your own TMDB API key.</string>
     <string name="settings_tmdb_module_networks">Networks</string>
     <string name="settings_tmdb_module_networks_description">Networks with logos from TMDB</string>
     <string name="settings_tmdb_module_production_companies">Productions</string>
@@ -1995,6 +1997,7 @@
     <string name="home_empty_no_active_addons_message">Enable or add an addon to see catalogs on Home.</string>
     <string name="home_empty_no_rows_message">Your enabled addons do not provide catalogs that can be shown on Home.</string>
     <string name="home_empty_no_rows_title">No Home content available</string>
+    <string name="home_for_you_because_you_watched">Because you watched %1$s</string>
     <string name="home_load_failed_title">Couldn’t load Home</string>
     <string name="home_view_details">View Details</string>
     <string name="meta_section_actions_description">Play and save controls.</string>
