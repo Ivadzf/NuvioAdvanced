@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,7 +71,9 @@ object DownloadsRepository {
                 lastAllowMobile = allowMobile
                 if (!networkAllowed || becameWifiOnly || (ruleChanged && DownloadsPlatformDownloader.restartKeepsProgress)) {
                     val runningIds = _uiState.value.items
-                        .filter { it.status == DownloadStatus.Downloading }
+                        // A recording keeps the connection it started on:
+                        // restarting it would lose the live moment.
+                        .filter { it.status == DownloadStatus.Downloading && !it.isRecording }
                         .mapTo(mutableSetOf()) { it.id }
                     setStatus(runningIds, DownloadStatus.Queued)
                 }
@@ -118,7 +121,7 @@ object DownloadsRepository {
         val normalizedVideoId = videoId?.trim().orEmpty()
         if (normalizedVideoId.isBlank()) return null
         return _uiState.value.items.firstOrNull { item ->
-            !item.isClip && item.videoId == normalizedVideoId && item.hasPlayableLocalFile()
+            !item.isClip && !item.isRecording && item.videoId == normalizedVideoId && item.hasPlayableLocalFile()
         }
     }
 
@@ -136,7 +139,7 @@ object DownloadsRepository {
 
         return if (seasonNumber != null && episodeNumber != null) {
             items.firstOrNull { item ->
-                !item.isClip &&
+                !item.isClip && !item.isRecording &&
                     item.parentMetaId == normalizedParentMetaId &&
                     item.seasonNumber == seasonNumber &&
                     item.episodeNumber == episodeNumber &&
@@ -144,7 +147,7 @@ object DownloadsRepository {
             }
         } else {
             items.firstOrNull { item ->
-                !item.isClip &&
+                !item.isClip && !item.isRecording &&
                     item.parentMetaId == normalizedParentMetaId &&
                     item.seasonNumber == null &&
                     item.episodeNumber == null &&
@@ -434,6 +437,185 @@ object DownloadsRepository {
         }
     }
 
+    /** The active recording of [channelId], if this channel is recording now. */
+    fun activeRecordingForChannel(channelId: String): DownloadItem? {
+        ensureLoaded()
+        return _uiState.value.items.firstOrNull { item ->
+            item.isRecording && item.isActive && item.videoId == channelId
+        }
+    }
+
+    fun activeRecordings(): List<DownloadItem> {
+        ensureLoaded()
+        return _uiState.value.items.filter { it.isRecording && it.isActive }
+    }
+
+    /**
+     * Starts recording a live channel now. Same list, notification and
+     * storage gate as downloads, but it starts immediately: queueing a
+     * live recording behind other downloads (or the Wi-Fi-only rule)
+     * would silently miss the moment the person asked to record. The
+     * panel says recording uses the current connection. Refusals are
+     * explicit results, never a silent queue: storage under the 500 MB
+     * gate, this channel already recording, or the concurrent cap.
+     */
+    fun enqueueRecording(
+        channelId: String,
+        channelName: String,
+        programTitle: String?,
+        plannedEndEpochMs: Long?,
+        logo: String?,
+        group: String?,
+        sourceUrl: String,
+        sourceHeaders: Map<String, String>,
+        alternates: List<RecordingAlternateSource>,
+    ): RecordingStartResult {
+        ensureLoaded()
+        val url = sourceUrl.trim()
+        if (liveRecordingSourceKind(url) == LiveRecordingSourceKind.Unsupported) {
+            return RecordingStartResult.Unsupported
+        }
+        if (activeRecordingForChannel(channelId) != null) {
+            return RecordingStartResult.AlreadyRecording
+        }
+        if (activeRecordings().size >= RECORDING_MAX_CONCURRENT) {
+            return RecordingStartResult.LimitReached
+        }
+        if (!hasEnoughFreeSpaceForDownload()) {
+            return RecordingStartResult.StorageLow
+        }
+
+        val now = DownloadsClock.nowEpochMs()
+        val downloadId = nextDownloadId(now)
+        val cleanChannel = channelName.trim().ifBlank { "Live TV" }
+        val cleanProgram = programTitle?.trim()?.takeIf { it.isNotBlank() }
+        val fileName = buildRecordingFileName(
+            channelName = cleanChannel,
+            programTitle = cleanProgram,
+            startedAtEpochMs = now,
+            downloadId = downloadId,
+        )
+        val item = DownloadItem(
+            id = downloadId,
+            contentType = "recording",
+            parentMetaId = "live-recording:$downloadId",
+            parentMetaType = "recording",
+            videoId = channelId,
+            title = cleanProgram ?: cleanChannel,
+            logo = logo,
+            poster = logo,
+            background = null,
+            seasonNumber = null,
+            episodeNumber = null,
+            episodeTitle = null,
+            episodeThumbnail = logo,
+            streamTitle = cleanChannel,
+            streamSubtitle = group,
+            providerName = "Live TV",
+            providerAddonId = null,
+            bingeGroup = null,
+            sourceUrl = url,
+            sourceHeaders = sanitizeRequestHeaders(sourceHeaders),
+            sourceResponseHeaders = emptyMap(),
+            torrentSource = null,
+            subtitleRequests = emptyList(),
+            sourceSubtitles = emptyList(),
+            localFileUri = null,
+            fileName = fileName,
+            status = DownloadStatus.Downloading,
+            downloadedBytes = 0L,
+            totalBytes = null,
+            errorMessage = null,
+            recordingChannelName = cleanChannel,
+            recordingProgramTitle = cleanProgram,
+            recordingStartedAtEpochMs = now,
+            recordingPlannedEndEpochMs = plannedEndEpochMs?.takeIf { it > now },
+            recordingAlternates = alternates
+                .filter { alternate ->
+                    liveRecordingSourceKind(alternate.url) != LiveRecordingSourceKind.Unsupported &&
+                        alternate.url.trim() != url
+                }
+                .distinctBy { it.url.trim() }
+                .map { alternate ->
+                    alternate.copy(
+                        url = alternate.url.trim(),
+                        headers = sanitizeRequestHeaders(alternate.headers),
+                    )
+                },
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        publish(listOf(item) + _uiState.value.items)
+        persist()
+        startDownload(item)
+        return RecordingStartResult.Started
+    }
+
+    /**
+     * Stops a recording and finalizes what was saved as a playable
+     * Completed item. The item stays Downloading until the transfer
+     * confirms the file is closed; cancelling/deleting stays the way
+     * to throw a recording away.
+     */
+    fun stopRecording(downloadId: String) {
+        ensureLoaded()
+        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
+        if (!item.isRecording || !item.isActive) return
+        if (!DownloadsPlatformDownloader.requestStopRecording(item)) {
+            // No live transfer owns it (e.g. restored as Queued): nothing
+            // was recorded in this session, so fail clearly instead of
+            // leaving a recording that never ends.
+            mutateItem(downloadId) { current ->
+                current.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = runBlocking {
+                        getString(Res.string.player_live_record_failed_empty)
+                    },
+                    recordingEndedAtEpochMs = DownloadsClock.nowEpochMs(),
+                    updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                )
+            }
+            advanceDownloadQueue()
+        }
+    }
+
+    /**
+     * Platform notice for a recording already in the list (backup copy
+     * took over, cap hit, stream ended). Only applies while the
+     * repository is loaded; a background job finishing without the UI
+     * leaves the notice on the transfer record, which restore reads.
+     */
+    internal fun applyRecordingNoticeIfLoaded(downloadId: String, notice: String) {
+        if (!hasLoaded) return
+        mutateItem(downloadId) { current ->
+            if (current.isRecording && current.recordingNotice != notice) {
+                current.copy(recordingNotice = notice)
+            } else {
+                current
+            }
+        }
+        persist()
+    }
+
+    internal fun applyRecordingOutcomeIfLoaded(
+        downloadId: String,
+        endedAtEpochMs: Long,
+        notice: String?,
+    ) {
+        if (!hasLoaded) return
+        mutateItem(downloadId) { current ->
+            if (current.isRecording) {
+                current.copy(
+                    recordingEndedAtEpochMs = endedAtEpochMs,
+                    recordingNotice = notice ?: current.recordingNotice,
+                )
+            } else {
+                current
+            }
+        }
+        persist()
+    }
+
     private fun updateOfflineMetadata(
         meta: MetaDetails?, parentMetaId: String, parentMetaType: String, title: String,
         logo: String?, poster: String?, background: String?, videoId: String, episodeTitle: String?,
@@ -483,6 +665,12 @@ object DownloadsRepository {
     }
 
     fun pauseDownload(downloadId: String) {
+        ensureLoaded()
+        val item = _uiState.value.items.firstOrNull { it.id == downloadId }
+        if (item?.isRecording == true) {
+            stopRecording(downloadId)
+            return
+        }
         pauseDownloads(listOf(downloadId))
     }
 
@@ -494,6 +682,10 @@ object DownloadsRepository {
     fun togglePause(downloadId: String) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
+        if (item.isRecording) {
+            if (item.isActive) stopRecording(downloadId)
+            return
+        }
         if (item.isActive) pauseDownload(downloadId) else resumeDownload(downloadId)
     }
 
@@ -507,7 +699,7 @@ object DownloadsRepository {
     private fun pauseActiveDownloadsMatching(predicate: (DownloadItem) -> Boolean) {
         ensureLoaded()
         val current = _uiState.value.items
-        val targets = current.filter { it.isActive && predicate(it) }
+        val targets = current.filter { it.isActive && !it.isRecording && predicate(it) }
         if (targets.isEmpty()) return
         val ids = targets.mapTo(mutableSetOf()) { it.id }
         setStatus(ids, DownloadStatus.Paused)
@@ -660,7 +852,7 @@ object DownloadsRepository {
 
         val queuedNormalized = normalized.map { item ->
             if (item.status == DownloadStatus.Downloading) {
-                if (restorePolicy.canStart(item.showKey, keptDownloading)) {
+                if (item.isRecording || restorePolicy.canStart(item.showKey, keptDownloading)) {
                     keptDownloading += item
                     item
                 } else {
@@ -993,6 +1185,46 @@ private fun buildClipFileName(
         append(downloadId)
         append('.')
         append(clipFileExtension(sourceUrl))
+    }
+}
+
+/**
+ * "Channel - Program 2026-12-26 21-30_<id>.ts" — channel, program and
+ * start time in the name, never anything from the source URL.
+ */
+private fun buildRecordingFileName(
+    channelName: String,
+    programTitle: String?,
+    startedAtEpochMs: Long,
+    downloadId: String,
+): String {
+    val started = kotlin.time.Instant.fromEpochMilliseconds(startedAtEpochMs)
+        .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+    val stamp = buildString {
+        append(started.year.toString().padStart(4, '0'))
+        append('-')
+        append(started.monthNumber.toString().padStart(2, '0'))
+        append('-')
+        append(started.dayOfMonth.toString().padStart(2, '0'))
+        append(' ')
+        append(started.hour.toString().padStart(2, '0'))
+        append('-')
+        append(started.minute.toString().padStart(2, '0'))
+    }
+    val baseTitle = buildString {
+        append(channelName.ifBlank { "Live TV" })
+        if (!programTitle.isNullOrBlank() && programTitle != channelName) {
+            append(" - ")
+            append(programTitle)
+        }
+        append(' ')
+        append(stamp)
+    }
+    return buildString {
+        append(baseTitle.sanitizeFileName().ifBlank { "recording" }.take(92))
+        append('_')
+        append(downloadId)
+        append(".ts")
     }
 }
 

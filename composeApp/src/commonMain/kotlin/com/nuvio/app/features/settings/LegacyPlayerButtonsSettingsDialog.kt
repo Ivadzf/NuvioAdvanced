@@ -51,6 +51,7 @@ internal val LegacyBottomButton.labelRes: StringResource
         LegacyBottomButton.QUALITY -> Res.string.player_toolbar_button_quality
         LegacyBottomButton.SLEEP_TIMER -> Res.string.player_sleep_timer
         LegacyBottomButton.CLIP_DOWNLOAD -> Res.string.player_clip_download
+        LegacyBottomButton.LIVE_RECORD -> Res.string.player_live_record
     }
 
 internal val LegacyTopButton.labelRes: StringResource

@@ -134,16 +134,28 @@ internal actual object DownloadsLiveStatusPlatform {
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .addAction(
                         0,
-                        runBlocking { getString(Res.string.compose_action_pause) },
+                        runBlocking {
+                            getString(
+                                if (item.isRecording) {
+                                    Res.string.player_live_record_stop
+                                } else {
+                                    Res.string.compose_action_pause
+                                },
+                            )
+                        },
                         buildActionPendingIntent(
                             context = context,
-                            action = DownloadsNotificationActionReceiver.actionPause,
+                            action = if (item.isRecording) {
+                                DownloadsNotificationActionReceiver.actionStopRecording
+                            } else {
+                                DownloadsNotificationActionReceiver.actionPause
+                            },
                             downloadId = item.id,
                             fileName = item.fileName,
                         ),
                     )
 
-                val progress = progressPercent(item)
+                val progress = if (item.isRecording) -1 else progressPercent(item)
                 if (progress >= 0) {
                     notificationBuilder.setProgress(100, progress, false)
                 } else {
@@ -167,7 +179,8 @@ internal actual object DownloadsLiveStatusPlatform {
                         },
                     )
                     .setProgress(0, 0, false)
-                    .addAction(
+                if (!item.isRecording) {
+                    notificationBuilder.addAction(
                         0,
                         runBlocking { getString(Res.string.action_resume) },
                         buildActionPendingIntent(
@@ -177,6 +190,7 @@ internal actual object DownloadsLiveStatusPlatform {
                             fileName = item.fileName,
                         ),
                     )
+                }
             }
         }
 
@@ -187,6 +201,27 @@ internal actual object DownloadsLiveStatusPlatform {
         val detail = item.displaySubtitle
         return when (item.status) {
             DownloadStatus.Downloading -> {
+                if (item.isRecording) {
+                    val downloaded = formatBytes(item.downloadedBytes)
+                    val plannedEnd = item.recordingPlannedEndEpochMs
+                    val base = if (plannedEnd != null) {
+                        runBlocking {
+                            getString(
+                                Res.string.downloads_live_recording_until,
+                                com.nuvio.app.features.livetv.formatLiveTvEpgTime(plannedEnd),
+                                downloaded,
+                            )
+                        }
+                    } else {
+                        runBlocking {
+                            getString(Res.string.downloads_live_recording, downloaded)
+                        }
+                    }
+                    val notice = item.recordingNotice?.let { code ->
+                        runBlocking { getString(recordingNoticeStringRes(code)) }
+                    }
+                    return if (notice != null) "$base · $notice" else base
+                }
                 val downloaded = formatBytes(item.downloadedBytes)
                 val total = item.totalBytes?.let(::formatBytes)
                 if (total != null) {
@@ -289,6 +324,17 @@ internal actual object DownloadsLiveStatusPlatform {
         context.getSharedPreferences(notificationsPrefName, Context.MODE_PRIVATE)
 
     internal fun notificationId(downloadId: String): Int = (downloadId.hashCode() and Int.MAX_VALUE).coerceAtLeast(1)
+
+    private fun recordingNoticeStringRes(code: String): org.jetbrains.compose.resources.StringResource =
+        when (code) {
+            RecordingNotice.SWITCHED_COPY -> Res.string.downloads_recording_notice_switched_copy
+            RecordingNotice.CAP_DURATION -> Res.string.downloads_recording_notice_cap_duration
+            RecordingNotice.CAP_SIZE -> Res.string.downloads_recording_notice_cap_size
+            RecordingNotice.STORAGE_LOW -> Res.string.downloads_recording_notice_storage_low
+            RecordingNotice.SOURCE_ENDED -> Res.string.downloads_recording_notice_source_ended
+            RecordingNotice.COPIES_EXHAUSTED -> Res.string.downloads_recording_notice_copies_exhausted
+            else -> Res.string.downloads_recording_notice_resumed_after_restart
+        }
 
     private data class RenderState(
         val status: DownloadStatus,

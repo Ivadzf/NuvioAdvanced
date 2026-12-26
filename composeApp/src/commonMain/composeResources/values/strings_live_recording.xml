@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_live_record">Record channel</string>
+    <string name="player_live_record_recording">Recording</string>
+    <string name="player_live_record_stop">Stop recording</string>
+    <string name="player_live_record_now">On now: %1$s (until %2$s)</string>
+    <string name="player_live_record_no_epg">No guide for this channel — recording runs until you stop it.</string>
+    <string name="player_live_record_until_program_end">Record until the program ends (%1$s)</string>
+    <string name="player_live_record_manual">Record until I stop it</string>
+    <string name="player_live_record_note">The recording keeps going if you leave the player — stop it here, in Downloads, or from the notification. It stops on its own after 6 hours, at 8 GB, or if free space drops under 500 MB, keeping what was saved. Recording uses the same connection as watching, including mobile data.</string>
+    <string name="player_live_record_blocked_drm">This channel is DRM-protected, so it cannot be recorded.</string>
+    <string name="player_live_record_blocked_unsupported">This channel format cannot be recorded. HLS and direct streams (TS and similar) work.</string>
+    <string name="player_live_record_blocked_storage">Not enough free space to record — downloads need at least 500 MB free.</string>
+    <string name="player_live_record_already">This channel is already recording — see Downloads.</string>
+    <string name="player_live_record_limit">Two channels are already recording. Stop one first.</string>
+    <string name="player_live_record_started">Recording started — it keeps going outside the player</string>
+    <string name="player_live_record_started_until">Recording until %1$s — it keeps going outside the player</string>
+    <string name="player_live_record_stopping">Stopping the recording — what was saved stays in Downloads</string>
+    <string name="player_live_record_status">Recording for %1$s · %2$s saved</string>
+    <string name="downloads_recording_label">Recording</string>
+    <string name="downloads_recording_status">Recording %1$s · %2$s</string>
+    <string name="downloads_recording_until">until %1$s</string>
+    <string name="downloads_recording_range">%1$s–%2$s</string>
+    <string name="downloads_recording_notice_switched_copy">the channel copy changed mid-recording (backup copy)</string>
+    <string name="downloads_recording_notice_cap_duration">stopped at the 6-hour limit</string>
+    <string name="downloads_recording_notice_cap_size">stopped at the 8 GB limit</string>
+    <string name="downloads_recording_notice_storage_low">stopped because free space ran low</string>
+    <string name="downloads_recording_notice_source_ended">the channel stream ended</string>
+    <string name="downloads_recording_notice_copies_exhausted">every copy of the channel failed — kept what was recorded</string>
+    <string name="downloads_recording_notice_resumed_after_restart">resumed after the app restarted — there may be a gap</string>
+    <string name="player_live_record_failed_encrypted">This channel stream is encrypted, so it cannot be recorded.</string>
+    <string name="player_live_record_failed_separate_audio">This channel keeps audio in a separate track that cannot be recorded without re-encoding.</string>
+    <string name="player_live_record_failed_unsupported">This channel format cannot be recorded.</string>
+    <string name="player_live_record_failed_empty">Nothing could be recorded from this channel.</string>
+    <string name="player_live_record_failed_ios">Recording channels is not available on iOS yet.</string>
+    <string name="downloads_live_recording">Recording · %1$s saved</string>
+    <string name="downloads_live_recording_until">Recording until %1$s · %2$s saved</string>
+</resources>

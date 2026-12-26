@@ -68,6 +68,7 @@ internal val PlayerToolbarButton.labelRes: StringResource
         PlayerToolbarButton.SUBMIT_INTRO -> Res.string.submit_intro_action
         PlayerToolbarButton.SLEEP_TIMER -> Res.string.player_sleep_timer
         PlayerToolbarButton.CLIP_DOWNLOAD -> Res.string.player_clip_download
+        PlayerToolbarButton.LIVE_RECORD -> Res.string.player_live_record
     }
 
 internal val PlayerControlBarAlignment.labelRes: StringResource

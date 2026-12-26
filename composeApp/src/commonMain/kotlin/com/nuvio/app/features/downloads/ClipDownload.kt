@@ -103,6 +103,8 @@ internal sealed interface HlsPlaylist {
         val segments: List<HlsSegment>,
         val isLive: Boolean,
         val isEncrypted: Boolean,
+        /** EXT-X-TARGETDURATION in ms; 0 when the playlist omits it. */
+        val targetDurationMs: Long = 0L,
     ) : HlsPlaylist
 }
 
@@ -122,6 +124,7 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
     var currentInitByteRange: HlsByteRange? = null
     var hasEndList = false
     var isEncrypted = false
+    var targetDurationMs = 0L
 
     for (line in lines.drop(1)) {
         when {
@@ -158,6 +161,12 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
             line.startsWith("#EXTINF:") -> {
                 val seconds = line.substringAfter(':').substringBefore(',').trim().toDoubleOrNull()
                 pendingDurationMs = seconds?.let { (it * 1_000.0).toLong().coerceAtLeast(0L) }
+            }
+            line.startsWith("#EXT-X-TARGETDURATION:") -> {
+                val seconds = line.substringAfter(':').trim().toDoubleOrNull()
+                if (seconds != null && seconds > 0.0) {
+                    targetDurationMs = (seconds * 1_000.0).toLong()
+                }
             }
             line.startsWith("#EXT-X-ENDLIST") -> hasEndList = true
             line.startsWith("#") -> Unit
@@ -200,10 +209,19 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
 
     return when {
         variants.isNotEmpty() -> HlsPlaylist.Master(variants)
+        // A live window can momentarily list no segment; recording polls
+        // again instead of treating the channel as unrecordable.
+        segments.isEmpty() && targetDurationMs > 0L -> HlsPlaylist.Media(
+            segments = segments,
+            isLive = !hasEndList,
+            isEncrypted = isEncrypted,
+            targetDurationMs = targetDurationMs,
+        )
         segments.isNotEmpty() -> HlsPlaylist.Media(
             segments = segments,
             isLive = !hasEndList,
             isEncrypted = isEncrypted,
+            targetDurationMs = targetDurationMs,
         )
         else -> null
     }

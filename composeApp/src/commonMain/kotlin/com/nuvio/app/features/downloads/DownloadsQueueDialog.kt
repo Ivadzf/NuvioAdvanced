@@ -332,11 +332,11 @@ private fun DownloadsList(
 ) {
     val collapsedFolders = remember { mutableStateMapOf<String, Boolean>() }
     val shows = remember(items) {
-        items.filter { it.isEpisode && !it.isClip }
+        items.filter { it.isEpisode && !it.isClip && !it.isRecording }
             .groupBy { it.parentMetaId }
             .mapValues { (_, episodes) -> episodes.groupBy { it.seasonNumber ?: 0 }.toList().sortedBy { it.first }.toMap() }
     }
-    val movies = remember(items) { items.filterNot { it.isEpisode && !it.isClip } }
+    val movies = remember(items) { items.filterNot { it.isEpisode && !it.isClip && !it.isRecording } }
     val showFallbackTitle = stringResource(Res.string.downloads_show_fallback_title)
     val moviesTitle = stringResource(Res.string.downloads_section_movies)
 

@@ -280,7 +280,7 @@ fun StoredDownloadedCastMeta.toMetaPerson(): MetaPerson =
 /** Builds offline details from the stored show metadata plus the show's downloaded items. */
 fun StoredOfflineMeta.toMetaDetails(showDownloads: List<DownloadItem>): MetaDetails {
     val downloadedEpisodes = showDownloads
-        .filter { it.isEpisode && !it.isClip }
+        .filter { it.isEpisode && !it.isClip && !it.isRecording }
         .sortedForSeriesDownloads()
 
     val storedVideos = videos.map { it.toMetaVideo() }

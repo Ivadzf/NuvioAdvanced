@@ -19,6 +19,7 @@ enum class PlayerToolbarButton(val storageId: String) {
     SUBMIT_INTRO("submit_intro"),
     SLEEP_TIMER("sleep_timer"),
     CLIP_DOWNLOAD("clip_download"),
+    LIVE_RECORD("live_record"),
     ;
 
     companion object {
@@ -130,6 +131,7 @@ data class PlayerToolbarLayout(
                     PlayerToolbarButton.SUBMIT_INTRO,
                     PlayerToolbarButton.SLEEP_TIMER,
                     PlayerToolbarButton.CLIP_DOWNLOAD,
+                    PlayerToolbarButton.LIVE_RECORD,
                 ).map { PlayerToolbarEntry(it, PlayerToolbarPlacement.OVERFLOW) },
         )
 

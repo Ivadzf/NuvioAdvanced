@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import nuvio.composeapp.generated.resources.action_resume
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_action_pause
 import nuvio.composeapp.generated.resources.cw_action_go_to_details
+import nuvio.composeapp.generated.resources.player_live_record_stop
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,22 +88,32 @@ internal fun DownloadActionSheet(
                     onClick = { dismissAfter(onPlay) },
                 )
                 DownloadStatus.Downloading, DownloadStatus.Queued -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Pause,
-                    title = stringResource(Res.string.compose_action_pause),
+                    icon = if (item.isRecording) Icons.Rounded.Stop else Icons.Rounded.Pause,
+                    title = stringResource(
+                        if (item.isRecording) {
+                            Res.string.player_live_record_stop
+                        } else {
+                            Res.string.compose_action_pause
+                        },
+                    ),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
-                DownloadStatus.Paused -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Download,
-                    title = stringResource(Res.string.action_resume),
-                    onClick = { dismissAfter(onToggleTransfer) },
-                )
-                DownloadStatus.Failed -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Refresh,
-                    title = stringResource(Res.string.action_retry),
-                    onClick = { dismissAfter(onToggleTransfer) },
-                )
+                DownloadStatus.Paused -> if (!item.isRecording) {
+                    NuvioBottomSheetActionRow(
+                        icon = Icons.Rounded.Download,
+                        title = stringResource(Res.string.action_resume),
+                        onClick = { dismissAfter(onToggleTransfer) },
+                    )
+                }
+                DownloadStatus.Failed -> if (!item.isRecording) {
+                    NuvioBottomSheetActionRow(
+                        icon = Icons.Rounded.Refresh,
+                        title = stringResource(Res.string.action_retry),
+                        onClick = { dismissAfter(onToggleTransfer) },
+                    )
+                }
             }
-            NuvioBottomSheetActionRow(
+            if (!item.isRecording) NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.Info,
                 title = stringResource(Res.string.cw_action_go_to_details),
                 onClick = { dismissAfter(onOpenDetails) },
@@ -140,7 +152,7 @@ private fun DownloadSheetHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            item.episodeLabel()?.let { label ->
+            (item.recordingLabel() ?: item.episodeLabel())?.let { label ->
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyMedium,

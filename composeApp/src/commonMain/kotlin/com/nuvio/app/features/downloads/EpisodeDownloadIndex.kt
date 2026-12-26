@@ -23,7 +23,7 @@ class EpisodeDownloadIndex private constructor(
     companion object {
         fun build(items: List<DownloadItem>, parentMetaId: String): EpisodeDownloadIndex {
             val normalizedParentMetaId = parentMetaId.trim()
-            val titleItems = items.filter { !it.isClip && it.parentMetaId.trim() == normalizedParentMetaId }
+            val titleItems = items.filter { !it.isClip && !it.isRecording && it.parentMetaId.trim() == normalizedParentMetaId }
             return EpisodeDownloadIndex(
                 byVideoId = titleItems.filter { it.videoId.isNotBlank() }.groupBy { it.videoId.trim() },
                 byEpisode = titleItems

@@ -134,6 +134,17 @@ data class DownloadItem(
     /** Where the cut really landed (segment/keyframe), filled when the clip completes. */
     val clipActualStartMs: Long? = null,
     val clipActualEndMs: Long? = null,
+    /** Live TV recording (gravar canal): set on recordings, null elsewhere. */
+    val recordingChannelName: String? = null,
+    val recordingProgramTitle: String? = null,
+    val recordingStartedAtEpochMs: Long? = null,
+    /** EPG program end the person asked to record until; null = manual stop. */
+    val recordingPlannedEndEpochMs: Long? = null,
+    val recordingEndedAtEpochMs: Long? = null,
+    /** Backup copies of the same channel, for failover mid-recording. */
+    val recordingAlternates: List<RecordingAlternateSource> = emptyList(),
+    /** RecordingNotice code when the recording changed course or ended early. */
+    val recordingNotice: String? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {
@@ -147,12 +158,18 @@ data class DownloadItem(
     val isClip: Boolean
         get() = clipStartMs != null && clipEndMs != null
 
+    /** A recorded live channel: never counts as a title/episode download. */
+    val isRecording: Boolean
+        get() = recordingStartedAtEpochMs != null
+
     val isActive: Boolean
         get() = status == DownloadStatus.Downloading || status == DownloadStatus.Queued
 
     /** Paused or failed: resuming continues a paused download and retries a failed one. */
     val isResumable: Boolean
-        get() = status == DownloadStatus.Paused || status == DownloadStatus.Failed
+        // A recording never resumes: the live moment is gone. Stopping
+        // finalizes the partial file instead of pausing it.
+        get() = !isRecording && (status == DownloadStatus.Paused || status == DownloadStatus.Failed)
 
     val isPlayable: Boolean
         get() = status == DownloadStatus.Completed && !localFileUri.isNullOrBlank()
@@ -169,7 +186,11 @@ data class DownloadItem(
         }
 
     val logicalContentKey: String
-        get() = if (isClip) {
+        get() = if (isRecording) {
+            // Each recording is its own item: recording the same channel
+            // again never replaces an earlier recording.
+            "recording|$id"
+        } else if (isClip) {
             // Distinct from the full download of the same title, so a clip
             // never replaces it (or is replaced by it); the same marked
             // range re-downloaded replaces only itself.

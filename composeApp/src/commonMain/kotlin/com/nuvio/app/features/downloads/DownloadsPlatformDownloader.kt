@@ -51,6 +51,12 @@ internal expect object DownloadsPlatformDownloader {
         onQueued: () -> Unit,
     ): DownloadsTaskHandle
 
+    /**
+     * Asks a running live recording to stop and finalize its file.
+     * False when no live transfer owns the item on this platform.
+     */
+    fun requestStopRecording(item: DownloadItem): Boolean
+
     fun restoreItem(item: DownloadItem): DownloadItem
 
     fun pauseRestoredItem(item: DownloadItem)

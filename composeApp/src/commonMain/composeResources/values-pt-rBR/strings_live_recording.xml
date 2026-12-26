@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_live_record">Gravar canal</string>
+    <string name="player_live_record_recording">Gravando</string>
+    <string name="player_live_record_stop">Parar gravação</string>
+    <string name="player_live_record_now">Agora: %1$s (até %2$s)</string>
+    <string name="player_live_record_no_epg">Sem guia neste canal — a gravação corre até você parar.</string>
+    <string name="player_live_record_until_program_end">Gravar até o fim do programa (%1$s)</string>
+    <string name="player_live_record_manual">Gravar até eu parar</string>
+    <string name="player_live_record_note">A gravação continua se você sair do player — pare aqui, nos Downloads ou na notificação. Ela para sozinha depois de 6 horas, aos 8 GB, ou se o espaço livre cair abaixo de 500 MB, guardando o que já gravou. Gravar usa a mesma conexão de assistir, incluindo dados móveis.</string>
+    <string name="player_live_record_blocked_drm">Este canal tem DRM, então não pode ser gravado.</string>
+    <string name="player_live_record_blocked_unsupported">Este formato de canal não pode ser gravado. HLS e streams diretas (TS e semelhantes) funcionam.</string>
+    <string name="player_live_record_blocked_storage">Espaço livre insuficiente para gravar — os downloads precisam de pelo menos 500 MB livres.</string>
+    <string name="player_live_record_already">Este canal já está gravando — veja os Downloads.</string>
+    <string name="player_live_record_limit">Já tem dois canais gravando. Pare um primeiro.</string>
+    <string name="player_live_record_started">Gravação iniciada — continua fora do player</string>
+    <string name="player_live_record_started_until">Gravando até %1$s — continua fora do player</string>
+    <string name="player_live_record_stopping">Parando a gravação — o que gravou fica nos Downloads</string>
+    <string name="player_live_record_status">Gravando há %1$s · %2$s salvos</string>
+    <string name="downloads_recording_label">Gravação</string>
+    <string name="downloads_recording_status">Gravando %1$s · %2$s</string>
+    <string name="downloads_recording_until">até %1$s</string>
+    <string name="downloads_recording_range">%1$s–%2$s</string>
+    <string name="downloads_recording_notice_switched_copy">a cópia do canal mudou no meio da gravação (cópia reserva)</string>
+    <string name="downloads_recording_notice_cap_duration">parou no limite de 6 horas</string>
+    <string name="downloads_recording_notice_cap_size">parou no limite de 8 GB</string>
+    <string name="downloads_recording_notice_storage_low">parou porque o espaço livre ficou baixo</string>
+    <string name="downloads_recording_notice_source_ended">a stream do canal terminou</string>
+    <string name="downloads_recording_notice_copies_exhausted">todas as cópias do canal falharam — guardou o que gravou</string>
+    <string name="downloads_recording_notice_resumed_after_restart">retomou depois que o app reiniciou — pode haver uma falha</string>
+    <string name="player_live_record_failed_encrypted">A stream deste canal é cifrada, então não pode ser gravada.</string>
+    <string name="player_live_record_failed_separate_audio">Este canal tem o áudio numa faixa separada que não pode ser gravada sem re-encodar.</string>
+    <string name="player_live_record_failed_unsupported">Este formato de canal não pode ser gravado.</string>
+    <string name="player_live_record_failed_empty">Não foi possível gravar nada deste canal.</string>
+    <string name="player_live_record_failed_ios">Gravar canais ainda não está disponível no iOS.</string>
+    <string name="downloads_live_recording">Gravando · %1$s salvos</string>
+    <string name="downloads_live_recording_until">Gravando até %1$s · %2$s salvos</string>
+</resources>

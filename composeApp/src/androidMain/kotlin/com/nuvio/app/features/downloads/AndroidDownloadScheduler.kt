@@ -33,7 +33,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.player_live_record_failed_empty
 import okhttp3.ConnectionPool
+import org.jetbrains.compose.resources.getString
 
 internal class AndroidDownloadScheduler(val context: Context) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
@@ -65,7 +69,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             } else {
                 val work = OneTimeWorkRequestBuilder<DownloadsTransferWorker>()
                     .setInputData(workDataOf(FILE_NAME to item.fileName, GENERATION to transfer.generation))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileDataAllowed()) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(if (mobileDataAllowed() || item.isRecording) NetworkType.CONNECTED else NetworkType.UNMETERED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 val operation = WorkManager.getInstance(context).enqueueUniqueWork(
@@ -99,7 +103,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
             // Matches DownloadNetworkGuard's unmetered rule, so the queue and the OS agree.
-            .setRequiredNetworkType(if (mobileDataAllowed()) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
+            // A live recording runs on the connection the person is
+            // watching on, mobile data included (the panel says so).
+            .setRequiredNetworkType(if (mobileDataAllowed() || transfer.item.isRecording) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED)
             .setPersisted(true)
             .setEstimatedNetworkBytes(transfer.item.totalBytes ?: JobInfo.NETWORK_BYTES_UNKNOWN.toLong(), 0L)
             .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
@@ -120,9 +126,13 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
     fun restore(item: DownloadItem): DownloadItem {
         var transfer = store.get(item.fileName)?.takeIf { it.item.id == item.id }
-            ?: return if (item.status == DownloadStatus.Downloading) {
-                item.copy(status = DownloadStatus.Paused, errorMessage = null)
-            } else item
+            ?: return when {
+                item.isRecording && item.status == DownloadStatus.Downloading ->
+                    finalizeRecordingPartial(item)
+                item.status == DownloadStatus.Downloading ->
+                    item.copy(status = DownloadStatus.Paused, errorMessage = null)
+                else -> item
+            }
         if (transfer.item.status == DownloadStatus.Downloading && Build.VERSION.SDK_INT >= 34 &&
             jobScheduler().getPendingJob(transfer.jobId) == null) {
             reschedule(item.fileName)
@@ -142,11 +152,79 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 false
             }
         } else false
-        if (!scheduled) pause(fileName)
+        if (!scheduled) {
+            if (transfer.item.isRecording) {
+                // No job will run it again: finalize what was recorded
+                // instead of stranding the item in Downloading.
+                val finalized = finalizeRecordingPartial(transfer.item)
+                store.update(fileName, transfer.generation) {
+                    it.copy(item = finalized, stopRequested = false)
+                }?.let { DownloadsLiveStatusPlatform.notifyTransfer(it.item) }
+            } else {
+                pause(fileName)
+            }
+        }
+    }
+
+    /**
+     * Closes a recording whose transfer is gone (process/job died and
+     * nothing will resume it): a non-empty partial becomes the playable
+     * file with a notice; nothing recorded fails clearly.
+     */
+    private fun finalizeRecordingPartial(item: DownloadItem): DownloadItem {
+        val destination = File(directory, item.fileName)
+        val partial = File(directory, "${item.fileName}.part")
+        if (!destination.isFile && partial.isFile && partial.length() > 0L) {
+            partial.renameTo(destination)
+        }
+        val now = System.currentTimeMillis()
+        return if (destination.isFile && destination.length() > 0L) {
+            item.copy(
+                status = DownloadStatus.Completed,
+                localFileUri = destination.toURI().toString(),
+                downloadedBytes = destination.length(),
+                totalBytes = destination.length(),
+                errorMessage = null,
+                recordingEndedAtEpochMs = item.recordingEndedAtEpochMs ?: now,
+                recordingNotice = item.recordingNotice
+                    ?: RecordingNotice.RESUMED_AFTER_RESTART,
+                updatedAtEpochMs = now,
+            )
+        } else {
+            item.copy(
+                status = DownloadStatus.Failed,
+                errorMessage = runBlocking {
+                    getString(Res.string.player_live_record_failed_empty)
+                },
+                recordingEndedAtEpochMs = item.recordingEndedAtEpochMs ?: now,
+                updatedAtEpochMs = now,
+            )
+        }
+    }
+
+    /**
+     * Stops a live recording: the transfer finalizes the partial file
+     * as Completed. False when no running recording owns the item.
+     */
+    fun requestStopRecording(fileName: String, downloadId: String): Boolean {
+        val transfer = store.get(fileName)?.takeIf { it.item.id == downloadId } ?: return false
+        if (!transfer.item.isRecording || transfer.item.status != DownloadStatus.Downloading) {
+            return false
+        }
+        val updated = store.update(fileName, transfer.generation) {
+            it.copy(stopRequested = true)
+        }
+        updated?.let { DownloadsLiveStatusPlatform.notifyTransfer(it.item) }
+        return updated != null
     }
 
     fun pause(fileName: String) {
         val transfer = store.get(fileName) ?: return
+        if (transfer.item.isRecording) {
+            // Pausing a recording would strand it: stop and finalize.
+            requestStopRecording(fileName, transfer.item.id)
+            return
+        }
         if (transfer.item.status != DownloadStatus.Downloading) return
         val paused = store.update(fileName, transfer.generation) {
             it.copy(item = it.item.copy(status = DownloadStatus.Paused, errorMessage = null))
@@ -232,7 +310,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
             val torrentSource = transfer.item.torrentSource
             val partialDocument = if (exportFolder != null && !destination.isFile && torrentSource == null &&
-                !transfer.item.isClip
+                !transfer.item.isClip && !transfer.item.isRecording
             ) {
                 directPartial(transfer, exportFolder)
             } else null
@@ -270,7 +348,29 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
             val partialFile = File(directory, "$fileName.part")
             var clipResult: ClipTransferResult? = null
-            if (!destination.isFile && transfer.item.isClip) {
+            var recordingResult: RecordingTransferResult? = null
+            if (!destination.isFile && transfer.item.isRecording) {
+                recordingResult = transferLiveRecording(
+                    item = transfer.item,
+                    partialFile = partialFile,
+                    client = client,
+                    shouldStop = {
+                        // Stop requested, or the item was deleted
+                        // mid-recording (execute then skips finalize).
+                        store.get(fileName)?.let { current ->
+                            current.generation != transfer.generation || current.stopRequested
+                        } ?: true
+                    },
+                    onProgress = reportProgress,
+                    onNotice = { notice ->
+                        updateActive(transfer) { current ->
+                            current.copy(item = current.item.copy(recordingNotice = notice))
+                        }
+                        DownloadsRepository.applyRecordingNoticeIfLoaded(transfer.item.id, notice)
+                        notifyCurrent(fileName)
+                    },
+                )
+            } else if (!destination.isFile && transfer.item.isClip) {
                 clipResult = transferClipDownload(
                     item = transfer.item,
                     partialFile = partialFile,
@@ -317,10 +417,20 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     errorMessage = null,
                     clipActualStartMs = clipResult?.actualStartMs ?: current.item.clipActualStartMs,
                     clipActualEndMs = clipResult?.actualEndMs ?: current.item.clipActualEndMs,
+                    recordingEndedAtEpochMs = recordingResult?.endedAtEpochMs
+                        ?: current.item.recordingEndedAtEpochMs,
+                    recordingNotice = recordingResult?.notice ?: current.item.recordingNotice,
                 ))
             }
             if (exportedUri != null && completed?.item?.localFileUri != exportedUri) {
                 AndroidDownloadExport.delete(exportedUri)
+            }
+            if (recordingResult != null && completed != null) {
+                DownloadsRepository.applyRecordingOutcomeIfLoaded(
+                    downloadId = transfer.item.id,
+                    endedAtEpochMs = recordingResult.endedAtEpochMs,
+                    notice = recordingResult.notice,
+                )
             }
             false
         } catch (cancelled: CancellationException) {
@@ -328,7 +438,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (!isActive(transfer)) return@withLock false
-            val retry = shouldRetryAndroidDownload(error, transfer.retryCount)
+            val retry = !transfer.item.isRecording &&
+                shouldRetryAndroidDownload(error, transfer.retryCount)
             if (retry) updateActive(transfer) { it.copy(retryCount = it.retryCount + 1) }
             else fail(transfer, error)
             retry
@@ -367,7 +478,15 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
     fun fail(transfer: AndroidDownloadTransfer, error: Exception) {
         updateActive(transfer) {
-            it.copy(item = it.item.copy(status = DownloadStatus.Failed, errorMessage = error.message ?: "Download failed"))
+            it.copy(item = it.item.copy(
+                status = DownloadStatus.Failed,
+                errorMessage = error.message ?: "Download failed",
+                recordingEndedAtEpochMs = if (it.item.isRecording) {
+                    System.currentTimeMillis()
+                } else {
+                    it.item.recordingEndedAtEpochMs
+                },
+            ))
         }
     }
 

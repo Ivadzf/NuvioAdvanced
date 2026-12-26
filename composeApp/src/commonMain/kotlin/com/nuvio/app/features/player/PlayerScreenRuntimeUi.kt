@@ -616,6 +616,21 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 onCancelTimer = { cancelSleepTimer() },
                 onDismiss = { showSleepTimerPanel = false },
             )
+            if (isLiveTvPlayback) {
+                val liveRecordingNowMillis = rememberLiveTvEpgNowMillis()
+                PlayerLiveRecordingPanel(
+                    visible = showLiveRecordingPanel,
+                    channelName = activeStreamTitle,
+                    program = currentLiveProgram(liveRecordingNowMillis),
+                    blockedReason = liveRecordingBlockedReason(),
+                    activeRecording = rememberActiveLiveRecording(activeVideoId),
+                    nowMillis = liveRecordingNowMillis,
+                    onRecordUntilProgramEnd = { startLiveRecording(untilProgramEnd = true) },
+                    onRecordManual = { startLiveRecording(untilProgramEnd = false) },
+                    onStopRecording = { stopLiveRecording() },
+                    onDismiss = { showLiveRecordingPanel = false },
+                )
+            }
             if (!isLiveTvPlayback) {
                 PlayerClipDownloadPanel(
                     visible = showClipDownloadPanel,
@@ -970,6 +985,18 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     controlsActivityTick += 1
                 }
             } else null,
+            onLiveRecordClick = if (isLiveTvPlayback) {
+                {
+                    if (showLiveRecordingPanel) {
+                        showLiveRecordingPanel = false
+                    } else {
+                        openLiveRecordingPanel()
+                    }
+                    controlsActivityTick += 1
+                }
+            } else null,
+            isLiveRecording = isLiveTvPlayback &&
+                rememberActiveLiveRecording(activeVideoId) != null,
             sleepTimerActive = sleepTimerActive,
             sleepTimerLabel = sleepTimerLabel,
             onSubtitleClick = if (!isLiveTvPlayback) {

@@ -30,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.download_failed
 import nuvio.composeapp.generated.resources.player_clip_download_failed_ios
+import nuvio.composeapp.generated.resources.player_live_record_failed_ios
 import nuvio.composeapp.generated.resources.downloads_error_finalize_file_failed
 import nuvio.composeapp.generated.resources.downloads_error_open_partial_file_failed
 import nuvio.composeapp.generated.resources.downloads_error_partial_file_not_open
@@ -233,6 +234,14 @@ internal actual object DownloadsPlatformDownloader {
         onPaused: () -> Unit,
         onQueued: () -> Unit,
     ): DownloadsTaskHandle {
+        if (request.item.isRecording) {
+            // Channel recording is Android-only for now; fail clearly
+            // instead of downloading the live stream as a file.
+            onFailure(runBlocking { getString(Res.string.player_live_record_failed_ios) })
+            return object : DownloadsTaskHandle {
+                override fun cancel() = Unit
+            }
+        }
         if (request.item.isClip) {
             // Clip cutting is Android-only for now; fail clearly instead of
             // silently downloading the whole title.
@@ -271,6 +280,8 @@ internal actual object DownloadsPlatformDownloader {
         }
         return handle
     }
+
+    actual fun requestStopRecording(item: DownloadItem): Boolean = false
 
     actual fun restoreItem(item: DownloadItem): DownloadItem =
         if (item.status == DownloadStatus.Downloading) {

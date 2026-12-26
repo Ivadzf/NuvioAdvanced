@@ -20,6 +20,8 @@ internal data class AndroidDownloadTransfer(
     val exportTreeUri: String? = null,
     val partialDocumentUri: String? = null,
     val directWrite: Boolean = true,
+    /** Live recording: stop and finalize the partial file (never pause). */
+    val stopRequested: Boolean = false,
 )
 
 internal class AndroidDownloadStore(private val directory: File) {
@@ -41,6 +43,7 @@ internal class AndroidDownloadStore(private val directory: File) {
             exportTreeUri = exportTreeUri,
             partialDocumentUri = previous?.takeIf { it.exportTreeUri == exportTreeUri }?.partialDocumentUri,
             directWrite = previous?.takeIf { it.exportTreeUri == exportTreeUri }?.directWrite ?: true,
+            stopRequested = false,
         )
         save(transfer)
         transfer

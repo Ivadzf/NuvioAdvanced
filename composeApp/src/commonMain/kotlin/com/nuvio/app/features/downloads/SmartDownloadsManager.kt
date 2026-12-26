@@ -898,7 +898,7 @@ object SmartDownloadsManager {
         season: Int,
         episode: Int,
     ): Boolean = items.any {
-        !it.isClip &&
+        !it.isClip && !it.isRecording &&
             it.parentMetaId == parentMetaId &&
             it.seasonNumber == season &&
             it.episodeNumber == episode &&
@@ -923,7 +923,7 @@ internal fun findCompletedDownloadInMemory(
 ): DownloadItem? {
     if (!isLocalDownloadSourceUrl(sourceUrl)) return null
     val normalizedSource = sourceUrl.trim()
-    val completed = items.filter { !it.isClip && it.status == DownloadStatus.Completed }
+    val completed = items.filter { !it.isClip && !it.isRecording && it.status == DownloadStatus.Completed }
     if (completed.isEmpty()) return null
     completed.firstOrNull { it.localFileUri?.trim() == normalizedSource }?.let { return it }
     val normalizedMetaId = parentMetaId.trim()
@@ -981,7 +981,7 @@ internal fun coveredEpisodeKeys(
     parentMetaId: String,
 ): Set<Pair<Int, Int>> = items
     .filter {
-        !it.isClip &&
+        !it.isClip && !it.isRecording &&
             it.parentMetaId == parentMetaId &&
             it.seasonNumber != null &&
             it.episodeNumber != null &&

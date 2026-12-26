@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Palette
@@ -161,6 +162,8 @@ internal fun PlayerControlsShell(
     sleepTimerActive: Boolean = false,
     sleepTimerLabel: String = "",
     onClipDownloadClick: (() -> Unit)? = null,
+    onLiveRecordClick: (() -> Unit)? = null,
+    isLiveRecording: Boolean = false,
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -432,6 +435,8 @@ internal fun PlayerControlsShell(
                     onSleepTimerClick = onSleepTimerClick,
                     sleepTimerLabel = sleepTimerLabel,
                     onClipDownloadClick = onClipDownloadClick,
+                    onLiveRecordClick = onLiveRecordClick,
+                    isLiveRecording = isLiveRecording,
                     onSubtitleClick = onSubtitleClick,
                     onSubtitleLongClick = onSubtitleLongClick,
                     onAudioClick = onAudioClick,
@@ -542,6 +547,8 @@ internal fun PlayerControlsShell(
                         onSleepTimerClick = onSleepTimerClick,
                         sleepTimerActive = sleepTimerActive,
                         onClipDownloadClick = onClipDownloadClick,
+                        onLiveRecordClick = onLiveRecordClick,
+                        isLiveRecording = isLiveRecording,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
                     onVideoColorClick = onVideoColorClick,
@@ -1069,6 +1076,8 @@ private fun ProgressControls(
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerLabel: String = "",
     onClipDownloadClick: (() -> Unit)? = null,
+    onLiveRecordClick: (() -> Unit)? = null,
+    isLiveRecording: Boolean = false,
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -1266,6 +1275,21 @@ private fun ProgressControls(
                                                 label = stringResource(Res.string.player_clip_download),
                                                 icon = Icons.Rounded.ContentCut,
                                                 onClick = onClipDownloadClick,
+                                            )
+                                        }
+                                    }
+                                    LegacyBottomButton.LIVE_RECORD -> {
+                                        if (onLiveRecordClick != null) {
+                                            PlayerActionPillButton(
+                                                label = stringResource(
+                                                    if (isLiveRecording) {
+                                                        Res.string.player_live_record_recording
+                                                    } else {
+                                                        Res.string.player_live_record
+                                                    },
+                                                ),
+                                                icon = Icons.Rounded.FiberManualRecord,
+                                                onClick = onLiveRecordClick,
                                             )
                                         }
                                     }

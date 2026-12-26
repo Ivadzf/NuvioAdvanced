@@ -12,6 +12,7 @@ enum class LegacyBottomButton(val storageId: String) {
     QUALITY("quality"),
     SLEEP_TIMER("sleep_timer"),
     CLIP_DOWNLOAD("clip_download"),
+    LIVE_RECORD("live_record"),
 }
 
 enum class LegacyTopButton(val storageId: String) {

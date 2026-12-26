@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.HighQuality
@@ -198,6 +199,8 @@ internal fun PlayerControlActions(
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerActive: Boolean = false,
     onClipDownloadClick: (() -> Unit)? = null,
+    onLiveRecordClick: (() -> Unit)? = null,
+    isLiveRecording: Boolean = false,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onVideoColorClick: (() -> Unit)? = null,
@@ -325,6 +328,20 @@ internal fun PlayerControlActions(
             this[PlayerToolbarButton.CLIP_DOWNLOAD] = PlayerControlAction(
                 stringResource(Res.string.player_clip_download), it,
                 icon = Icons.Rounded.ContentCut,
+            )
+        }
+        onLiveRecordClick?.let {
+            this[PlayerToolbarButton.LIVE_RECORD] = PlayerControlAction(
+                stringResource(
+                    if (isLiveRecording) {
+                        Res.string.player_live_record_recording
+                    } else {
+                        Res.string.player_live_record
+                    },
+                ),
+                it,
+                icon = Icons.Rounded.FiberManualRecord,
+                tint = if (isLiveRecording) Color.Red else Color.White,
             )
         }
     }

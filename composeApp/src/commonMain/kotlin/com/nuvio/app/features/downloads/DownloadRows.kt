@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +54,18 @@ import nuvio.composeapp.generated.resources.episodes_cd_watched
 import nuvio.composeapp.generated.resources.home_continue_watching_watched
 import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.downloads_recording_notice_cap_duration
+import nuvio.composeapp.generated.resources.downloads_recording_notice_cap_size
+import nuvio.composeapp.generated.resources.downloads_recording_notice_copies_exhausted
+import nuvio.composeapp.generated.resources.downloads_recording_notice_resumed_after_restart
+import nuvio.composeapp.generated.resources.downloads_recording_notice_source_ended
+import nuvio.composeapp.generated.resources.downloads_recording_notice_storage_low
+import nuvio.composeapp.generated.resources.downloads_recording_notice_switched_copy
+import nuvio.composeapp.generated.resources.downloads_recording_range
+import nuvio.composeapp.generated.resources.downloads_recording_status
+import nuvio.composeapp.generated.resources.downloads_recording_until
+import nuvio.composeapp.generated.resources.player_live_record_stop
+import nuvio.composeapp.generated.resources.downloads_recording_label
 import nuvio.composeapp.generated.resources.player_clip_download_label
 import nuvio.composeapp.generated.resources.player_clip_download_range
 import nuvio.composeapp.generated.resources.player_clip_download_range_actual
@@ -78,7 +91,7 @@ internal fun ActiveDownloadRow(
             DownloadThumbnail(imageUrl = item.landscapeArtwork())
         },
         title = if (inShowPage) item.episodeDisplayTitle() else item.title,
-        subtitle = if (inShowPage) null else item.clipLabel() ?: item.episodeLabel(),
+        subtitle = if (inShowPage) null else item.recordingLabel() ?: item.clipLabel() ?: item.episodeLabel(),
         onClick = onOpenActions,
         onLongClick = onOpenActions,
         footer = {
@@ -119,7 +132,7 @@ internal fun DownloadedMovieRow(
         },
         title = item.title,
         subtitle = listOfNotNull(
-            item.clipLabel() ?: stringResource(Res.string.media_movie),
+            item.recordingLabel() ?: item.clipLabel() ?: stringResource(Res.string.media_movie),
             formatBytes(item.sizeOnDiskBytes),
         ).joinToString(DownloadTextSeparator),
         onClick = onPlay,
@@ -301,9 +314,17 @@ private fun TransferButton(
                     )
                 }
                 Icon(
-                    imageVector = if (isDownloading) Icons.Rounded.Pause else Icons.Rounded.Download,
+                    imageVector = when {
+                        item.isRecording && isDownloading -> Icons.Rounded.Stop
+                        isDownloading -> Icons.Rounded.Pause
+                        else -> Icons.Rounded.Download
+                    },
                     contentDescription = stringResource(
-                        if (isDownloading) Res.string.compose_action_pause else Res.string.action_resume,
+                        when {
+                            item.isRecording && isDownloading -> Res.string.player_live_record_stop
+                            isDownloading -> Res.string.compose_action_pause
+                            else -> Res.string.action_resume
+                        },
                     ),
                     tint = tokens.colors.textPrimary,
                     modifier = Modifier.size(NuvioTokens.Icon.sm),
@@ -348,6 +369,33 @@ private fun torrentStatusText(stats: P2pDownloadStreamStats?): String =
 
 @Composable
 private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): String {
+    if (item.isRecording && item.status == DownloadStatus.Downloading) {
+        val startedAt = item.recordingStartedAtEpochMs ?: item.createdAtEpochMs
+        val elapsedMs = (DownloadsClock.nowEpochMs() - startedAt).coerceAtLeast(0L)
+        val base = stringResource(
+            Res.string.downloads_recording_status,
+            formatClipTime(elapsedMs),
+            formatBytes(item.downloadedBytes),
+        )
+        val plannedEnd = item.recordingPlannedEndEpochMs
+        val withEnd = if (plannedEnd != null) {
+            listOf(
+                base,
+                stringResource(
+                    Res.string.downloads_recording_until,
+                    com.nuvio.app.features.livetv.formatLiveTvEpgTime(plannedEnd),
+                ),
+            ).joinToString(DownloadTextSeparator)
+        } else {
+            base
+        }
+        val notice = item.recordingNoticeText()
+        return if (notice != null) {
+            listOf(withEnd, notice).joinToString(DownloadTextSeparator)
+        } else {
+            withEnd
+        }
+    }
     val total = item.totalBytes?.takeIf { it > 0L }
     val transferred = if (total != null) {
         "${formatBytes(item.downloadedBytes)} / ${formatBytes(total)}"
@@ -415,4 +463,41 @@ internal fun DownloadItem.clipLabel(): String? {
         episode,
         range,
     ).joinToString(DownloadTextSeparator)
+}
+
+/** "Gravação · Canal · Programa · 21:30–22:15" (horario real quando fechou). */
+@Composable
+internal fun DownloadItem.recordingLabel(): String? {
+    if (!isRecording) return null
+    val startedAt = recordingStartedAtEpochMs ?: return null
+    val nowMs = DownloadsClock.nowEpochMs()
+    val range = stringResource(
+        Res.string.downloads_recording_range,
+        com.nuvio.app.features.livetv.formatLiveTvEpgDayTime(startedAt, nowMs),
+        com.nuvio.app.features.livetv.formatLiveTvEpgTime(
+            recordingEndedAtEpochMs ?: recordingPlannedEndEpochMs ?: nowMs,
+        ),
+    )
+    return listOfNotNull(
+        stringResource(Res.string.downloads_recording_label),
+        recordingChannelName?.takeIf { it.isNotBlank() && it != title },
+        recordingProgramTitle?.takeIf { it.isNotBlank() && it != title },
+        range,
+        recordingNoticeText(),
+    ).joinToString(DownloadTextSeparator)
+}
+
+@Composable
+internal fun DownloadItem.recordingNoticeText(): String? {
+    val code = recordingNotice ?: return null
+    val resource = when (code) {
+        RecordingNotice.SWITCHED_COPY -> Res.string.downloads_recording_notice_switched_copy
+        RecordingNotice.CAP_DURATION -> Res.string.downloads_recording_notice_cap_duration
+        RecordingNotice.CAP_SIZE -> Res.string.downloads_recording_notice_cap_size
+        RecordingNotice.STORAGE_LOW -> Res.string.downloads_recording_notice_storage_low
+        RecordingNotice.SOURCE_ENDED -> Res.string.downloads_recording_notice_source_ended
+        RecordingNotice.COPIES_EXHAUSTED -> Res.string.downloads_recording_notice_copies_exhausted
+        else -> Res.string.downloads_recording_notice_resumed_after_restart
+    }
+    return stringResource(resource)
 }

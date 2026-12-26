@@ -329,6 +329,8 @@ internal class PlayerScreenRuntime(
     var sleepTimerFiredPlaybackPaused by mutableStateOf(false)
     // Frente 1: baixar trecho (VOD). Marcacoes do titulo/episodio atual.
     var showClipDownloadPanel by mutableStateOf(false)
+    // Frente 2: gravar canal de TV (painel no player ao vivo).
+    var showLiveRecordingPanel by mutableStateOf(false)
     var clipStartMs by mutableStateOf<Long?>(null)
     var clipEndMs by mutableStateOf<Long?>(null)
     var clipItemKey: String? = null
@@ -396,7 +398,7 @@ internal class PlayerScreenRuntime(
             showStreamInfo || showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
             // Fork panels
             showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showSleepTimerPanel ||
-            showClipDownloadPanel ||
+            showClipDownloadPanel || showLiveRecordingPanel ||
             showDiscTitlesPanel || showStreamInfoModal || showUserRatingSheet
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)

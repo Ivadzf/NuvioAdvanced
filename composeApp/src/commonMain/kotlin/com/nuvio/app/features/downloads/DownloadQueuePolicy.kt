@@ -59,7 +59,7 @@ internal data class DownloadQueuePolicy(
         val downloading = items.filter { it.status == DownloadStatus.Downloading }
         return items
             .filter { it.status == DownloadStatus.Queued }
-            .sortedWith(queueOrder)
+            .sortedWith(compareByDescending<DownloadItem> { it.isRecording }.then(queueOrder))
             .firstOrNull { canStart(it.showKey, downloading) }
     }
 
@@ -91,4 +91,4 @@ internal fun isDownloadNetworkAllowed(): Boolean {
 
 /** The show an episode download counts against for per-show limits; null for movies. */
 internal val DownloadItem.showKey: String?
-    get() = parentMetaId.takeIf { isEpisode && !isClip && it.isNotBlank() }
+    get() = parentMetaId.takeIf { isEpisode && !isClip && !isRecording && it.isNotBlank() }

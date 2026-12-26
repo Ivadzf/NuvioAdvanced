@@ -16,5 +16,10 @@
 // 10007 is a post-1.0.1 build (Trakt incremental library refresh, upstream
 // #3114); MARKETING_VERSION stays 1.0.1 until Davi decides the next
 // public version name.
-CURRENT_PROJECT_VERSION=10007
+// 10008 adds baixar trecho no player VOD (frente 1, 244e82f, sem subir
+// codigo) e gravar canal de TV ao vivo (frente 2): manual ou ate o fim
+// do programa do EPG, item na lista de downloads, sobrevive a sair do
+// player com notificacao e parar pela notificacao, tetos de 6 h/8 GB/
+// espaco livre com aviso e failover de copia registrado no item.
+CURRENT_PROJECT_VERSION=10008
 MARKETING_VERSION=1.0.1
