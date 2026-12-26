@@ -138,12 +138,15 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
         }
         PersistedSubtitleSelectionType.ADDON -> {
             if (!isUserExplicitSubtitleSelection) {
-                val fetchKey = addonSubtitleFetchKey.takeUnless {
-                    activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()
-                }
-                if (fetchKey != null && autoFetchedAddonSubtitlesForKey != fetchKey) return false
-
                 val subtitle = findPersistedAddonSubtitle(addonSubtitles, preference)
+                // Wait for the online fetch only when the remembered subtitle is not
+                // already in the pool (a downloaded copy is there from the start) and
+                // a fetch can actually run; offline it never would, and the local
+                // pick must not be blocked behind it.
+                val fetchKey = addonSubtitleFetchKey
+                if (subtitle == null && fetchKey != null &&
+                    autoFetchedAddonSubtitlesForKey != fetchKey && !isNetworkOffline()
+                ) return false
                 val canRestoreWhileLoading = subtitle != null && (
                     subtitle.url == preference.addonSubtitleUrl ||
                         preference.addonSubtitleAddonName.isNullOrBlank() ||
@@ -365,8 +368,21 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     if (!hasScannedTextTracksOnce) return
     if (playbackSnapshot.isLoading) return
 
-    val addonMatch = if (isLoadingAddonSubtitles) null else selectionPlan.targets.firstNotNullOfOrNull { target ->
-        addonSubtitles.firstOrNull { subtitle ->
+    // While online subtitles are still loading, a downloaded copy in the primary
+    // language is already final: pick (and AutoSync) it without waiting for the
+    // network. A secondary-language copy still waits, so an online primary arriving
+    // later does not replace it after the one startup AutoSync run was spent on it.
+    val addonCandidates = if (isLoadingAddonSubtitles) {
+        val primaryTarget = selectionPlan.targets.firstOrNull()
+        addonSubtitles.filter { subtitle ->
+            subtitle.url.isDownloadedSubtitleUri() && primaryTarget != null &&
+                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, primaryTarget)
+        }
+    } else {
+        addonSubtitles
+    }
+    val addonMatch = selectionPlan.targets.firstNotNullOfOrNull { target ->
+        addonCandidates.firstOrNull { subtitle ->
             (!subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
                 SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
         }

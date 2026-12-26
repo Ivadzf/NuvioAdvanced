@@ -18,6 +18,15 @@ class PlayerStartupSubtitlesTest {
     }
 
     @Test
+    fun downloadedSubtitleDetectionMatchesFileAndPlainPathOnly() {
+        assertTrue("file:///storage/emulated/0/Movie.en.srt".isDownloadedSubtitleUri())
+        assertTrue("/storage/emulated/0/Movie.en.srt".isDownloadedSubtitleUri())
+        assertFalse("content://downloads/captions.vtt".isDownloadedSubtitleUri())
+        assertFalse("android.resource://com.nuvio.app/raw/sample".isDownloadedSubtitleUri())
+        assertFalse("https://opensubtitles.example/download/12345".isDownloadedSubtitleUri())
+    }
+
+    @Test
     fun remoteStreamSidecarsJoinTheAddonPoolWithoutReplacingFetchedAddons() {
         val fetched = listOf(
             AddonSubtitle(
@@ -41,11 +50,23 @@ class PlayerStartupSubtitlesTest {
                     language = "en",
                     name = "Downloaded",
                 ),
+                StreamSubtitle(
+                    url = "content://downloads/captions.vtt",
+                    language = "en",
+                    name = "Sideloaded",
+                ),
             ),
         )
 
+        // Downloaded subtitles join the pool like remote sidecars (#524), ahead of
+        // online copies so the automatic pick works offline; content:// stays a
+        // startup track because its body cannot be read back for AutoSync.
         assertEquals(
-            listOf("https://stream.example/en.srt", "https://addon.example/en.srt"),
+            listOf(
+                "https://stream.example/en.srt",
+                "file:///storage/Movie.en.srt",
+                "https://addon.example/en.srt",
+            ),
             merged.map { it.url },
         )
     }

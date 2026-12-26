@@ -34,14 +34,12 @@ import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.PlayerView
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.player.loadSubtitleBodyText
 import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.replaceInnermostExtractor
 import `is`.xyz.mpv.Utils
 import java.io.File
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal object Extractors {
     const val ANY_TRACK = "*"
@@ -239,7 +237,7 @@ internal class AiostreamsAssEngine(
 
     suspend fun showExternal(url: String, headers: Map<String, String>): Boolean {
         val body = runCatching {
-            withContext(Dispatchers.IO) { httpGetTextWithHeaders(url = url, headers = headers) }
+            loadSubtitleBodyText(url = url, headers = headers)
         }.onFailure { Log.w(AiostreamsAss.TAG, "couldn't add the subtitle", it) }.getOrNull() ?: return false
         val text = body.trimStart('﻿', ' ', '\r', '\n')
         if (!text.startsWith("[Script Info]", ignoreCase = true)) return false

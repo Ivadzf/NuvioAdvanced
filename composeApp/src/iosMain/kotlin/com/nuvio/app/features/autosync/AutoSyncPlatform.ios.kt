@@ -19,9 +19,13 @@ import platform.CoreFoundation.CFStringConvertIANACharSetNameToEncoding
 import platform.CoreFoundation.CFStringCreateWithCString
 import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.Foundation.NSData
+import platform.Foundation.NSFileHandle
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
 import platform.Foundation.NSStringEncoding
+import platform.Foundation.NSURL
 import platform.Foundation.create
+import platform.posix.memcpy
 
 /** Container index range requests: short timeouts, like Android's dedicated client. */
 private val containerIndexHttpClient: HttpClient by lazy {
@@ -56,6 +60,9 @@ internal actual suspend fun <T> autoSyncHttpGet(
     timeoutMs: Long?,
     block: suspend (AutoSyncHttpResponse) -> T,
 ): T {
+    if (autoSyncIsLocalFileUrl(url)) {
+        return autoSyncLocalFileGet(url, headers, block)
+    }
     val client = when (kind) {
         AutoSyncHttpClientKind.CONTAINER_INDEX -> containerIndexHttpClient
         AutoSyncHttpClientKind.SUBTITLE -> subtitleHttpClient
@@ -84,6 +91,98 @@ internal actual suspend fun <T> autoSyncHttpGet(
                 },
             ),
         )
+    }
+}
+
+/**
+ * Reads a downloaded video/subtitle from disk with the same response shape the HTTP
+ * path returns, honoring `Range` so the embedded container index and subtitle bodies
+ * work offline exactly like streaming (#524). A missing file answers 404.
+ */
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+private suspend fun <T> autoSyncLocalFileGet(
+    url: String,
+    headers: Map<String, String>,
+    block: suspend (AutoSyncHttpResponse) -> T,
+): T {
+    val trimmed = url.trim()
+    val path = if (trimmed.startsWith("file:", ignoreCase = true)) {
+        NSURL(string = trimmed).path
+    } else {
+        trimmed
+    }
+    val handle = path?.let { NSFileHandle.fileHandleForReadingAtPath(it) }
+    if (path == null || handle == null ||
+        !NSFileManager.defaultManager.fileExistsAtPath(path)
+    ) {
+        handle?.closeFile()
+        return block(
+            AutoSyncHttpResponse(
+                status = 404,
+                statusText = "Not Found",
+                finalUrl = url,
+                headers = emptyMap(),
+                body = object : AutoSyncHttpBody {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = -1
+                },
+            ),
+        )
+    }
+    try {
+        val totalLength = handle.seekToEndOfFile().toLong()
+        val rangeHeader = headers.entries
+            .firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+        val range = parseAutoSyncRangeHeader(rangeHeader, totalLength)
+        if (range != null && range.length <= 0L) {
+            return block(
+                AutoSyncHttpResponse(
+                    status = 416,
+                    statusText = "Range Not Satisfiable",
+                    finalUrl = url,
+                    headers = mapOf("content-range" to "bytes */$totalLength"),
+                    body = object : AutoSyncHttpBody {
+                        override suspend fun read(
+                            buffer: ByteArray,
+                            offset: Int,
+                            length: Int,
+                        ): Int = -1
+                    },
+                ),
+            )
+        }
+        val start = range?.start ?: 0L
+        val length = range?.length ?: totalLength
+        handle.seekToFileOffset(start.toULong())
+        var remaining = length
+        val responseHeaders = mutableMapOf("content-length" to length.toString())
+        if (range != null) {
+            responseHeaders["content-range"] =
+                "bytes ${range.start}-${range.endInclusive}/$totalLength"
+        }
+        return block(
+            AutoSyncHttpResponse(
+                status = if (range != null) 206 else 200,
+                statusText = if (range != null) "Partial Content" else "OK",
+                finalUrl = url,
+                headers = responseHeaders,
+                body = object : AutoSyncHttpBody {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (remaining <= 0L) return -1
+                        val wanted = minOf(length.toLong(), remaining)
+                        val data = handle.readDataOfLength(wanted.toULong())
+                        val read = data.length.toInt()
+                        if (read <= 0) return -1
+                        buffer.usePinned { pinned ->
+                            memcpy(pinned.addressOf(offset), data.bytes, data.length)
+                        }
+                        remaining -= read.toLong()
+                        return read
+                    }
+                },
+            ),
+        )
+    } finally {
+        handle.closeFile()
     }
 }
 

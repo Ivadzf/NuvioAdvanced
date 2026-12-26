@@ -17,7 +17,6 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.SubtitleView
 import com.nuvio.app.R
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncSyncedSubtitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -114,7 +113,7 @@ internal class SidecarSubtitleController(
                     getPlayer() === player
             try {
                 val rawBody = withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
+                    loadSubtitleBodyText(url = url, headers = headers)
                 }
                 if (!isCurrent()) return@launch
                 val appliedSize = withContext(Dispatchers.Default) {
@@ -219,7 +218,7 @@ internal class SidecarSubtitleController(
                     activeSidecarGeneration == generation
             try {
                 val rawBody = rawBodyLoader?.invoke() ?: withContext(Dispatchers.IO) {
-                    httpGetTextWithHeaders(url = url, headers = headers)
+                    loadSubtitleBodyText(url = url, headers = headers)
                 }
                 if (!isCurrent()) return@launch
 
@@ -232,7 +231,7 @@ internal class SidecarSubtitleController(
                 if (parseResult.cues.isEmpty()) {
                     Log.w(
                         SIDECAR_TAG,
-                        "Sidecar subtitle parse empty for url=$url urlMime=$urlMimeHint sniffed=$resolvedMime (buffer preserved; no media reload)"
+                        "Sidecar subtitle parse empty for url=${url.redactedSubtitleUrlForLogs()} urlMime=$urlMimeHint sniffed=$resolvedMime (buffer preserved; no media reload)"
                     )
                     activeSidecarSubtitleKey = null
                     activeSidecarGeneration = 0L
@@ -248,7 +247,7 @@ internal class SidecarSubtitleController(
                 subtitleMimeType = parseResult.effectiveMime
                 Log.d(
                     SIDECAR_TAG,
-                    "Sidecar subtitle ready url=$url cues=${parseResult.cues.size} mime=${parseResult.effectiveMime} source=${parseResult.source} (buffer preserved)"
+                    "Sidecar subtitle ready url=${url.redactedSubtitleUrlForLogs()} cues=${parseResult.cues.size} mime=${parseResult.effectiveMime} source=${parseResult.source} (buffer preserved)"
                 )
 
                 while (isActive && isCurrent()) {
@@ -261,7 +260,7 @@ internal class SidecarSubtitleController(
                 if (!isCurrent()) return@launch
                 Log.w(
                     SIDECAR_TAG,
-                    "Sidecar subtitle failed url=$url: ${e.message} (buffer preserved; no media reload)"
+                    "Sidecar subtitle failed url=${url.redactedSubtitleUrlForLogs()}: ${e.message} (buffer preserved; no media reload)"
                 )
                 activeSidecarSubtitleKey = null
                 activeSidecarGeneration = 0L
@@ -641,3 +640,7 @@ private fun normalizeSidecarCuePosition(cue: Cue): Cue {
         .setLineAnchor(Cue.TYPE_UNSET)
         .build()
 }
+
+/** A downloaded subtitle's URL is a local path; logs keep only its shape, never the path. */
+private fun String.redactedSubtitleUrlForLogs(): String =
+    if (isDownloadedSubtitleUri()) "file:<local>" else substringBefore('?').substringBefore('#')

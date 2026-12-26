@@ -19,8 +19,9 @@ import kotlin.math.max
 /**
  * Player-independent embedded subtitle timeline loader.
  *
- * For seekable Matroska/WebM HTTP sources this reads the container's EBML metadata and Cues index
- * with HTTP range requests. Matroska recommends indexing every subtitle frame in Cues, so a normal
+ * For seekable Matroska/WebM sources this reads the container's EBML metadata and Cues index
+ * with range requests — HTTP ranges for streaming, disk ranges for a downloaded file.
+ * Matroska recommends indexing every subtitle frame in Cues, so a normal
  * remux can expose the whole embedded subtitle timing timeline without playing or seeking ExoPlayer.
  *
  * This is deliberately best-effort. If range requests, Tracks, or subtitle Cues are unavailable,
@@ -131,9 +132,7 @@ internal object EmbeddedSubtitleTimelineLoader {
         sourceUrl: String,
         sourceHeaders: Map<String, String> = emptyMap(),
     ): IndexedEmbeddedTimeline? {
-        if (!sourceUrl.startsWith("http://", ignoreCase = true) &&
-            !sourceUrl.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!autoSyncSourceSupportsSync(sourceUrl)) {
             return null
         }
 

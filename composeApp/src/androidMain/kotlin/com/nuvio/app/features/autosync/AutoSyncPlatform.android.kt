@@ -2,8 +2,11 @@ package com.nuvio.app.features.autosync
 
 import com.nuvio.app.features.addons.AddonHttpClientProvider
 import com.nuvio.app.features.player.PlayerPlaybackNetworking
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.RandomAccessFile
+import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -43,6 +46,9 @@ internal actual suspend fun <T> autoSyncHttpGet(
     timeoutMs: Long?,
     block: suspend (AutoSyncHttpResponse) -> T,
 ): T {
+    if (autoSyncIsLocalFileUrl(url)) {
+        return autoSyncLocalFileGet(url, headers, block)
+    }
     val requestBuilder = Request.Builder().url(url).get()
     headers.forEach { (name, value) -> requestBuilder.header(name, value) }
 
@@ -102,6 +108,81 @@ internal actual suspend fun <T> autoSyncHttpGet(
         throw cancellationIfCanceled(call, error)
     } finally {
         cancelHandle.dispose()
+    }
+}
+
+/**
+ * Reads a downloaded video/subtitle from disk with the same response shape the HTTP
+ * path returns, honoring `Range` so the embedded container index and subtitle bodies
+ * work offline exactly like streaming (#524). A missing file answers 404 instead of
+ * throwing, matching how a dead subtitle URL is handled.
+ */
+private suspend fun <T> autoSyncLocalFileGet(
+    url: String,
+    headers: Map<String, String>,
+    block: suspend (AutoSyncHttpResponse) -> T,
+): T = withContext(Dispatchers.IO) {
+    val file = runCatching {
+        val trimmed = url.trim()
+        if (trimmed.startsWith("file:", ignoreCase = true)) File(URI(trimmed)) else File(trimmed)
+    }.getOrNull()
+    if (file == null || !file.isFile) {
+        return@withContext block(
+            AutoSyncHttpResponse(
+                status = 404,
+                statusText = "Not Found",
+                finalUrl = url,
+                headers = emptyMap(),
+                body = object : AutoSyncHttpBody {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = -1
+                },
+            ),
+        )
+    }
+    val totalLength = file.length()
+    val rangeHeader = headers.entries
+        .firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+    val range = parseAutoSyncRangeHeader(rangeHeader, totalLength)
+    if (range != null && range.length <= 0L) {
+        return@withContext block(
+            AutoSyncHttpResponse(
+                status = 416,
+                statusText = "Range Not Satisfiable",
+                finalUrl = url,
+                headers = mapOf("content-range" to "bytes */$totalLength"),
+                body = object : AutoSyncHttpBody {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int = -1
+                },
+            ),
+        )
+    }
+    val start = range?.start ?: 0L
+    val length = range?.length ?: totalLength
+    RandomAccessFile(file, "r").use { raf ->
+        raf.seek(start)
+        var remaining = length
+        val responseHeaders = mutableMapOf("content-length" to length.toString())
+        if (range != null) {
+            responseHeaders["content-range"] =
+                "bytes ${range.start}-${range.endInclusive}/$totalLength"
+        }
+        block(
+            AutoSyncHttpResponse(
+                status = if (range != null) 206 else 200,
+                statusText = if (range != null) "Partial Content" else "OK",
+                finalUrl = url,
+                headers = responseHeaders,
+                body = object : AutoSyncHttpBody {
+                    override suspend fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                        if (remaining <= 0L) return -1
+                        val wanted = minOf(length.toLong(), remaining).toInt()
+                        val read = raf.read(buffer, offset, wanted)
+                        if (read > 0) remaining -= read.toLong()
+                        return read
+                    }
+                },
+            ),
+        )
     }
 }
 

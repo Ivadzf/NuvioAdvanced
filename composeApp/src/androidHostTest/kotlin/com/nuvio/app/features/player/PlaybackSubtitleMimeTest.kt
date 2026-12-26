@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [34])
 class PlaybackSubtitleMimeTest {
     @Test
-    fun startupConfigurationsSkipRemoteSidecarsAndGuessLocalMimeFromTheUrl() {
+    fun startupConfigurationsKeepOnlyUnreadableLocalSubtitles() {
         val configs = startupSubtitleConfigurations(
             listOf(
                 StreamSubtitle(
@@ -34,11 +34,11 @@ class PlaybackSubtitleMimeTest {
             ),
         )
 
-        assertEquals(2, configs.size)
-        assertEquals("file:///storage/emulated/0/Movie.en.srt", configs[0].uri.toString())
-        assertEquals(MimeTypes.APPLICATION_SUBRIP, configs[0].mimeType)
-        assertEquals("content://downloads/captions.vtt", configs[1].uri.toString())
-        assertEquals(MimeTypes.TEXT_VTT, configs[1].mimeType)
+        // Remote sidecars and downloaded files join the addon pool (#524); only the
+        // content:// subtitle, whose body cannot be read back, stays a startup track.
+        assertEquals(1, configs.size)
+        assertEquals("content://downloads/captions.vtt", configs[0].uri.toString())
+        assertEquals(MimeTypes.TEXT_VTT, configs[0].mimeType)
     }
 
     @Test

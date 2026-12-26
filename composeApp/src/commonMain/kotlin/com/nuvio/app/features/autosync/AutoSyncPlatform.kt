@@ -87,9 +87,68 @@ internal class AutoSyncHttpResponse(
 }
 
 /**
+ * A video/subtitle file on disk: a `file:` URI or a plain absolute path. Downloaded
+ * playback is the main case (Enhanced #524); `content://` is deliberately not included,
+ * because the platform readers below cannot open it without a content resolver.
+ */
+internal fun autoSyncIsLocalFileUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    val scheme = trimmed.substringBefore(':', missingDelimiterValue = "").lowercase()
+    return scheme == "file" || (':' !in trimmed && trimmed.startsWith("/"))
+}
+
+/** Sources AutoSync can work on: streamed over HTTP(S), or downloaded to disk. */
+internal fun autoSyncSourceSupportsSync(url: String): Boolean {
+    val trimmed = url.trim()
+    return trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) ||
+        autoSyncIsLocalFileUrl(trimmed)
+}
+
+/** A satisfiable byte range inside a local file, both bounds inclusive. */
+internal data class AutoSyncLocalRange(val start: Long, val endInclusive: Long) {
+    val length: Long get() = endInclusive - start + 1L
+}
+
+/**
+ * Parses an HTTP `Range` header against a local file of [totalLength] bytes, the way a
+ * range-capable server would answer it. Returns null for a missing/invalid header (serve
+ * the whole file) and a range with `endInclusive < start` when nothing is satisfiable
+ * (answer 416), so the container index loader sees the same shapes it sees over HTTP.
+ */
+internal fun parseAutoSyncRangeHeader(value: String?, totalLength: Long): AutoSyncLocalRange? {
+    val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (!trimmed.startsWith("bytes=", ignoreCase = true)) return null
+    val bounds = trimmed.substringAfter('=').trim().split('-', limit = 2)
+    if (bounds.size != 2 || totalLength < 0L) return null
+    val startText = bounds[0].trim()
+    val endText = bounds[1].trim()
+    if (startText.isEmpty() && endText.isEmpty()) return null
+    if (startText.isEmpty()) {
+        // Suffix range: the last N bytes.
+        val suffix = endText.toLongOrNull()?.takeIf { it > 0L } ?: return null
+        if (totalLength == 0L) return AutoSyncLocalRange(0L, -1L)
+        val start = (totalLength - suffix).coerceAtLeast(0L)
+        return AutoSyncLocalRange(start, totalLength - 1L)
+    }
+    val start = startText.toLongOrNull()?.takeIf { it >= 0L } ?: return null
+    if (start >= totalLength) return AutoSyncLocalRange(start, start - 1L)
+    val end = if (endText.isEmpty()) {
+        totalLength - 1L
+    } else {
+        endText.toLongOrNull()?.takeIf { it >= start } ?: return null
+    }
+    return AutoSyncLocalRange(start, minOf(end, totalLength - 1L))
+}
+
+/**
  * Sends a GET with exactly [headers] and runs [block] while the response is open. The response is
  * closed when [block] returns, and cancelling the caller cancels the network call.
  * [timeoutMs] bounds the whole call, body included; null keeps the client's own timeouts.
+ *
+ * A local file URL ([autoSyncIsLocalFileUrl]) is read from disk instead, honoring a
+ * `Range` header with a 206/`Content-Range` answer, so subtitle bodies and the embedded
+ * container index work the same for downloaded playback as for streaming (#524).
  */
 internal expect suspend fun <T> autoSyncHttpGet(
     url: String,

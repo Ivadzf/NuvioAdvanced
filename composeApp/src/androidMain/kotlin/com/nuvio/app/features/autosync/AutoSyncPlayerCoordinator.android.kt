@@ -155,9 +155,12 @@ internal class AutoSyncPlayerCoordinator(
         forgetLibassCopies()
         val token = operationToken
         AutoSyncPreferencesRepository.ensureLoaded()
+        // Downloaded (file:) sources sync like streaming (#524): the embedded
+        // reference comes from the live extractor observation and the container
+        // index reads ranges from disk; subtitle bodies read from disk too.
         if (decideAutoSyncStart(AutoSyncPreferencesRepository.preferredSubtitleAutoSyncOnStart.value) ==
             AutoSyncStartAction.ATTACH_ORIGINAL ||
-            !(sourceUrl.startsWith("https://", true) || sourceUrl.startsWith("http://", true))
+            !autoSyncSourceSupportsSync(sourceUrl)
         ) {
             fallbackAttach(url)
             return

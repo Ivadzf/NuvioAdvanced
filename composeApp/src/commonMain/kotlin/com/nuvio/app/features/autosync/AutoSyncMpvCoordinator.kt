@@ -135,9 +135,11 @@ internal class AutoSyncMpvCoordinator(
         AutoSyncSyncedSubtitle.clear()
         base.setSubtitleUri(url)
         AutoSyncPreferencesRepository.ensureLoaded()
+        // Downloaded (file:) sources sync like streaming (#524): mpv has no live
+        // reference, so the container index reads ranges from the local file.
         if (decideAutoSyncStart(AutoSyncPreferencesRepository.preferredSubtitleAutoSyncOnStart.value) ==
             AutoSyncStartAction.ATTACH_ORIGINAL ||
-            !(sourceUrl.startsWith("https://", true) || sourceUrl.startsWith("http://", true))
+            !autoSyncSourceSupportsSync(sourceUrl)
         ) {
             return
         }

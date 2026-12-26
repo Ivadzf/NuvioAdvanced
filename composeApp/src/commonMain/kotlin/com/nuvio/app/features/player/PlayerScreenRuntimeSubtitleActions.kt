@@ -2,16 +2,16 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.core.i18n.localizedNoSubtitleLinesFound
 import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
-import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
+import com.nuvio.app.features.autosync.AutomaticSubtitleSync
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import kotlinx.coroutines.launch
 
 internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
-    if (activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()) {
-        SubtitleRepository.clear()
-        return
-    }
+    // Downloaded playback fetches online subtitles like streaming when there is a
+    // network (#524): the local copies stay in the pool either way, and offline the
+    // guard below leaves them untouched. Stale results from another title are already
+    // cleared on source change (resetAddonSubtitlesIfSourceChanged).
     // Without a network the addon lookup can only hang; keep the local state untouched.
     if (isNetworkOffline()) return
     val type = activeAddonSubtitleType.takeIf { it.isNotBlank() } ?: return
@@ -73,13 +73,17 @@ internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false
     val subtitle = selectedAddonSubtitle ?: return
     if (!force && subtitleAutoSyncState.cues.isNotEmpty()) return
     // Offline: the cue download would only hang, so skip it and leave the state as is.
-    if (isNetworkOffline()) return
+    // A downloaded subtitle is read from disk, so it needs no network.
+    if (isNetworkOffline() && !subtitle.url.isDownloadedSubtitleUri()) return
     subtitleAutoSyncState = subtitleAutoSyncState.copy(isLoading = true, errorMessage = null)
     scope.launch {
         val result = runCatching {
-            val body = httpGetTextWithHeaders(
+            // Same body path AutoSync uses: online subtitles over HTTP, downloaded
+            // ones from disk, both charset-detected.
+            val body = AutomaticSubtitleSync.downloadSubtitleBody(
                 url = subtitle.url,
                 headers = sanitizePlaybackHeaders(activeSourceHeaders),
+                languageHint = subtitle.language,
             )
             fixSubtitleSyncCuesForDisplay(PlayerSubtitleCueParser.parse(body, subtitle.url))
         }

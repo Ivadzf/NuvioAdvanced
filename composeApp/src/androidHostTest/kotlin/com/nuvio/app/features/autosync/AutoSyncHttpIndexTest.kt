@@ -2,6 +2,7 @@ package com.nuvio.app.features.autosync
 
 import android.app.Application
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.charset.Charset
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -90,6 +91,41 @@ class AutoSyncHttpIndexTest {
     @Test
     fun `quicktime text track reports no index`() = runBlocking {
         assertNull(EmbeddedSubtitleTimelineLoader.load(serve("/c.mov", "autosync/video_tx3g.mov")))
+    }
+
+    @Test
+    fun `downloaded matroska cue index loads from disk ranges`() = runBlocking {
+        // #524: a downloaded video syncs like streaming, so the embedded index must
+        // read the local file with the same range shapes it uses over HTTP.
+        val bytes = checkNotNull(javaClass.classLoader?.getResourceAsStream("autosync/video_srt.mkv"))
+            .use { it.readBytes() }
+        val file = File.createTempFile("autosync-downloaded", ".mkv")
+        try {
+            file.writeBytes(bytes)
+            val timeline = EmbeddedSubtitleTimelineLoader.load(file.toURI().toString())
+            assertNotNull(timeline)
+            assertEquals(40, timeline.tracks.single().cues.size)
+            assertEquals(0, server.requestCount)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `downloaded subtitle body reads from disk`() = runBlocking {
+        val text = "1\n00:00:01,000 --> 00:00:02,000\nOla\n"
+        val file = File.createTempFile("autosync-downloaded", ".srt")
+        try {
+            file.writeText(text)
+            val body = AutomaticSubtitleSync.downloadSubtitleBody(
+                url = file.toURI().toString(),
+                headers = emptyMap(),
+            )
+            assertEquals(text, body)
+            assertEquals(0, server.requestCount)
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

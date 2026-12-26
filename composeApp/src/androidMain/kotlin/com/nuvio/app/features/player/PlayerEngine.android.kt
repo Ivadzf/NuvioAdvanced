@@ -3419,10 +3419,15 @@ private class NuvioLibmpvView(
 
     fun attachStartupSubtitles() {
         executeMpv {
-            currentExternalSubtitles.forEachIndexed { index, subtitle ->
-                val flag = if (index == 0) "auto" else "cached"
-                mpv.command("sub-add", subtitle.url.toMpvSource(), flag, subtitle.name ?: subtitle.language, subtitle.language)
-            }
+            // Downloaded subtitle files join the addon pool (#524) and are attached
+            // through it, so AutoSync can sync them; as startup tracks they would
+            // duplicate the pool entry and win the pick without syncing.
+            currentExternalSubtitles
+                .filterNot { it.url.isDownloadedSubtitleUri() }
+                .forEachIndexed { index, subtitle ->
+                    val flag = if (index == 0) "auto" else "cached"
+                    mpv.command("sub-add", subtitle.url.toMpvSource(), flag, subtitle.name ?: subtitle.language, subtitle.language)
+                }
         }
     }
 
@@ -3944,7 +3949,8 @@ private class NuvioLibmpvView(
 
             override fun setSubtitleUri(url: String) {
                 InAppLogger.info("MPV/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
-                executeMpv { mpv.command("sub-add", url, "select") }
+                // A downloaded subtitle arrives as a file: URI; mpv wants the path.
+                executeMpv { mpv.command("sub-add", url.toMpvSource(), "select") }
             }
 
             override fun clearExternalSubtitle() {
