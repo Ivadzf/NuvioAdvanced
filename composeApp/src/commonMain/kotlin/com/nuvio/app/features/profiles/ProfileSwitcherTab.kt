@@ -76,6 +76,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.kyant.backdrop.Backdrop
@@ -101,6 +102,10 @@ fun ProfileSwitcherTab(
     defaultIconColorOverride: Color? = null,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val activeProfile = profileState.activeProfile
     val profiles = profileState.profiles
@@ -171,6 +176,13 @@ fun ProfileSwitcherTab(
 
     fun chooseProfile(profile: NuvioProfile) {
         if (biometricAuthenticating) return
+        // Modo infantil travado: trocar de perfil so depois do PIN
+        // (sair do modo ou destravar a sessao nas configuracoes).
+        if (kidsState.isLocked &&
+            profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex
+        ) {
+            return
+        }
         val isLockedPrimary = profile.profileIndex == 1 &&
             profile.pinEnabled &&
             profile.userId.isNotBlank() &&
@@ -252,10 +264,10 @@ fun ProfileSwitcherTab(
                 indication = null,
                 onClick = onClick,
             )
-            .pointerInput(profiles, activeProfile?.profileIndex) {
+            .pointerInput(profiles, activeProfile?.profileIndex, kidsState.isLocked) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { startOffset ->
-                        if (profiles.isNotEmpty()) {
+                        if (profiles.isNotEmpty() && !kidsState.isLocked) {
                             performProfileHoldHaptic()
                             ProfileHoverHapticFeedback.prepare()
                             profileBubbleBounds.clear()
@@ -335,7 +347,7 @@ fun ProfileSwitcherTab(
                     onProfileSelected = ::chooseProfile,
                     onAddProfileRequested = {
                         showPopup = false
-                        onAddProfileRequested()
+                        if (!kidsState.isLocked) onAddProfileRequested()
                     },
                     onPinCancelled = { pinProfile = null },
                     onPinVerified = { profile ->
@@ -363,6 +375,10 @@ fun NativeProfileSwitcherPopup(
     modifier: Modifier = Modifier,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val activeProfile = profileState.activeProfile
     val profiles = profileState.profiles
@@ -418,6 +434,13 @@ fun NativeProfileSwitcherPopup(
 
     fun chooseProfile(profile: NuvioProfile) {
         if (biometricAuthenticating) return
+        // Modo infantil travado: trocar de perfil so depois do PIN
+        // (sair do modo ou destravar a sessao nas configuracoes).
+        if (kidsState.isLocked &&
+            profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex
+        ) {
+            return
+        }
         val isLockedPrimary = profile.profileIndex == 1 &&
             profile.pinEnabled &&
             profile.userId.isNotBlank() &&
@@ -545,7 +568,7 @@ fun NativeProfileSwitcherPopup(
                                     )
                                 }
 
-                                if (profiles.size < MAX_PROFILES) {
+                                if (profiles.size < MAX_PROFILES && !kidsState.isLocked) {
                                     PopupAddProfileBubble(
                                         delayMs = profiles.size * 50,
                                         onClick = {

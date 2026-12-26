@@ -1,6 +1,9 @@
 package com.nuvio.app.features.search
 
 import androidx.compose.ui.graphics.Color
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
+import com.nuvio.app.features.kids.sectionsFilteredForKids
 import com.nuvio.app.core.ui.background.appBackgroundCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -138,8 +141,33 @@ fun SearchScreen(
     }
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
-    val uiState by SearchRepository.uiState.collectAsStateWithLifecycle()
-    val discoverUiState by SearchRepository.discoverUiState.collectAsStateWithLifecycle()
+    val rawUiState by SearchRepository.uiState.collectAsStateWithLifecycle()
+    val rawDiscoverUiState by SearchRepository.discoverUiState.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Busca e descobrir filtrados no modo infantil (exibicao; o
+    // repository mantem o resultado completo).
+    val uiState = remember(rawUiState, kidsState.config) {
+        if (!kidsState.isActive) {
+            rawUiState
+        } else {
+            rawUiState.copy(
+                sections = rawUiState.sections.sectionsFilteredForKids(kidsState.config),
+            )
+        }
+    }
+    val discoverUiState = remember(rawDiscoverUiState, kidsState.config) {
+        if (!kidsState.isActive) {
+            rawDiscoverUiState
+        } else {
+            rawDiscoverUiState.copy(
+                items = rawDiscoverUiState.items
+                    .metaPreviewsFilteredForKids(kidsState.config),
+            )
+        }
+    }
     val homeCatalogSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState

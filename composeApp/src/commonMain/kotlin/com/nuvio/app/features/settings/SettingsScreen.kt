@@ -80,6 +80,7 @@ import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
+import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
@@ -286,6 +287,11 @@ fun SettingsScreen(
             HomeCatalogSettingsRepository.syncCollections(collections)
         }
 
+        val kidsState by remember {
+            KidsModeRepository.ensureLoaded()
+            KidsModeRepository.state
+        }.collectAsStateWithLifecycle()
+
         val initialPage = remember(initialPageName) {
             runCatching { SettingsPage.valueOf(initialPageName) }
                 .getOrDefault(SettingsPage.Root)
@@ -295,16 +301,30 @@ fun SettingsScreen(
         var currentPage by rememberSaveable(initialPageName) { mutableStateOf(initialPage.name) }
         val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val pageTitles = if (onNavigatePage != null) settingsPageTitles() else emptyMap()
-        val page = remember(currentPage) {
+        val page = remember(currentPage, kidsState.isLocked) {
             runCatching { SettingsPage.valueOf(currentPage) }
                 .getOrDefault(SettingsPage.Root)
                 .takeIf { it.isEnabledByPolicy() }
+                // Modo infantil travado: pagina sensivel (deep link ou
+                // restaurada) cai no Root, que so mostra o modo infantil.
+                ?.takeIf {
+                    !kidsState.isLocked ||
+                        it == SettingsPage.Root ||
+                        it == SettingsPage.KidsMode
+                }
                 ?: SettingsPage.Root
         }
         val previousPage = page.previousPage()
 
         fun openPage(targetPage: SettingsPage) {
             if (!targetPage.isEnabledByPolicy()) return
+            // Modo infantil travado: so Root e a pagina do modo infantil.
+            if (kidsState.isLocked &&
+                targetPage != SettingsPage.Root &&
+                targetPage != SettingsPage.KidsMode
+            ) {
+                return
+            }
             val externalNavigator = onNavigatePage
             if (externalNavigator == null) {
                 currentPage = targetPage.name
@@ -608,6 +628,10 @@ private fun MobileSettingsScreen(
         var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
+        val kidsState by remember {
+            KidsModeRepository.ensureLoaded()
+            KidsModeRepository.state
+        }.collectAsStateWithLifecycle()
         ScreenActivityEffect(listState) { screenActive ->
             if (!screenActive) listState.stopScroll()
         }
@@ -627,6 +651,12 @@ private fun MobileSettingsScreen(
             }
         }
         fun openSearchTarget(target: SettingsSearchTarget) {
+            if (kidsState.isLocked &&
+                !(target is SettingsSearchTarget.Page &&
+                    target.page == SettingsPage.KidsMode)
+            ) {
+                return
+            }
             when (target) {
                 is SettingsSearchTarget.Page -> when (target.page) {
                     SettingsPage.Account -> onAccountClick()
@@ -694,7 +724,7 @@ private fun MobileSettingsScreen(
 
             when (page) {
                 SettingsPage.Root -> {
-                    settingsSearchRootContent(
+                    if (!kidsState.isLocked) settingsSearchRootContent(
                         query = settingsSearchQuery,
                         entries = {
                             settingsSearchEntries(
@@ -724,6 +754,7 @@ private fun MobileSettingsScreen(
                                 null
                             },
                             onWatchPartyClick = watchPartyRowClick,
+                            kidsLocked = kidsState.isLocked,
                         )
                     }
                 }
@@ -928,6 +959,7 @@ private fun MobileSettingsScreen(
                     isTablet = false,
                 )
                 SettingsPage.WebDav -> webDavSettingsContent(isTablet = false)
+                SettingsPage.KidsMode -> kidsModeSettingsContent(isTablet = false)
             }
         }
         }
@@ -1046,7 +1078,18 @@ private fun TabletSettingsScreen(
         }
     }
 
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
+
     fun openInlinePage(page: SettingsPage) {
+        if (kidsState.isLocked &&
+            page != SettingsPage.Root &&
+            page != SettingsPage.KidsMode
+        ) {
+            return
+        }
         selectedCategory = page.category.name
         onPageChange(page)
     }
@@ -1107,6 +1150,12 @@ private fun TabletSettingsScreen(
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
             fun openSearchTarget(target: SettingsSearchTarget) {
+                if (kidsState.isLocked &&
+                    !(target is SettingsSearchTarget.Page &&
+                        target.page == SettingsPage.KidsMode)
+                ) {
+                    return
+                }
                 when (target) {
                     is SettingsSearchTarget.Page -> {
                         if (target.page.isEnabledByPolicy()) {
@@ -1185,7 +1234,7 @@ private fun TabletSettingsScreen(
                 }
                 when (page) {
                     SettingsPage.Root -> {
-                        settingsSearchRootContent(
+                        if (!kidsState.isLocked) settingsSearchRootContent(
                             query = settingsSearchQuery,
                             entries = {
                                 settingsSearchEntries(
@@ -1216,6 +1265,7 @@ private fun TabletSettingsScreen(
                                 },
                                 onWatchPartyClick = watchPartyRowClick,
                                 category = activeCategory,
+                                kidsLocked = kidsState.isLocked,
                             )
                         }
                     }
@@ -1419,6 +1469,7 @@ private fun TabletSettingsScreen(
                         isTablet = true,
                     )
                     SettingsPage.WebDav -> webDavSettingsContent(isTablet = true)
+                    SettingsPage.KidsMode -> kidsModeSettingsContent(isTablet = true)
                 }
             }
             }

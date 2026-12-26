@@ -215,6 +215,8 @@ open class MainActivity : AppCompatActivity() {
         WatchProgressStorage.initialize(applicationContext)
         StreamLinkCacheStorage.initialize(applicationContext)
         SmartStreamSettingsStorage.initialize(applicationContext)
+        com.nuvio.app.features.kids.KidsModeStorage.initialize(applicationContext)
+        com.nuvio.app.features.kids.KidsModeRepository.ensureLoaded()
         WatchedThresholdStorage.initialize(applicationContext)
         StreamBadgeSettingsStorage.initialize(applicationContext)
         BingeGroupCacheStorage.initialize(applicationContext)

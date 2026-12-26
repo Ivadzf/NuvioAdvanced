@@ -13,6 +13,10 @@ import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.channelsFilteredForKids
+import com.nuvio.app.features.kids.kidsAllows
+import com.nuvio.app.features.kids.kidsContent
 import com.nuvio.app.features.livetv.applyLiveTvChannelOrganization
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -418,11 +422,12 @@ internal fun PlayerScreenRuntime.zapLiveChannel(delta: Int) {
     if (!isLiveTvPlayback) return
     // Organizador vale no zap: oculto nao entra, categoria propria
     // e o grupo; a ordem capturada ja vem numerada da lista/guia.
+    KidsModeRepository.ensureLoaded()
     val channels = applyLiveTvChannelOrganization(
         channels = liveTvUiState.channels,
         organizer = liveTvUiState.channelOrganizer,
         showHidden = false,
-    )
+    ).channelsFilteredForKids(KidsModeRepository.state.value.config)
     if (channels.size < 2) return
     val order = liveZapOrder(channels, activeVideoId, liveZapChannelIds)
     val target = liveZapTarget(order, activeVideoId, delta) ?: return
@@ -441,6 +446,8 @@ internal fun PlayerScreenRuntime.zapToPreviousLiveChannel() {
         ?: channels.firstOrNull { channel -> channel.alternates.any { it.id == previousId } }
         ?: return
     if (target.id == activeVideoId) return
+    KidsModeRepository.ensureLoaded()
+    if (!kidsAllows(KidsModeRepository.state.value.config, target.kidsContent())) return
     controlsActivityTick += 1
     switchToLiveChannel(target)
 }

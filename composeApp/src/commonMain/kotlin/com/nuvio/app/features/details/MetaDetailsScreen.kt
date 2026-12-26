@@ -1,6 +1,10 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.kidsAllows
+import com.nuvio.app.features.kids.kidsContent
+import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
 import com.nuvio.app.features.tracking.providerId
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
@@ -241,8 +245,28 @@ fun MetaDetailsScreen(
         shuffleWasInactive = !active
     }
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
-    val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
+    val rawDisplayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
         ?: MetaDetailsRepository.peek(type, id)
+    // Modo infantil: semelhantes/colecao filtrados; o titulo em si e
+    // conferido na exibicao (bloqueado nao mostra play nem episodios).
+    val displayedMeta = remember(rawDisplayedMeta, kidsState.config) {
+        if (rawDisplayedMeta == null || !kidsState.isActive) {
+            rawDisplayedMeta
+        } else {
+            rawDisplayedMeta.copy(
+                moreLikeThis = rawDisplayedMeta.moreLikeThis
+                    .metaPreviewsFilteredForKids(kidsState.config),
+                collectionItems = rawDisplayedMeta.collectionItems
+                    .metaPreviewsFilteredForKids(kidsState.config),
+            )
+        }
+    }
+    val kidsBlocked = kidsState.isActive && rawDisplayedMeta != null &&
+        !kidsAllows(kidsState.config, rawDisplayedMeta.kidsContent())
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
@@ -507,6 +531,27 @@ fun MetaDetailsScreen(
                     ) {
                         Text(stringResource(Res.string.action_retry))
                     }
+                }
+            }
+
+            kidsBlocked -> {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.kids_mode_blocked_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = stringResource(Res.string.kids_mode_blocked_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -1898,7 +1943,7 @@ fun MetaDetailsScreen(
             }
         }
 
-        if (displayedMeta == null) {
+        if (displayedMeta == null || kidsBlocked) {
             NuvioBackButton(
                 onClick = onBack,
                 modifier = Modifier.padding(
@@ -1914,7 +1959,7 @@ fun MetaDetailsScreen(
         val meta = displayedMeta
         val selectedEpisode = selectedEpisodeForActions
         val zoomAnchor = selectedEpisodeZoomAnchor
-        if (meta != null && selectedEpisode != null && zoomAnchor != null) {
+        if (meta != null && !kidsBlocked && selectedEpisode != null && zoomAnchor != null) {
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, progressByVideoId) {
                 isEpisodeWatchedForActions(

@@ -40,5 +40,14 @@
 // variant, preferred resolution in batch/Smart, headers respected,
 // probed duration saved for seek, counts as the normal episode/movie
 // download). MARKETING_VERSION stays 1.0.1.
-CURRENT_PROJECT_VERSION=10011
+// 10012 is Lote 2 frente 5 (2026-12-26): kids mode per profile with a
+// local PIN (salted hash only, growing wait on wrong PIN), maximum age
+// rating with unknown-rating handling (hidden by default), combinable
+// filter packs (kids only, no horror, no adult channels with a
+// transparent editable word list, Portuguese only reusing the Lote 1
+// source filter), applied to home/search/catalogs/details/live TV
+// (channels decided by the packs)/user VOD/downloads, with sensitive
+// settings and profile switching hidden until the PIN. Rebuild of
+// 1.0.1 on top of Lote 2 frentes 1-4+6; MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10012
 MARKETING_VERSION=1.0.1

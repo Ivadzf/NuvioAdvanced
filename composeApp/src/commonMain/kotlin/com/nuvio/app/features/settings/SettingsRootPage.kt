@@ -44,7 +44,35 @@ internal fun LazyListScope.settingsRootContent(
     onSwitchProfileClick: (() -> Unit)? = null,
     onWatchPartyClick: (() -> Unit)? = null,
     category: SettingsCategory? = null,
+    kidsLocked: Boolean = false,
 ) {
+    // Modo infantil travado: so a pagina do modo infantil (sair ou
+    // destravar com PIN). Addons, fontes/listas, downloads, perfis e o
+    // resto das configuracoes somem ate o PIN.
+    if (kidsLocked) {
+        item(key = "kids_locked") {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsPageRow(
+                    page = SettingsPage.KidsMode,
+                    description = Res.string.kids_mode_description,
+                    isTablet = isTablet,
+                    onPageClick = onPageClick,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                Text(
+                    text = stringResource(Res.string.kids_mode_settings_locked_notice),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.nuvio.colors.textMuted,
+                    modifier = Modifier.padding(
+                        horizontal = if (isTablet) 20.dp else 16.dp,
+                        vertical = 14.dp,
+                    ),
+                )
+            }
+        }
+        settingsFooterContent(isTablet = isTablet)
+        return
+    }
     // Fork: profile card at the top replaces upstream's "Switch profile" row.
     if (onSwitchProfileClick != null && (category == null || category == SettingsCategory.You)) {
         item(key = "profile_card") {
@@ -59,6 +87,13 @@ internal fun LazyListScope.settingsRootContent(
                         SettingsPageRow(
                             page = SettingsPage.Account,
                             description = Res.string.compose_settings_root_account_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.KidsMode,
+                            description = Res.string.kids_mode_description,
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.kids.KidsModeRepository
+
 /**
  * Filtros de fontes (Lote 1, frente 3): "so PT" + ocultar manual estilo
  * NuvioTV Cinema. Regra de ouro do Davi: nunca esconder sem prova — fonte
@@ -51,7 +53,18 @@ internal enum class StreamTransportBucket(val kinds: Set<StreamTransportKind>) {
 internal object StreamVisibility {
 
     fun isActive(settings: SmartStreamSettings): Boolean =
-        settings.onlyPortuguese || settings.hideRules.isActive
+        settings.onlyPortuguese || settings.hideRules.isActive || kidsOnlyPortuguese()
+
+    /**
+     * Pack "so PT" do modo infantil (Frente 5): mesma regra do filtro
+     * do Lote 1, valendo pra lista e pra escolha automatica enquanto
+     * o modo esta ligado, sem mexer na preferencia salva do perfil.
+     */
+    private fun kidsOnlyPortuguese(): Boolean {
+        KidsModeRepository.ensureLoaded()
+        val config = KidsModeRepository.state.value.config
+        return config.isActive && config.onlyPortuguesePack
+    }
 
     /**
      * "So PT": esconde so quem declara idioma e nenhum deles e portugues.
@@ -90,7 +103,8 @@ internal object StreamVisibility {
     }
 
     fun isHidden(stream: StreamItem, info: SmartStreamInfo, settings: SmartStreamSettings): Boolean =
-        (settings.onlyPortuguese && hiddenByOnlyPortuguese(info)) ||
+        ((settings.onlyPortuguese || kidsOnlyPortuguese()) &&
+            hiddenByOnlyPortuguese(info)) ||
             hiddenByRules(stream, info, settings.hideRules)
 
     fun isHidden(stream: StreamItem, settings: SmartStreamSettings): Boolean =

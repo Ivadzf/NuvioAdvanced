@@ -49,6 +49,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun DownloadActionSheet(
     item: DownloadItem?,
+    showManageActions: Boolean = true,
     watchStatus: DownloadWatchStatus,
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
@@ -93,7 +94,7 @@ internal fun DownloadActionSheet(
                     ),
                     onClick = { dismissAfter(onPlay) },
                 )
-                DownloadStatus.Downloading, DownloadStatus.Queued -> NuvioBottomSheetActionRow(
+                DownloadStatus.Downloading, DownloadStatus.Queued -> if (showManageActions) NuvioBottomSheetActionRow(
                     icon = if (item.isRecording) Icons.Rounded.Stop else Icons.Rounded.Pause,
                     title = stringResource(
                         if (item.isRecording) {
@@ -104,14 +105,14 @@ internal fun DownloadActionSheet(
                     ),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
-                DownloadStatus.Paused -> if (!item.isRecording) {
+                DownloadStatus.Paused -> if (!item.isRecording && showManageActions) {
                     NuvioBottomSheetActionRow(
                         icon = Icons.Rounded.Download,
                         title = stringResource(Res.string.action_resume),
                         onClick = { dismissAfter(onToggleTransfer) },
                     )
                 }
-                DownloadStatus.Failed -> if (!item.isRecording) {
+                DownloadStatus.Failed -> if (!item.isRecording && showManageActions) {
                     NuvioBottomSheetActionRow(
                         icon = Icons.Rounded.Refresh,
                         title = stringResource(Res.string.action_retry),
@@ -122,12 +123,12 @@ internal fun DownloadActionSheet(
             // Export/share stay visible while the item is still
             // downloading or recording; the screen warns instead of
             // handing out a partial file.
-            NuvioBottomSheetActionRow(
+            if (showManageActions) NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.SaveAlt,
                 title = stringResource(Res.string.downloads_export),
                 onClick = { dismissAfter(onExport) },
             )
-            NuvioBottomSheetActionRow(
+            if (showManageActions) NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.Share,
                 title = stringResource(Res.string.downloads_share),
                 onClick = { dismissAfter(onShare) },
@@ -137,7 +138,7 @@ internal fun DownloadActionSheet(
                 title = stringResource(Res.string.cw_action_go_to_details),
                 onClick = { dismissAfter(onOpenDetails) },
             )
-            NuvioBottomSheetActionRow(
+            if (showManageActions) NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.DeleteOutline,
                 title = stringResource(Res.string.action_delete),
                 onClick = { dismissAfter(onDelete) },

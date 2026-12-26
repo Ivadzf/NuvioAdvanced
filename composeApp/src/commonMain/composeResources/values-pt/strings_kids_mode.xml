@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_mode_title">Modo infantil</string>
+    <string name="kids_mode_description">PIN, classificação máxima e packs de filtro deste perfil</string>
+    <string name="kids_mode_honest_notice">O modo infantil filtra pela classificação e pelos gêneros que os addons e servidores informam. Esse metadado pode faltar ou estar errado, então isto é um filtro forte, não uma garantia. Título sem classificação é tratado como desconhecido: por padrão ele fica escondido com o modo ligado. Canal de TV ao vivo quase nunca traz classificação, então quem decide os canais são os packs abaixo.</string>
+    <string name="kids_mode_status_on">O modo infantil está ligado neste perfil. Início, busca, catálogos, detalhes, TV ao vivo, suas listas VOD e downloads estão filtrados, e as configurações sensíveis ficam escondidas até digitar o PIN.</string>
+    <string name="kids_mode_status_off">O modo infantil está desligado. Defina um PIN e ligue para entregar o aparelho com filtro e configurações sensíveis escondidas.</string>
+    <string name="kids_mode_activate">Definir PIN e ligar</string>
+    <string name="kids_mode_activate_with_pin">Ligar o modo infantil</string>
+    <string name="kids_mode_exit">Sair do modo infantil</string>
+    <string name="kids_mode_unlock_settings">Alterar configurações (PIN)</string>
+    <string name="kids_mode_lock_now">Bloquear agora</string>
+    <string name="kids_mode_change_pin">Trocar o PIN</string>
+    <string name="kids_mode_pin_create_title">Crie o PIN do modo infantil</string>
+    <string name="kids_mode_pin_confirm_title">Digite o PIN de novo</string>
+    <string name="kids_mode_pin_enter_title">Digite o PIN do modo infantil</string>
+    <string name="kids_mode_pin_mismatch">Os PINs não conferem. Tente de novo.</string>
+    <string name="kids_mode_pin_wrong">PIN incorreto</string>
+    <string name="kids_mode_pin_wait">Muitas tentativas. Espere %1$ds e tente de novo.</string>
+    <string name="kids_mode_max_age_title">Classificação máxima</string>
+    <string name="kids_mode_max_age_description">Título acima desta classificação fica escondido em todo o modo infantil. Classificação internacional (TV-PG, PG-13, TV-MA e parecidas) conta pela idade dela.</string>
+    <string name="kids_mode_max_age_none">Sem teto</string>
+    <string name="kids_mode_max_age_free">L (livre)</string>
+    <string name="kids_mode_hide_unknown_title">Esconder título sem classificação</string>
+    <string name="kids_mode_hide_unknown_description">Recomendado. Sem classificação no metadado o título é desconhecido, então fica escondido. Desligue só se sumir coisa demais. Canal não some por isto: quem decide canal são os packs.</string>
+    <string name="kids_mode_packs_title">Packs de filtro</string>
+    <string name="kids_mode_pack_kids_only_title">Só infantil</string>
+    <string name="kids_mode_pack_kids_only_description">Só animação, família e infantil que se declara assim. O que não declara fica escondido, incluindo canal.</string>
+    <string name="kids_mode_pack_no_horror_title">Sem terror</string>
+    <string name="kids_mode_pack_no_horror_description">Esconde título e canal cujo gênero ou categoria declara terror.</string>
+    <string name="kids_mode_pack_no_adult_title">Sem canais adultos</string>
+    <string name="kids_mode_pack_no_adult_description">Esconde canal e VOD cujo nome ou categoria casa com palavra adulta conhecida.</string>
+    <string name="kids_mode_pack_only_pt_title">Só português</string>
+    <string name="kids_mode_pack_only_pt_description">Mesma regra do filtro só PT das fontes: esconde quem declara idioma não português; sem declaração fica.</string>
+    <string name="kids_mode_adult_words_title">Palavras adultas (lista embutida)</string>
+    <string name="kids_mode_adult_words_description">Estas palavras sempre casam no pack sem canais adultos: %1$s</string>
+    <string name="kids_mode_adult_extra_title">Palavras adultas extras</string>
+    <string name="kids_mode_adult_extra_description">Adicione as suas, separadas por vírgula. Casam palavra inteira ou começo de palavra no nome e na categoria de canal e VOD.</string>
+    <string name="kids_mode_adult_extra_hint">ex.: noite, premium 18</string>
+    <string name="kids_mode_blocked_title">Indisponível no modo infantil</string>
+    <string name="kids_mode_blocked_message">Este título está fora da classificação ou dos packs definidos para este perfil.</string>
+    <string name="kids_mode_settings_locked_notice">As configurações sensíveis estão escondidas no modo infantil. Digite o PIN no Modo infantil para alterar ou sair.</string>
+</resources>

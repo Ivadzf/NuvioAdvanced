@@ -62,6 +62,10 @@ internal object HomeCatalogParser {
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
+                    // Classificacao/idioma do preview: o modo infantil
+                    // filtra por eles; sem o campo, fica desconhecido.
+                    ageRating = meta.ageRating(),
+                    language = meta.string("language")?.trim()?.takeIf { it.isNotBlank() },
                 )
                 if (seenKeys.add(item.stableKey())) {
                     add(item)
@@ -76,6 +80,18 @@ internal object HomeCatalogParser {
 
     private fun JsonObject.string(name: String): String? =
         (this[name] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.ageRating(): String? {
+        val appExtras = this["app_extras"] as? JsonObject
+        return listOf(
+            string("ageRating"),
+            string("certification"),
+            appExtras?.string("certificationLocal"),
+            appExtras?.string("certification"),
+        ).firstNotNullOfOrNull { value ->
+            value?.trim()?.takeIf { it.isNotBlank() }
+        }
+    }
 
     private fun JsonObject.array(name: String): JsonArray =
         this[name] as? JsonArray ?: JsonArray(emptyList())

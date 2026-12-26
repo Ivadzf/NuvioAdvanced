@@ -106,6 +106,10 @@ import com.nuvio.app.features.watching.domain.WatchingContentRef
 import com.nuvio.app.features.watching.domain.daysUntilExplicitRelease
 import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.continueWatchingFilteredForKids
+import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
+import com.nuvio.app.features.kids.sectionsFilteredForKids
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
 import kotlinx.coroutines.Dispatchers
@@ -159,7 +163,25 @@ fun HomeScreen(
     val addonSignals by AddonRepository.uiState.collectMappedAsState { state ->
         state.addons.enabledAddons().toHomeAddonSignals()
     }
-    val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val rawHomeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Modo infantil: hero e fileiras filtrados na exibicao (o
+    // repository guarda tudo; sair do modo volta sem recarregar).
+    val homeUiState = remember(rawHomeUiState, kidsState.config) {
+        if (!kidsState.isActive) {
+            rawHomeUiState
+        } else {
+            rawHomeUiState.copy(
+                heroItems = rawHomeUiState.heroItems
+                    .metaPreviewsFilteredForKids(kidsState.config),
+                sections = rawHomeUiState.sections
+                    .sectionsFilteredForKids(kidsState.config),
+            )
+        }
+    }
     HomeHeroMetaLoadEffect(homeUiState.heroItems)
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
@@ -671,9 +693,11 @@ fun HomeScreen(
     val (continueWatchingItems, upcomingItems) = remember(
         shuffledContinueWatchingItems,
         continueWatchingPreferences.sortMode,
+        kidsState.config,
     ) {
         splitUpcomingItems(
-            items = shuffledContinueWatchingItems,
+            items = shuffledContinueWatchingItems
+                .continueWatchingFilteredForKids(kidsState.config),
             mode = continueWatchingPreferences.sortMode,
         )
     }
@@ -1017,8 +1041,15 @@ fun HomeScreen(
     val addonManifestErrorMessage = addonSignals.manifestErrorMessage
     val isResolvingHeroSources = addonManifestsLoading || homeUiState.isLoading
 
-    val visibleCollections = remember(collections) {
-        collections.filter { it.folders.isNotEmpty() }
+    val visibleCollections = remember(collections, kidsState.isActive) {
+        // Colecao e lista montada pelo adulto sem classificacao por
+        // item: no modo infantil a fileira some (o catalogo dela ja
+        // filtra ao abrir, mas a capa da pasta nao tem metadado).
+        if (kidsState.isActive) {
+            emptyList()
+        } else {
+            collections.filter { it.folders.isNotEmpty() }
+        }
     }
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }

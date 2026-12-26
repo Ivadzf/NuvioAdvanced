@@ -70,6 +70,8 @@ import com.nuvio.app.features.ratings.rememberUserRating
 import com.nuvio.app.features.ratings.toUserRatingTarget
 import com.nuvio.app.features.tracking.TrackingRatingTarget
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.channelsFilteredForKids
 import com.nuvio.app.features.livetv.applyLiveTvChannelOrganization
 import com.nuvio.app.features.livetv.currentProgram
 import com.nuvio.app.features.livetv.rememberLiveTvEpgNowMillis
@@ -1442,6 +1444,10 @@ private fun PlayerScreenRuntime.playbackResolutionLabel(forButton: Boolean): Str
 
 @Composable
 private fun PlayerScreenRuntime.RenderPlayerModals() {
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
     val displayedPositionMs = if (showChaptersPanel || showSubmitIntroModal || subtitleSyncPanel != null) {
         scrubbingPositionMs ?: playbackSnapshot.positionMs
     } else {
@@ -1623,7 +1629,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             channels = liveTvUiState.channels,
             organizer = liveTvUiState.channelOrganizer,
             showHidden = false,
-        ),
+        ).channelsFilteredForKids(kidsState.config),
         activeLiveChannelId = activeVideoId,
         onLiveChannelSelected = { channel -> onLiveChannelSelectedFromPanel(channel) },
         onLiveChannelsPanelDismissed = {

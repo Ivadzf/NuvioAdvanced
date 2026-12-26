@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kids_mode_title">Kids mode</string>
+    <string name="kids_mode_description">PIN, age rating limit and filter packs for this profile</string>
+    <string name="kids_mode_honest_notice">Kids mode filters by the rating and genres that addons and servers report. That metadata can be missing or wrong, so this is a strong filter, not a guarantee. Titles without a rating are treated as unknown: by default they are hidden while kids mode is on. Live TV channels rarely carry a rating, so channels are decided by the filter packs below.</string>
+    <string name="kids_mode_status_on">Kids mode is on for this profile. Home, search, catalogs, details, live TV, your VOD lists and downloads are filtered, and sensitive settings stay hidden until the PIN is entered.</string>
+    <string name="kids_mode_status_off">Kids mode is off. Set a PIN and turn it on to hand the device over with filtering and sensitive settings hidden.</string>
+    <string name="kids_mode_activate">Set PIN and turn on</string>
+    <string name="kids_mode_activate_with_pin">Turn on kids mode</string>
+    <string name="kids_mode_exit">Exit kids mode</string>
+    <string name="kids_mode_unlock_settings">Change settings (PIN)</string>
+    <string name="kids_mode_lock_now">Lock now</string>
+    <string name="kids_mode_change_pin">Change PIN</string>
+    <string name="kids_mode_pin_create_title">Create the kids mode PIN</string>
+    <string name="kids_mode_pin_confirm_title">Enter the PIN again</string>
+    <string name="kids_mode_pin_enter_title">Enter the kids mode PIN</string>
+    <string name="kids_mode_pin_mismatch">PINs do not match. Try again.</string>
+    <string name="kids_mode_pin_wrong">Incorrect PIN</string>
+    <string name="kids_mode_pin_wait">Too many attempts. Wait %1$ds and try again.</string>
+    <string name="kids_mode_max_age_title">Maximum age rating</string>
+    <string name="kids_mode_max_age_description">Titles rated above this are hidden everywhere in kids mode. International ratings (TV-PG, PG-13, TV-MA and similar) count by their age.</string>
+    <string name="kids_mode_max_age_none">No limit</string>
+    <string name="kids_mode_max_age_free">L (all ages)</string>
+    <string name="kids_mode_hide_unknown_title">Hide titles without a rating</string>
+    <string name="kids_mode_hide_unknown_description">Recommended. Without a rating in the metadata the title is unknown, so it stays hidden. Turn this off only if too much disappears. Channels are not hidden by this: the packs decide channels.</string>
+    <string name="kids_mode_packs_title">Filter packs</string>
+    <string name="kids_mode_pack_kids_only_title">Kids only</string>
+    <string name="kids_mode_pack_kids_only_description">Only animation, family and kids content that declares itself as such. Anything without that declaration is hidden, including channels.</string>
+    <string name="kids_mode_pack_no_horror_title">No horror</string>
+    <string name="kids_mode_pack_no_horror_description">Hides titles and channels whose genre or category declares horror.</string>
+    <string name="kids_mode_pack_no_adult_title">No adult channels</string>
+    <string name="kids_mode_pack_no_adult_description">Hides channels and VOD whose name or category matches known adult words.</string>
+    <string name="kids_mode_pack_only_pt_title">Portuguese only</string>
+    <string name="kids_mode_pack_only_pt_description">Same rule as the Portuguese-only source filter: hides what declares a non-Portuguese language; undeclared stays.</string>
+    <string name="kids_mode_adult_words_title">Adult words (built-in list)</string>
+    <string name="kids_mode_adult_words_description">These words are always matched by the no-adult-channels pack: %1$s</string>
+    <string name="kids_mode_adult_extra_title">Extra adult words</string>
+    <string name="kids_mode_adult_extra_description">Add your own words, separated by commas. They match whole words or word beginnings in channel and VOD names and categories.</string>
+    <string name="kids_mode_adult_extra_hint">e.g. night, premium 18</string>
+    <string name="kids_mode_blocked_title">Not available in kids mode</string>
+    <string name="kids_mode_blocked_message">This title is outside the rating or filter packs set for this profile.</string>
+    <string name="kids_mode_settings_locked_notice">Sensitive settings are hidden in kids mode. Enter the PIN in Kids mode to change settings or exit.</string>
+</resources>

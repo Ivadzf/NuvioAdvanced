@@ -5,6 +5,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.channelsFilteredForKids
+import com.nuvio.app.features.kids.kidsAllows
+import com.nuvio.app.features.kids.kidsContent
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.core.ui.NuvioToastController
@@ -223,6 +227,10 @@ fun LiveTvScreen(
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
     val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
     val onDemandState by LiveTvOnDemandRepository.uiState.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
 
     val allChannelsLabel = stringResource(Res.string.live_tv_group_all_channels)
     val favoritesLabel = stringResource(Res.string.live_tv_filter_favorites)
@@ -238,12 +246,16 @@ fun LiveTvScreen(
         uiState.channelOrganizer,
         organizeMode,
         showHiddenChannels,
+        kidsState.config,
+        kidsState.isLocked,
     ) {
+        // Modo infantil: canal sem classificacao quem decide sao os
+        // packs; organizar (mostrar oculto) some travado.
         applyLiveTvChannelOrganization(
             channels = uiState.channels,
             organizer = uiState.channelOrganizer,
-            showHidden = organizeMode && showHiddenChannels,
-        )
+            showHidden = organizeMode && showHiddenChannels && !kidsState.isLocked,
+        ).channelsFilteredForKids(kidsState.config)
     }
     val hiddenChannelCount = remember(uiState.channels, uiState.channelOrganizer) {
         uiState.channels.count { channel ->
@@ -531,12 +543,12 @@ fun LiveTvScreen(
     // dezenas de milhares de canais); so remonta quando a lista muda.
     val sportsChannelIndex by produceState<LiveTvSportsChannelIndex?>(
         initialValue = null,
-        uiState.channels,
+        organizedChannels,
         section == LiveTvSection.Sports,
     ) {
         if (section != LiveTvSection.Sports) return@produceState
         value = withContext(Dispatchers.Default) {
-            runCatching { LiveTvSportsChannelIndex(uiState.channels) }.getOrNull()
+            runCatching { LiveTvSportsChannelIndex(organizedChannels) }.getOrNull()
         }
     }
     val sportsMatches by produceState(
@@ -550,7 +562,7 @@ fun LiveTvScreen(
         if (section != LiveTvSection.Sports || index == null) return@produceState
         value = withContext(Dispatchers.Default) {
             runCatching {
-                val channelsById = uiState.channels.associateBy { it.id }
+                val channelsById = organizedChannels.associateBy { it.id }
                 val byName = sportsState.events.associate { event ->
                     liveTvSportsEventKey(event) to index.match(event)
                 }
@@ -749,12 +761,32 @@ fun LiveTvScreen(
         }
     }
     val refreshRotation: () -> Float = { refreshSpin.value }
-    val vodChipCounts = remember(vodCatalog.catalog.items, searchQuery) {
-        val searched = filterLiveTvVodItems(vodCatalog.catalog.items, null, searchQuery)
+    // VOD do usuario no modo infantil: sem classificacao/genero no
+    // item, vale a regra do desconhecido + packs por nome/categoria.
+    val kidsVodItems = remember(
+        vodCatalog.catalog.items,
+        vodCatalog.catalog.categories,
+        kidsState.config,
+    ) {
+        if (!kidsState.isActive) {
+            vodCatalog.catalog.items
+        } else {
+            val categoryNames = vodCatalog.catalog.categories
+                .associate { it.id to it.name }
+            vodCatalog.catalog.items.filter { item ->
+                kidsAllows(
+                    kidsState.config,
+                    item.kidsContent(categoryNames[item.categoryId.orEmpty()]),
+                )
+            }
+        }
+    }
+    val vodChipCounts = remember(kidsVodItems, searchQuery) {
+        val searched = filterLiveTvVodItems(kidsVodItems, null, searchQuery)
         searched.groupingBy { it.categoryId.orEmpty() }.eachCount() + (LIVE_TV_VOD_COUNT_ALL to searched.size)
     }
-    val visibleVod = remember(vodCatalog.catalog.items, vodCategoryId, searchQuery) {
-        filterLiveTvVodItems(vodCatalog.catalog.items, vodCategoryId, searchQuery)
+    val visibleVod = remember(kidsVodItems, vodCategoryId, searchQuery) {
+        filterLiveTvVodItems(kidsVodItems, vodCategoryId, searchQuery)
     }
 
     LaunchedEffect(scrollToTopRequests) {
@@ -868,7 +900,7 @@ fun LiveTvScreen(
                                     },
                                 )
                             }
-                            if (showChannelControls &&
+                            if (showChannelControls && !kidsState.isLocked &&
                                 (section == LiveTvSection.Channels ||
                                     section == LiveTvSection.Guide)
                             ) {

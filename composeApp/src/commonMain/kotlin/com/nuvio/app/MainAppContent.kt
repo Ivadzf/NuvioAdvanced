@@ -657,7 +657,13 @@ internal fun MainAppContent(
     var profileSwitchLoading by remember { mutableStateOf(false) }
 
     val onNavigationProfileSelected: (NuvioProfile) -> Unit = { profile ->
-        if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
+        // Modo infantil travado: trocar de perfil so depois do PIN.
+        com.nuvio.app.features.kids.KidsModeRepository.ensureLoaded()
+        val kidsLocked =
+            com.nuvio.app.features.kids.KidsModeRepository.state.value.isLocked
+        if (!kidsLocked &&
+            profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex
+        ) {
             profileSwitchLoading = true
             NativeTabBridge.publishTabBarVisible(false)
             activateTab(firstVisibleTab)

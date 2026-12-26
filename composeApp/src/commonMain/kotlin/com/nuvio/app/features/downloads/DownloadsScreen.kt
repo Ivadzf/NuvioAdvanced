@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.kids.downloadsFilteredForKids
 import com.nuvio.app.core.ui.NativeToolbarActionsEffect
 import com.nuvio.app.core.ui.NativeToolbarAction
 import androidx.compose.foundation.background
@@ -106,6 +108,15 @@ fun DownloadsScreen(
         SmartSeriesDownloads.ensureLoaded()
         SmartSeriesDownloads.enabledMetaIds
     }.collectAsStateWithLifecycle()
+    val kidsState by remember {
+        KidsModeRepository.ensureLoaded()
+        KidsModeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Modo infantil: download sem classificacao/genero segue a regra
+    // do desconhecido + packs; apagar/exportar some travado.
+    val visibleItems = remember(uiState.items, kidsState.config) {
+        uiState.items.downloadsFilteredForKids(kidsState.config)
+    }
     // Only surface the per-series opt-ins while Smart Downloads is globally on.
     val activeSmartSeriesIds = if (smartDownloadsPreferences.enabled) smartSeriesEnabledIds else emptySet()
     LaunchedEffect(uiState.completedItems.size) {
@@ -131,7 +142,7 @@ fun DownloadsScreen(
     val openFolderLabel = stringResource(Res.string.downloads_open_directory)
     val openFolderFailedText = stringResource(Res.string.downloads_open_directory_failed)
     val settingsLabel = stringResource(Res.string.compose_settings_page_root)
-    val showsSettingsAction = selectedShowId == null && onOpenSettings != null
+    val showsSettingsAction = selectedShowId == null && onOpenSettings != null && !kidsState.isLocked
     NativeToolbarActionsEffect(
         owner = nativeToolbarOwner,
         actions = buildList {
@@ -142,7 +153,7 @@ fun DownloadsScreen(
         },
         onAction = { actionId ->
             when (actionId) {
-                "folder" -> if (!DownloadsPlatformDownloader.openDownloadsDirectory()) NuvioToastController.show(openFolderFailedText)
+                "folder" -> if (!kidsState.isLocked && !DownloadsPlatformDownloader.openDownloadsDirectory()) NuvioToastController.show(openFolderFailedText)
                 "settings" -> onOpenSettings?.invoke()
             }
         },
@@ -169,8 +180,10 @@ fun DownloadsScreen(
                 },
                 actions = {
                     if (nativeToolbarOwner != null) return@NuvioScreenHeader
-                    OpenDownloadsFolderButton(tint = MaterialTheme.nuvio.colors.textPrimary)
-                    if (selectedShowId == null && onOpenSettings != null) {
+                    if (!kidsState.isLocked) {
+                        OpenDownloadsFolderButton(tint = MaterialTheme.nuvio.colors.textPrimary)
+                    }
+                    if (selectedShowId == null && onOpenSettings != null && !kidsState.isLocked) {
                         IconButton(onClick = onOpenSettings) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
@@ -186,8 +199,8 @@ fun DownloadsScreen(
         val showId = selectedShowId
         if (showId == null) {
             downloadsRootContent(
-                items = uiState.items,
-                smartSeriesIds = activeSmartSeriesIds,
+                items = visibleItems,
+                smartSeriesIds = if (kidsState.isLocked) emptySet() else activeSmartSeriesIds,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -198,10 +211,10 @@ fun DownloadsScreen(
             )
         } else {
             downloadsShowContent(
-                episodes = uiState.items
+                episodes = visibleItems
                     .filter { it.isEpisode && !it.isClip && !it.isRecording && it.parentMetaId == showId }
                     .sortedForSeriesDownloads(),
-                isSmartSeries = showId in activeSmartSeriesIds,
+                isSmartSeries = !kidsState.isLocked && showId in activeSmartSeriesIds,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -224,9 +237,10 @@ fun DownloadsScreen(
         },
     )
 
-    val actionsItem = actionsItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
+    val actionsItem = actionsItemId?.let { id -> visibleItems.firstOrNull { it.id == id } }
     DownloadActionSheet(
         item = actionsItem,
+        showManageActions = !kidsState.isLocked,
         watchStatus = actionsItem?.let(watchStatusOf) ?: DownloadWatchStatus(),
         onDismiss = { actionsItemId = null },
         onPlay = { actionsItem?.let(onOpenDownload) },
@@ -253,7 +267,7 @@ fun DownloadsScreen(
         onDelete = { deleteItemId = actionsItem?.id },
     )
 
-    val deleteItem = deleteItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
+    val deleteItem = if (kidsState.isLocked) null else deleteItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
     if (deleteItem != null) {
         DeleteDownloadDialog(
             item = deleteItem,
