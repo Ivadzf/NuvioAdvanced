@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.HighQuality
@@ -196,6 +197,7 @@ internal fun PlayerControlActions(
     onSpeedPickerDismiss: () -> Unit = {},
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerActive: Boolean = false,
+    onClipDownloadClick: (() -> Unit)? = null,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onVideoColorClick: (() -> Unit)? = null,
@@ -317,6 +319,12 @@ internal fun PlayerControlActions(
                 stringResource(Res.string.player_sleep_timer), it,
                 icon = Icons.Rounded.Timer,
                 tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else Color.White,
+            )
+        }
+        onClipDownloadClick?.let {
+            this[PlayerToolbarButton.CLIP_DOWNLOAD] = PlayerControlAction(
+                stringResource(Res.string.player_clip_download), it,
+                icon = Icons.Rounded.ContentCut,
             )
         }
     }

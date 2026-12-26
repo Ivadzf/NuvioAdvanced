@@ -128,6 +128,12 @@ data class DownloadItem(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
     val errorMessage: String? = null,
+    /** Clip download (baixar trecho): marked range in the title, null for a full download. */
+    val clipStartMs: Long? = null,
+    val clipEndMs: Long? = null,
+    /** Where the cut really landed (segment/keyframe), filled when the clip completes. */
+    val clipActualStartMs: Long? = null,
+    val clipActualEndMs: Long? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {
@@ -136,6 +142,10 @@ data class DownloadItem(
 
     val isEpisode: Boolean
         get() = seasonNumber != null && episodeNumber != null
+
+    /** A saved trecho, not the whole title: never counts as the episode/movie download. */
+    val isClip: Boolean
+        get() = clipStartMs != null && clipEndMs != null
 
     val isActive: Boolean
         get() = status == DownloadStatus.Downloading || status == DownloadStatus.Queued
@@ -159,7 +169,12 @@ data class DownloadItem(
         }
 
     val logicalContentKey: String
-        get() = if (isEpisode) {
+        get() = if (isClip) {
+            // Distinct from the full download of the same title, so a clip
+            // never replaces it (or is replaced by it); the same marked
+            // range re-downloaded replaces only itself.
+            "${parentMetaId.trim()}|clip|${seasonNumber ?: -1}|${episodeNumber ?: -1}|$clipStartMs|$clipEndMs"
+        } else if (isEpisode) {
             "${parentMetaId.trim()}|${seasonNumber ?: -1}|${episodeNumber ?: -1}"
         } else {
             "${parentMetaId.trim()}|movie"

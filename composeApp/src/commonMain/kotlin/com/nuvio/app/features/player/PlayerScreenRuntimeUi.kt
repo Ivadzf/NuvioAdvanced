@@ -616,6 +616,23 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 onCancelTimer = { cancelSleepTimer() },
                 onDismiss = { showSleepTimerPanel = false },
             )
+            if (!isLiveTvPlayback) {
+                PlayerClipDownloadPanel(
+                    visible = showClipDownloadPanel,
+                    positionMs = playbackSnapshot.positionMs,
+                    durationMs = playbackSnapshot.durationMs,
+                    clipStartMs = clipStartMs,
+                    clipEndMs = clipEndMs,
+                    blockedReason = clipBlockedReason(),
+                    onMarkLast30s = { markClipLastSeconds(30L) },
+                    onMarkLast1Min = { markClipLastSeconds(60L) },
+                    onMarkStart = { markClipStart() },
+                    onMarkEnd = { markClipEnd() },
+                    onClearMarks = { clearClipMarks() },
+                    onDownload = { enqueueClipDownload() },
+                    onDismiss = { showClipDownloadPanel = false },
+                )
+            }
             PlayerSleepTimerFiredPrompt(
                 visible = sleepTimerFired,
                 onContinue = { onSleepTimerContinue() },
@@ -943,6 +960,16 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 showSleepTimerPanel = !showSleepTimerPanel
                 controlsActivityTick += 1
             },
+            onClipDownloadClick = if (!isLiveTvPlayback) {
+                {
+                    if (showClipDownloadPanel) {
+                        showClipDownloadPanel = false
+                    } else {
+                        openClipDownloadPanel()
+                    }
+                    controlsActivityTick += 1
+                }
+            } else null,
             sleepTimerActive = sleepTimerActive,
             sleepTimerLabel = sleepTimerLabel,
             onSubtitleClick = if (!isLiveTvPlayback) {

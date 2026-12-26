@@ -93,10 +93,12 @@ internal fun buildDownloadedSections(
     downloadItems: List<DownloadItem>,
     offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
 ): List<LibrarySection> {
-    if (downloadItems.isEmpty()) return emptyList()
+    // A saved trecho is not the downloaded title; it lives in Downloads only.
+    val fullDownloads = downloadItems.filter { !it.isClip }
+    if (fullDownloads.isEmpty()) return emptyList()
 
     val savedItemsById = savedItems.associateBy { it.id }
-    val downloadedTitles = downloadItems
+    val downloadedTitles = fullDownloads
         .groupBy { it.contentId }
         .map { (contentId, downloads) ->
             val offlineMeta = offlineMetadataFor(contentId)
@@ -166,7 +168,7 @@ internal fun activeDownloadShelfItem(
     allDownloads: List<DownloadItem>,
 ): ActiveDownloadCard? {
     if (!item.isSeries) {
-        val movie = allDownloads.firstOrNull { !it.isEpisode && it.contentId == item.id }
+        val movie = allDownloads.firstOrNull { !it.isEpisode && !it.isClip && it.contentId == item.id }
         if (movie == null || movie.status == DownloadStatus.Completed) return null
         return ActiveDownloadCard(
             title = item.name.ifBlank { movie.title },
@@ -182,7 +184,7 @@ internal fun activeDownloadShelfItem(
     }
 
     val episodes = allDownloads
-        .filter { it.isEpisode && it.parentMetaId == item.id }
+        .filter { it.isEpisode && !it.isClip && it.parentMetaId == item.id }
         .sortedForSeriesDownloads()
     val counts = episodes.statusCounts()
     if (!counts.hasActive && counts.paused == 0) return null

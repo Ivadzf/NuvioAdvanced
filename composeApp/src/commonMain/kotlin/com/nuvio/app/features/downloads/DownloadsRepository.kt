@@ -118,7 +118,7 @@ object DownloadsRepository {
         val normalizedVideoId = videoId?.trim().orEmpty()
         if (normalizedVideoId.isBlank()) return null
         return _uiState.value.items.firstOrNull { item ->
-            item.videoId == normalizedVideoId && item.hasPlayableLocalFile()
+            !item.isClip && item.videoId == normalizedVideoId && item.hasPlayableLocalFile()
         }
     }
 
@@ -136,14 +136,16 @@ object DownloadsRepository {
 
         return if (seasonNumber != null && episodeNumber != null) {
             items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
+                !item.isClip &&
+                    item.parentMetaId == normalizedParentMetaId &&
                     item.seasonNumber == seasonNumber &&
                     item.episodeNumber == episodeNumber &&
                     item.hasPlayableLocalFile()
             }
         } else {
             items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
+                !item.isClip &&
+                    item.parentMetaId == normalizedParentMetaId &&
                     item.seasonNumber == null &&
                     item.episodeNumber == null &&
                     item.hasPlayableLocalFile()
@@ -301,6 +303,119 @@ object DownloadsRepository {
             downloadedBytes = 0L,
             totalBytes = null,
             errorMessage = null,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        currentItems.add(0, queuedItem)
+        publish(currentItems)
+        persist()
+        advanceDownloadQueue()
+        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: queuedItem
+
+        return if (item.status == DownloadStatus.Queued) {
+            DownloadEnqueueResult.Queued
+        } else if (replacedExisting) {
+            DownloadEnqueueResult.Replaced
+        } else {
+            DownloadEnqueueResult.Started
+        }
+    }
+
+    /**
+     * Queues a trecho (clip) of the title playing now. Same queue, list and
+     * gates as a full download (network policy, concurrency, 500 MB free
+     * space in [DownloadQueuePolicy]); only the transfer cuts instead of
+     * copying the whole file. The caller (player panel) has already refused
+     * torrent/DRM/external-audio sources with a clear message; this still
+     * re-checks the range and the URL kind so nothing uncuttable is queued.
+     */
+    fun enqueueClip(
+        contentType: String,
+        videoId: String,
+        parentMetaId: String,
+        parentMetaType: String,
+        title: String,
+        logo: String?,
+        poster: String?,
+        background: String?,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        episodeTitle: String?,
+        episodeThumbnail: String?,
+        streamTitle: String,
+        streamSubtitle: String?,
+        providerName: String,
+        providerAddonId: String?,
+        sourceUrl: String,
+        sourceHeaders: Map<String, String>,
+        clipStartMs: Long,
+        clipEndMs: Long,
+    ): DownloadEnqueueResult {
+        ensureLoaded()
+        if (!isValidClipRange(clipStartMs, clipEndMs)) {
+            return DownloadEnqueueResult.UnsupportedFormat
+        }
+        val url = sourceUrl.trim()
+        if (clipSourceKind(url) == ClipSourceKind.Unsupported) {
+            return DownloadEnqueueResult.UnsupportedFormat
+        }
+
+        val now = DownloadsClock.nowEpochMs()
+        val logicalKey = buildClipLogicalKey(
+            parentMetaId = parentMetaId,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            clipStartMs = clipStartMs,
+            clipEndMs = clipEndMs,
+        )
+        val replacement = replaceExistingDownload(logicalKey)
+        val replacedExisting = replacement != null
+        val currentItems = _uiState.value.items.toMutableList()
+        replacement?.let { currentItems.removeAll { item -> item.id == it.id } }
+        val downloadId = nextDownloadId(now)
+        val fileName = buildClipFileName(
+            title = title,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            clipStartMs = clipStartMs,
+            clipEndMs = clipEndMs,
+            sourceUrl = url,
+            downloadId = downloadId,
+        )
+
+        val queuedItem = DownloadItem(
+            id = downloadId,
+            contentType = contentType,
+            parentMetaId = parentMetaId,
+            parentMetaType = parentMetaType,
+            videoId = videoId,
+            title = title,
+            logo = logo,
+            poster = poster,
+            background = background,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            episodeTitle = episodeTitle,
+            episodeThumbnail = episodeThumbnail,
+            streamTitle = streamTitle,
+            streamSubtitle = streamSubtitle,
+            providerName = providerName,
+            providerAddonId = providerAddonId,
+            bingeGroup = null,
+            sourceUrl = url,
+            sourceHeaders = sanitizeRequestHeaders(sourceHeaders),
+            sourceResponseHeaders = emptyMap(),
+            torrentSource = null,
+            subtitleRequests = emptyList(),
+            sourceSubtitles = emptyList(),
+            localFileUri = null,
+            fileName = fileName,
+            status = DownloadStatus.Queued,
+            downloadedBytes = 0L,
+            totalBytes = null,
+            errorMessage = null,
+            clipStartMs = clipStartMs,
+            clipEndMs = clipEndMs,
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
@@ -835,6 +950,50 @@ internal fun buildLogicalKey(
     "${parentMetaId.trim()}|$seasonNumber|$episodeNumber"
 } else {
     "${parentMetaId.trim()}|movie"
+}
+
+internal fun buildClipLogicalKey(
+    parentMetaId: String,
+    seasonNumber: Int?,
+    episodeNumber: Int?,
+    clipStartMs: Long,
+    clipEndMs: Long,
+): String =
+    "${parentMetaId.trim()}|clip|${seasonNumber ?: -1}|${episodeNumber ?: -1}|$clipStartMs|$clipEndMs"
+
+/**
+ * "Title S01E02 clip 12-34_13-04_<id>.ts" — title and marked times in the
+ * name, never anything from the source URL (tokens stay out of file names).
+ */
+private fun buildClipFileName(
+    title: String,
+    seasonNumber: Int?,
+    episodeNumber: Int?,
+    clipStartMs: Long,
+    clipEndMs: Long,
+    sourceUrl: String,
+    downloadId: String,
+): String {
+    val baseTitle = buildString {
+        append(title.ifBlank { "clip" })
+        if (seasonNumber != null && episodeNumber != null) {
+            append(" S")
+            append(seasonNumber.toString().padStart(2, '0'))
+            append('E')
+            append(episodeNumber.toString().padStart(2, '0'))
+        }
+        append(" clip ")
+        append(clipTimeForFileName(clipStartMs))
+        append('_')
+        append(clipTimeForFileName(clipEndMs))
+    }
+    return buildString {
+        append(baseTitle.sanitizeFileName().ifBlank { "clip" }.take(92))
+        append('_')
+        append(downloadId)
+        append('.')
+        append(clipFileExtension(sourceUrl))
+    }
 }
 
 private fun buildFileName(

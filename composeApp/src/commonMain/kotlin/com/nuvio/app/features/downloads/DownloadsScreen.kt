@@ -113,7 +113,9 @@ fun DownloadsScreen(
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val speeds = rememberDownloadSpeeds(uiState.items)
     val watchStatusOf = remember(watchProgressState, watchedState) {
-        { item: DownloadItem -> item.watchStatus(watchProgressState) }
+        { item: DownloadItem ->
+            if (item.isClip) DownloadWatchStatus() else item.watchStatus(watchProgressState)
+        }
     }
     val selectedShowTitle = remember(selectedShowId, uiState.items) {
         selectedShowId?.let { showId ->
@@ -193,7 +195,7 @@ fun DownloadsScreen(
         } else {
             downloadsShowContent(
                 episodes = uiState.items
-                    .filter { it.isEpisode && it.parentMetaId == showId }
+                    .filter { it.isEpisode && !it.isClip && it.parentMetaId == showId }
                     .sortedForSeriesDownloads(),
                 isSmartSeries = showId in activeSmartSeriesIds,
                 speeds = speeds,
@@ -263,7 +265,7 @@ private fun LazyListScope.downloadsRootContent(
     // Series opted into Smart Downloads, named from their downloaded episodes.
     // An opted-in series with nothing downloaded yet has no title to show here.
     val smartSeries = items
-        .filter { it.isEpisode && it.parentMetaId in smartSeriesIds }
+        .filter { it.isEpisode && !it.isClip && it.parentMetaId in smartSeriesIds }
         .distinctBy { it.parentMetaId }
         .sortedBy { it.title }
     if (smartSeries.isNotEmpty()) {
@@ -544,14 +546,14 @@ private sealed interface DownloadedEntry {
 
 private fun List<DownloadItem>.downloadedEntries(): List<DownloadedEntry> {
     val completed = filter { it.status == DownloadStatus.Completed }
-    val downloadingByShow = filter { it.isEpisode && it.status != DownloadStatus.Completed }
+    val downloadingByShow = filter { it.isEpisode && !it.isClip && it.status != DownloadStatus.Completed }
         .groupingBy { it.parentMetaId }
         .eachCount()
     val movies = completed
-        .filterNot { it.isEpisode }
+        .filterNot { it.isEpisode && !it.isClip }
         .map { DownloadedEntry.Movie(it) }
     val shows = completed
-        .filter { it.isEpisode }
+        .filter { it.isEpisode && !it.isClip }
         .groupBy { it.parentMetaId }
         .map { (showId, episodes) ->
             DownloadedEntry.Show(

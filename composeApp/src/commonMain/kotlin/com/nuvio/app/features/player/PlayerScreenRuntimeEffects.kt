@@ -591,6 +591,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         showParentalGuide,
         showSpeedPanel,
         showSleepTimerPanel,
+        showClipDownloadPanel,
         showToolbarCustomizer,
         errorMessage,
     ) {
@@ -603,6 +604,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             showParentalGuide ||
             showSpeedPanel ||
             showSleepTimerPanel ||
+            showClipDownloadPanel ||
             showToolbarCustomizer ||
             errorMessage != null
         ) {

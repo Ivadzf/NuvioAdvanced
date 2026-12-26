@@ -53,6 +53,9 @@ import nuvio.composeapp.generated.resources.episodes_cd_watched
 import nuvio.composeapp.generated.resources.home_continue_watching_watched
 import nuvio.composeapp.generated.resources.media_movie
 import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.player_clip_download_label
+import nuvio.composeapp.generated.resources.player_clip_download_range
+import nuvio.composeapp.generated.resources.player_clip_download_range_actual
 import nuvio.composeapp.generated.resources.player_torrent_connecting_peers
 import nuvio.composeapp.generated.resources.player_torrent_peer_info
 import org.jetbrains.compose.resources.pluralStringResource
@@ -75,7 +78,7 @@ internal fun ActiveDownloadRow(
             DownloadThumbnail(imageUrl = item.landscapeArtwork())
         },
         title = if (inShowPage) item.episodeDisplayTitle() else item.title,
-        subtitle = if (inShowPage) null else item.episodeLabel(),
+        subtitle = if (inShowPage) null else item.clipLabel() ?: item.episodeLabel(),
         onClick = onOpenActions,
         onLongClick = onOpenActions,
         footer = {
@@ -115,8 +118,8 @@ internal fun DownloadedMovieRow(
             DownloadPoster(item = item)
         },
         title = item.title,
-        subtitle = listOf(
-            stringResource(Res.string.media_movie),
+        subtitle = listOfNotNull(
+            item.clipLabel() ?: stringResource(Res.string.media_movie),
             formatBytes(item.sizeOnDiskBytes),
         ).joinToString(DownloadTextSeparator),
         onClick = onPlay,
@@ -380,4 +383,36 @@ private fun watchStatusText(status: DownloadWatchStatus): String? = when {
         "${(status.progress * 100f).toInt()}%",
     )
     else -> null
+}
+
+/** "Trecho 12:34–13:04" (actual cut when known), or null for a full download. */
+@Composable
+internal fun DownloadItem.clipLabel(): String? {
+    val startMs = clipStartMs ?: return null
+    val endMs = clipEndMs ?: return null
+    val actualStartMs = clipActualStartMs
+    val actualEndMs = clipActualEndMs
+    val range = if (actualStartMs != null && actualEndMs != null &&
+        (actualStartMs != startMs || actualEndMs != endMs)
+    ) {
+        stringResource(
+            Res.string.player_clip_download_range_actual,
+            formatClipTime(startMs),
+            formatClipTime(endMs),
+            formatClipTime(actualStartMs),
+            formatClipTime(actualEndMs),
+        )
+    } else {
+        stringResource(
+            Res.string.player_clip_download_range,
+            formatClipTime(startMs),
+            formatClipTime(endMs),
+        )
+    }
+    val episode = episodeLabel()
+    return listOfNotNull(
+        stringResource(Res.string.player_clip_download_label),
+        episode,
+        range,
+    ).joinToString(DownloadTextSeparator)
 }

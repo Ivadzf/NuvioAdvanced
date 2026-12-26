@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Lock
@@ -159,6 +160,7 @@ internal fun PlayerControlsShell(
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerActive: Boolean = false,
     sleepTimerLabel: String = "",
+    onClipDownloadClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -429,6 +431,7 @@ internal fun PlayerControlsShell(
                     onSpeedPickerDismiss = onSpeedPickerDismiss,
                     onSleepTimerClick = onSleepTimerClick,
                     sleepTimerLabel = sleepTimerLabel,
+                    onClipDownloadClick = onClipDownloadClick,
                     onSubtitleClick = onSubtitleClick,
                     onSubtitleLongClick = onSubtitleLongClick,
                     onAudioClick = onAudioClick,
@@ -538,6 +541,7 @@ internal fun PlayerControlsShell(
                         onSpeedPickerDismiss = onSpeedPickerDismiss,
                         onSleepTimerClick = onSleepTimerClick,
                         sleepTimerActive = sleepTimerActive,
+                        onClipDownloadClick = onClipDownloadClick,
                         onResizeModeClick = onResizeModeClick,
                         onVideoSettingsClick = onVideoSettingsClick,
                     onVideoColorClick = onVideoColorClick,
@@ -1064,6 +1068,7 @@ private fun ProgressControls(
     onSpeedPickerDismiss: () -> Unit = {},
     onSleepTimerClick: (() -> Unit)? = null,
     sleepTimerLabel: String = "",
+    onClipDownloadClick: (() -> Unit)? = null,
     onSubtitleClick: (() -> Unit)? = null,
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: (() -> Unit)? = null,
@@ -1252,6 +1257,15 @@ private fun ProgressControls(
                                                 },
                                                 icon = Icons.Rounded.Timer,
                                                 onClick = onSleepTimerClick,
+                                            )
+                                        }
+                                    }
+                                    LegacyBottomButton.CLIP_DOWNLOAD -> {
+                                        if (onClipDownloadClick != null) {
+                                            PlayerActionPillButton(
+                                                label = stringResource(Res.string.player_clip_download),
+                                                icon = Icons.Rounded.ContentCut,
+                                                onClick = onClipDownloadClick,
                                             )
                                         }
                                     }

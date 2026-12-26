@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_clip_download">Baixar trecho</string>
+    <string name="player_clip_download_label">Trecho</string>
+    <string name="player_clip_download_range">%1$s–%2$s</string>
+    <string name="player_clip_download_range_actual">marcado %1$s–%2$s, guardado %3$s–%4$s</string>
+    <string name="player_clip_download_position">Agora em %1$s de %2$s</string>
+    <string name="player_clip_download_position_unknown_duration">Agora em %1$s</string>
+    <string name="player_clip_download_last_30s">Últimos 30 segundos</string>
+    <string name="player_clip_download_last_1min">Último 1 minuto</string>
+    <string name="player_clip_download_mark_start">Marcar início aqui</string>
+    <string name="player_clip_download_mark_end">Marcar fim aqui</string>
+    <string name="player_clip_download_start_marked">Início: %1$s</string>
+    <string name="player_clip_download_end_marked">Fim: %1$s</string>
+    <string name="player_clip_download_not_marked">ainda não marcado</string>
+    <string name="player_clip_download_selected">Trecho de %1$s (%2$s–%3$s)</string>
+    <string name="player_clip_download_clear">Limpar marcações</string>
+    <string name="player_clip_download_action">Baixar este trecho</string>
+    <string name="player_clip_download_note">O corte cai no segmento ou keyframe mais próximo, por isso o trecho guardado pode começar alguns segundos antes e terminar alguns segundos depois — a lista de downloads mostra os tempos reais. A reprodução continua; progresso, pausa e cancelar ficam em Downloads, com as mesmas regras de espaço livre e rede de um download completo.</string>
+    <string name="player_clip_download_queued">Trecho na fila em Downloads</string>
+    <string name="player_clip_download_started">Download do trecho iniciado — progresso em Downloads</string>
+    <string name="player_clip_download_blocked_torrent">Trechos não estão disponíveis em fontes torrent/P2P. Troca para uma fonte direta para baixar um trecho.</string>
+    <string name="player_clip_download_blocked_drm">Esta fonte tem proteção DRM, por isso não dá para guardar um trecho dela.</string>
+    <string name="player_clip_download_blocked_external_audio">O som está a vir de outra fonte, por isso o trecho guardaria o som errado. Volta primeiro ao som original.</string>
+    <string name="player_clip_download_blocked_unsupported">Este formato de fonte não pode ser cortado. HLS e ficheiros diretos (MP4 e semelhantes) funcionam.</string>
+    <string name="player_clip_download_blocked_range">Marca um início e um fim com pelo menos 1 segundo de diferença.</string>
+    <string name="player_clip_download_failed_encrypted">Esta stream está cifrada, por isso o trecho não pode ser guardado.</string>
+    <string name="player_clip_download_failed_separate_audio">Esta stream tem o som numa faixa separada que não pode ser cortada sem re-encodar.</string>
+    <string name="player_clip_download_failed_live">Esta playlist é ao vivo, não um título terminado, por isso ainda não há trecho para cortar.</string>
+    <string name="player_clip_download_failed_codec">Este ficheiro usa um codec que não pode ser copiado para um trecho sem re-encodar.</string>
+    <string name="player_clip_download_failed_empty">Nenhuma parte da stream cobria os tempos marcados.</string>
+    <string name="player_clip_download_failed_ios">Baixar trecho ainda não está disponível no iOS.</string>
+</resources>

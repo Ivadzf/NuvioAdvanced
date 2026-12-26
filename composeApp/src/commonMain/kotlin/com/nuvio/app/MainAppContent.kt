@@ -1151,7 +1151,9 @@ internal fun MainAppContent(
 
         fun openDownloadedItem(item: DownloadItem) {
             val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: return
-            val resumeEntry = item.videoId
+            // A trecho plays from its own start and must not touch the
+            // title's resume/progress/next-episode state.
+            val resumeEntry = if (item.isClip) null else item.videoId
                 .takeIf { it.isNotBlank() }
                 ?.let(WatchProgressRepository::progressForVideo)
                 ?.takeIf { it.isResumable }
@@ -1167,8 +1169,8 @@ internal fun MainAppContent(
                 logo = item.logo,
                 poster = item.poster,
                 background = item.background,
-                seasonNumber = item.seasonNumber,
-                episodeNumber = item.episodeNumber,
+                seasonNumber = if (item.isClip) null else item.seasonNumber,
+                episodeNumber = if (item.isClip) null else item.episodeNumber,
                 episodeTitle = item.episodeTitle,
                 episodeThumbnail = item.episodeThumbnail,
                 streamTitle = item.streamTitle,
@@ -1176,7 +1178,7 @@ internal fun MainAppContent(
                 providerName = item.providerName,
                 providerAddonId = item.providerAddonId,
                 contentType = item.contentType,
-                videoId = item.videoId,
+                videoId = if (item.isClip) "clip:${item.id}" else item.videoId,
                 parentMetaId = item.parentMetaId,
                 parentMetaType = item.parentMetaType,
                 initialPositionMs = resumeEntry?.lastPositionMs?.takeIf { it > 0L } ?: 0L,

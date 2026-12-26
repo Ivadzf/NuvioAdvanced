@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_clip_download">Download clip</string>
+    <string name="player_clip_download_label">Clip</string>
+    <string name="player_clip_download_range">%1$s–%2$s</string>
+    <string name="player_clip_download_range_actual">marked %1$s–%2$s, saved %3$s–%4$s</string>
+    <string name="player_clip_download_position">Now at %1$s of %2$s</string>
+    <string name="player_clip_download_position_unknown_duration">Now at %1$s</string>
+    <string name="player_clip_download_last_30s">Last 30 seconds</string>
+    <string name="player_clip_download_last_1min">Last 1 minute</string>
+    <string name="player_clip_download_mark_start">Mark start here</string>
+    <string name="player_clip_download_mark_end">Mark end here</string>
+    <string name="player_clip_download_start_marked">Start: %1$s</string>
+    <string name="player_clip_download_end_marked">End: %1$s</string>
+    <string name="player_clip_download_not_marked">not marked yet</string>
+    <string name="player_clip_download_selected">Clip of %1$s (%2$s–%3$s)</string>
+    <string name="player_clip_download_clear">Clear marks</string>
+    <string name="player_clip_download_action">Download this clip</string>
+    <string name="player_clip_download_note">The cut lands on the nearest segment or keyframe, so the saved clip can start a few seconds early and end a few seconds late — the downloads list shows the real times. Playback keeps going; progress, pause and cancel live in Downloads, with the same free-space and network rules as a full download.</string>
+    <string name="player_clip_download_queued">Clip queued in Downloads</string>
+    <string name="player_clip_download_started">Clip download started — see Downloads for progress</string>
+    <string name="player_clip_download_blocked_torrent">Clips are not available for torrent/P2P sources. Switch to a direct source to download a clip.</string>
+    <string name="player_clip_download_blocked_drm">This source is DRM-protected, so a clip cannot be saved from it.</string>
+    <string name="player_clip_download_blocked_external_audio">Audio is coming from another source, so the clip would save the wrong sound. Go back to the original audio first.</string>
+    <string name="player_clip_download_blocked_unsupported">This source format cannot be clipped. HLS and direct files (MP4 and similar) work.</string>
+    <string name="player_clip_download_blocked_range">Mark a start and an end at least 1 second apart.</string>
+    <string name="player_clip_download_failed_encrypted">This stream is encrypted, so the clip cannot be saved.</string>
+    <string name="player_clip_download_failed_separate_audio">This stream keeps audio in a separate track that cannot be clipped without re-encoding.</string>
+    <string name="player_clip_download_failed_live">This playlist is live, not a finished title, so there is no clip to cut yet.</string>
+    <string name="player_clip_download_failed_codec">This file uses a codec that cannot be copied into a clip without re-encoding.</string>
+    <string name="player_clip_download_failed_empty">No part of the stream covered the marked times.</string>
+    <string name="player_clip_download_failed_ios">Clip downloads are not available on iOS yet.</string>
+</resources>

@@ -231,7 +231,9 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 }
             }
             val torrentSource = transfer.item.torrentSource
-            val partialDocument = if (exportFolder != null && !destination.isFile && torrentSource == null) {
+            val partialDocument = if (exportFolder != null && !destination.isFile && torrentSource == null &&
+                !transfer.item.isClip
+            ) {
                 directPartial(transfer, exportFolder)
             } else null
             if (!isActive(transfer)) return@withLock false
@@ -267,7 +269,15 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
 
             val partialFile = File(directory, "$fileName.part")
-            if (!destination.isFile && torrentSource != null) {
+            var clipResult: ClipTransferResult? = null
+            if (!destination.isFile && transfer.item.isClip) {
+                clipResult = transferClipDownload(
+                    item = transfer.item,
+                    partialFile = partialFile,
+                    client = client,
+                    onProgress = reportProgress,
+                )
+            } else if (!destination.isFile && torrentSource != null) {
                 transferTorrentDownload(
                     context = context,
                     item = transfer.item,
@@ -305,6 +315,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     downloadedBytes = bytes,
                     totalBytes = bytes,
                     errorMessage = null,
+                    clipActualStartMs = clipResult?.actualStartMs ?: current.item.clipActualStartMs,
+                    clipActualEndMs = clipResult?.actualEndMs ?: current.item.clipActualEndMs,
                 ))
             }
             if (exportedUri != null && completed?.item?.localFileUri != exportedUri) {

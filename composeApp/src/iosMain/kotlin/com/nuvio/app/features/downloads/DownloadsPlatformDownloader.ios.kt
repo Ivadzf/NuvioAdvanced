@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.download_failed
+import nuvio.composeapp.generated.resources.player_clip_download_failed_ios
 import nuvio.composeapp.generated.resources.downloads_error_finalize_file_failed
 import nuvio.composeapp.generated.resources.downloads_error_open_partial_file_failed
 import nuvio.composeapp.generated.resources.downloads_error_partial_file_not_open
@@ -232,6 +233,14 @@ internal actual object DownloadsPlatformDownloader {
         onPaused: () -> Unit,
         onQueued: () -> Unit,
     ): DownloadsTaskHandle {
+        if (request.item.isClip) {
+            // Clip cutting is Android-only for now; fail clearly instead of
+            // silently downloading the whole title.
+            onFailure(runBlocking { getString(Res.string.player_clip_download_failed_ios) })
+            return object : DownloadsTaskHandle {
+                override fun cancel() = Unit
+            }
+        }
         ensureAppLifecycleObservers()
         prepareDownloadSubtitles(request.item.id, request)
         lateinit var handle: HybridDownloadsTaskHandle

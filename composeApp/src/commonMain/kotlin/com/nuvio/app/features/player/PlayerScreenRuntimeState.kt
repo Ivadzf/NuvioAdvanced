@@ -327,6 +327,11 @@ internal class PlayerScreenRuntime(
     var sleepTimerJob: Job? = null
     var sleepTimerFired by mutableStateOf(false)
     var sleepTimerFiredPlaybackPaused by mutableStateOf(false)
+    // Frente 1: baixar trecho (VOD). Marcacoes do titulo/episodio atual.
+    var showClipDownloadPanel by mutableStateOf(false)
+    var clipStartMs by mutableStateOf<Long?>(null)
+    var clipEndMs by mutableStateOf<Long?>(null)
+    var clipItemKey: String? = null
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
@@ -391,6 +396,7 @@ internal class PlayerScreenRuntime(
             showStreamInfo || showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
             // Fork panels
             showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showSleepTimerPanel ||
+            showClipDownloadPanel ||
             showDiscTitlesPanel || showStreamInfoModal || showUserRatingSheet
     var partyBehind by mutableStateOf(false)
     var partyBehindMs by mutableStateOf<Long?>(null)
@@ -477,6 +483,7 @@ internal class PlayerScreenRuntime(
             showDiscTitlesPanel ||
             showLiveChannelsPanel ||
             showSleepTimerPanel ||
+            showClipDownloadPanel ||
             showSubmitIntroModal ||
             showParentalGuide ||
             episodeStreamsPanelState.showStreams

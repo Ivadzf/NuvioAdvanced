@@ -1,0 +1,197 @@
+package com.nuvio.app.features.downloads
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ClipDownloadTest {
+
+    @Test
+    fun clipRangeNeedsStartAndAtLeastOneSecond() {
+        assertTrue(isValidClipRange(10_000L, 40_000L))
+        assertFalse(isValidClipRange(null, 40_000L))
+        assertFalse(isValidClipRange(10_000L, null))
+        assertFalse(isValidClipRange(40_000L, 10_000L))
+        assertFalse(isValidClipRange(10_000L, 10_500L))
+        assertFalse(isValidClipRange(-5_000L, 10_000L))
+    }
+
+    @Test
+    fun clipTimesFormatForLabelsAndFileNames() {
+        assertEquals("00:00", formatClipTime(0L))
+        assertEquals("12:34", formatClipTime(754_000L))
+        assertEquals("1:02:03", formatClipTime(3_723_000L))
+        assertEquals("12-34", clipTimeForFileName(754_000L))
+    }
+
+    @Test
+    fun clipSourceKindByUrl() {
+        assertEquals(ClipSourceKind.Hls, clipSourceKind("https://cdn.example/v/master.m3u8?token=x"))
+        assertEquals(ClipSourceKind.DirectFile, clipSourceKind("https://cdn.example/movie.mp4"))
+        assertEquals(ClipSourceKind.DirectFile, clipSourceKind("https://cdn.example/watch?id=1"))
+        assertEquals(ClipSourceKind.DirectFile, clipSourceKind("file:///data/movie.mp4"))
+        assertEquals(ClipSourceKind.Unsupported, clipSourceKind("https://cdn.example/manifest.mpd"))
+        assertEquals(ClipSourceKind.Unsupported, clipSourceKind("magnet:?xt=urn:btih:abc"))
+        assertEquals(ClipSourceKind.Unsupported, clipSourceKind(""))
+        assertEquals(ClipSourceKind.Unsupported, clipSourceKind(null))
+        assertEquals("ts", clipFileExtension("https://cdn.example/v.m3u8"))
+        assertEquals("mp4", clipFileExtension("https://cdn.example/movie.mkv"))
+    }
+
+    @Test
+    fun masterPlaylistPicksHighestMuxedVariant() {
+        val playlist = parseHlsPlaylist(
+            """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+            low/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,AUDIO="aud"
+            hi/index.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720
+            mid/index.m3u8
+            """.trimIndent(),
+        )
+        val master = assertIs<HlsPlaylist.Master>(playlist)
+        assertEquals(3, master.variants.size)
+        // The 1080p variant keeps audio separate; the clip takes 720p muxed.
+        assertEquals("mid/index.m3u8", pickHlsVariantForClip(master.variants)?.uri)
+    }
+
+    @Test
+    fun masterWithOnlySeparateAudioHasNoClipVariant() {
+        val playlist = parseHlsPlaylist(
+            """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="pt",URI="audio.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=5000000,AUDIO="aud"
+            hi/index.m3u8
+            """.trimIndent(),
+        )
+        val master = assertIs<HlsPlaylist.Master>(playlist)
+        assertNull(pickHlsVariantForClip(master.variants))
+    }
+
+    @Test
+    fun mediaPlaylistSegmentsCarryTimingInitAndByteRanges() {
+        val playlist = parseHlsPlaylist(
+            """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MAP:URI="init.mp4"
+            #EXTINF:6.006,
+            seg0.m4s
+            #EXTINF:6.006,
+            seg1.m4s
+            #EXT-X-BYTERANGE:1000@2000
+            #EXTINF:4.0,
+            movie.mp4
+            #EXT-X-BYTERANGE:500
+            #EXTINF:4.0,
+            movie.mp4
+            #EXT-X-ENDLIST
+            """.trimIndent(),
+        )
+        val media = assertIs<HlsPlaylist.Media>(playlist)
+        assertFalse(media.isLive)
+        assertFalse(media.isEncrypted)
+        assertEquals(4, media.segments.size)
+        assertEquals(0L, media.segments[0].startMs)
+        assertEquals(6_006L, media.segments[1].startMs)
+        assertEquals("init.mp4", media.segments[0].initUri)
+        assertEquals(HlsByteRange(1000L, 2000L), media.segments[2].byteRange)
+        // Omitted offset continues after the previous range of the same URI.
+        assertEquals(HlsByteRange(500L, 3000L), media.segments[3].byteRange)
+    }
+
+    @Test
+    fun encryptedAndLivePlaylistsAreFlagged() {
+        val encrypted = assertIs<HlsPlaylist.Media>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-KEY:METHOD=AES-128,URI="key.bin"
+                #EXTINF:6.0,
+                seg0.ts
+                #EXT-X-ENDLIST
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(encrypted.isEncrypted)
+
+        val live = assertIs<HlsPlaylist.Media>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXTINF:6.0,
+                seg0.ts
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(live.isLive)
+        assertNull(parseHlsPlaylist("not a playlist"))
+    }
+
+    @Test
+    fun segmentSelectionCoversMarkedRangeAndReportsActualEdges() {
+        val segments = (0 until 10).map { index ->
+            HlsSegment(
+                uri = "seg$index.ts",
+                startMs = index * 6_000L,
+                durationMs = 6_000L,
+                initUri = null,
+                initByteRange = null,
+                byteRange = null,
+            )
+        }
+        val selected = selectHlsSegmentsForClip(segments, startMs = 13_000L, endMs = 31_000L)
+        assertEquals(listOf("seg2.ts", "seg3.ts", "seg4.ts", "seg5.ts"), selected.map { it.uri })
+        assertEquals(12_000L, selected.first().startMs)
+        assertEquals(36_000L, selected.last().endMs)
+        assertTrue(selectHlsSegmentsForClip(segments, 90_000L, 95_000L).isEmpty())
+    }
+
+    @Test
+    fun clipItemNeverCountsAsTheEpisodeDownload() {
+        val clip = downloadItem(clipStartMs = 10_000L, clipEndMs = 40_000L)
+        val full = downloadItem(clipStartMs = null, clipEndMs = null)
+        assertTrue(clip.isClip)
+        assertFalse(full.isClip)
+        assertTrue(clip.logicalContentKey != full.logicalContentKey)
+        assertEquals(
+            buildClipLogicalKey("tt1", 1, 2, 10_000L, 40_000L),
+            clip.logicalContentKey,
+        )
+        // Smart Downloads coverage and the episode index ignore the clip.
+        assertTrue(coveredEpisodeKeys(listOf(clip), "tt1").isEmpty())
+        assertEquals(setOf(1 to 2), coveredEpisodeKeys(listOf(clip, full), "tt1"))
+        assertNull(EpisodeDownloadIndex.build(listOf(clip), "tt1").find(1, 2, "tt1:1:2"))
+        assertEquals(
+            full.id,
+            EpisodeDownloadIndex.build(listOf(clip, full), "tt1").find(1, 2, "tt1:1:2")?.id,
+        )
+    }
+
+    private fun downloadItem(clipStartMs: Long?, clipEndMs: Long?): DownloadItem = DownloadItem(
+        id = if (clipStartMs != null) "clip1" else "full1",
+        contentType = "series",
+        parentMetaId = "tt1",
+        parentMetaType = "series",
+        videoId = "tt1:1:2",
+        title = "Show",
+        seasonNumber = 1,
+        episodeNumber = 2,
+        streamTitle = "1080p",
+        providerName = "Addon",
+        sourceUrl = "https://cdn.example/ep.m3u8",
+        fileName = "Show clip.ts",
+        status = DownloadStatus.Completed,
+        localFileUri = "file:///downloads/Show clip.ts",
+        createdAtEpochMs = 1L,
+        updatedAtEpochMs = 1L,
+        clipStartMs = clipStartMs,
+        clipEndMs = clipEndMs,
+    )
+}

@@ -91,4 +91,4 @@ internal fun isDownloadNetworkAllowed(): Boolean {
 
 /** The show an episode download counts against for per-show limits; null for movies. */
 internal val DownloadItem.showKey: String?
-    get() = parentMetaId.takeIf { isEpisode && it.isNotBlank() }
+    get() = parentMetaId.takeIf { isEpisode && !isClip && it.isNotBlank() }
