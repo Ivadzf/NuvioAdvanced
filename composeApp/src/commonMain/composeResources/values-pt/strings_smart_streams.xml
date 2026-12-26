@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_streams_section_criteria">CRITÉRIOS DE ORDENAÇÃO</string>
+    <string name="smart_streams_criteria_description">Segure e arraste para mudar o que conta primeiro. Aplica-se a Melhor correspondência, Maior qualidade e reprodução automática. Sem mexer, a ordem é exatamente a de antes: dobrado/dual primeiro, depois o que toca bem aqui.</string>
+    <string name="smart_streams_criterion_audio">Grupo de áudio</string>
+    <string name="smart_streams_criterion_audio_description">Dobrado/dual, depois legendado, depois original</string>
+    <string name="smart_streams_criterion_addon">Prioridade do addon</string>
+    <string name="smart_streams_criterion_addon_description">A sua ordem de addons abaixo, o do topo primeiro</string>
+    <string name="smart_streams_criterion_compatibility">Toca neste aparelho</string>
+    <string name="smart_streams_criterion_compatibility_description">O que não roda, ou vai pesar, desce</string>
+    <string name="smart_streams_criterion_quality">Qualidade</string>
+    <string name="smart_streams_criterion_quality_description">Resolução real comprovada primeiro, declarada depois</string>
+    <string name="smart_streams_criterion_score">Melhor para este aparelho</string>
+    <string name="smart_streams_criterion_score_description">Ecrã, chip, ligação e tamanho do ficheiro</string>
+    <string name="smart_streams_criterion_instant">Instantânea</string>
+    <string name="smart_streams_criterion_instant_description">Começa sem esperar primeiro</string>
+    <string name="smart_streams_criterion_transport">Tipo de fonte</string>
+    <string name="smart_streams_criterion_transport_description">Pronta/direta primeiro, depois P2P, externa por último</string>
+    <string name="smart_streams_criterion_size_seeds">Tamanho / seeds</string>
+    <string name="smart_streams_criterion_size_seeds_description">Mais seeds primeiro, depois ficheiro maior</string>
+    <string name="smart_streams_section_addon_priority">PRIORIDADE DE ADDON</string>
+    <string name="smart_streams_addon_priority_description">Segure e arraste um addon para o topo para preferir as fontes dele. O quanto isso conta depende de onde Prioridade do addon está nos critérios acima.</string>
+    <string name="smart_streams_addon_priority_empty">Ainda nenhum addon ativado com manifest.</string>
+    <string name="smart_streams_section_wait">ESPERA DA REPRODUÇÃO AUTOMÁTICA</string>
+    <string name="smart_streams_wait_current">Atual</string>
+    <string name="smart_streams_wait_current_description">Decide quando todos os addons responderam ou o tempo limite acaba</string>
+    <string name="smart_streams_wait_all">Esperar todos os addons</string>
+    <string name="smart_streams_wait_all_description">Espera todos os addons, até 12 segundos, antes de escolher</string>
+    <string name="smart_streams_wait_first_good">Começar na primeira que serve</string>
+    <string name="smart_streams_wait_first_good_description">Reproduz assim que aparece uma fonte boa o suficiente para este aparelho</string>
+    <string name="smart_streams_custom_reset">Repor ordenação e espera</string>
+    <string name="smart_streams_drag_handle">Arrastar para reordenar %1$s</string>
+</resources>

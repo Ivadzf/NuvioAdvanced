@@ -476,6 +476,9 @@ object StreamsRepository {
                     val allLoaded = groups.none { it.isLoading }
                     when {
                         allLoaded -> settleAutoPlay(smartEvaluation(ranking))
+                        // Frente 2: comecar na primeira que ja serve pro aparelho.
+                        smartSettings.waitMode == SmartWaitMode.FIRST_GOOD && ranking.goodEnough ->
+                            settleAutoPlay(smartEvaluation(ranking))
                         timeoutElapsed && ranking.ranked.isNotEmpty() -> settleAutoPlay(smartEvaluation(ranking))
                     }
                     return
@@ -483,6 +486,8 @@ object StreamsRepository {
 
                 val earlyEvaluation = when {
                     timeoutElapsed -> evaluateAutoPlay()
+                    // Frente 2: primeira fonte que o seletor aceita ja comeca.
+                    smartSettings.waitMode == SmartWaitMode.FIRST_GOOD -> evaluateAutoPlay()
                     persistedBingeGroup != null -> evaluateAutoPlay(bingeGroupOnly = true)
                     else -> null
                 }
@@ -536,10 +541,17 @@ object StreamsRepository {
 
             val timeoutJob = if (smartAutoPlay) {
                 val timeoutSeconds = playerSettings.streamAutoPlayTimeoutSeconds
-                val maxWaitMs = when {
+                val configuredWaitMs = when {
                     timeoutSeconds <= 0 -> 0L
                     timeoutSeconds == Int.MAX_VALUE -> SMART_AUTOPLAY_UNLIMITED_WAIT_MS
                     else -> timeoutSeconds * 1_000L
+                }
+                // Frente 2: esperar todos ignora o limite curto (teto 12 s,
+                // ou o limite do usuario quando ele e maior).
+                val maxWaitMs = if (smartSettings.waitMode == SmartWaitMode.WAIT_ALL) {
+                    maxOf(configuredWaitMs, WAIT_ALL_ADDONS_MS)
+                } else {
+                    configuredWaitMs
                 }
                 launch {
                     delay(maxWaitMs)
@@ -554,7 +566,8 @@ object StreamsRepository {
                 // - 1-30 (bounded): wait the configured delay, then full select
                 // - unlimited (Int.MAX_VALUE): timeoutElapsed immediately, full select on each response,
                 //   with 60s hard fallback to stream picker
-                if (timeoutSeconds <= 0 || isUnlimitedTimeout) {
+                val waitAllAddons = smartSettings.waitMode == SmartWaitMode.WAIT_ALL
+                if ((timeoutSeconds <= 0 || isUnlimitedTimeout) && !waitAllAddons) {
                     timeoutElapsed = true
                     // For unlimited: launch a hard 60s fallback to dismiss overlay
                     if (isUnlimitedTimeout) {
@@ -568,9 +581,17 @@ object StreamsRepository {
                         null
                     }
                 } else {
-                    // Bounded timeout (1-30s)
+                    // Bounded timeout (1-30s). Frente 2: esperar todos
+                    // estica o teto pra 12 s (instantaneo) ou mantem o do
+                    // usuario quando maior; sem limite vira o teto de 60 s.
                     launch {
-                        delay(timeoutSeconds * 1_000L)
+                        delay(
+                            when {
+                                isUnlimitedTimeout -> 60_000L
+                                waitAllAddons -> maxOf(timeoutSeconds * 1_000L, WAIT_ALL_ADDONS_MS)
+                                else -> timeoutSeconds * 1_000L
+                            },
+                        )
                         timeoutElapsed = true
                         if (!autoSelectTriggered) {
                             val allStreams = _uiState.value.groups.flatMap { it.streams }
@@ -804,3 +825,6 @@ object StreamsRepository {
 }
 
 private const val SMART_AUTOPLAY_UNLIMITED_WAIT_MS = 60_000L
+
+/** Teto do modo "esperar todos os addons" (Frente 2), como no Origin. */
+private const val WAIT_ALL_ADDONS_MS = 12_000L

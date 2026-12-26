@@ -11,6 +11,8 @@ internal data class SmartRankedStream(
     val score: Double,
     val index: Int,
     val compatibility: StreamCompatibility = StreamCompatibility.NONE,
+    /** Transporte/seeds ja resolvidos; so preenchido com ordem personalizada. */
+    val transport: StreamTransport? = null,
 )
 
 internal data class SmartAutoPlayRanking(
@@ -295,33 +297,148 @@ internal object SmartStreamRanking {
         return (bInfo.sizeBytes ?: 0L).compareTo(aInfo.sizeBytes ?: 0L)
     }
 
-    private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode, target: SmartTarget): List<SmartRankedStream> = when (mode) {
-        SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
-            ranked.sortedWith(
+    /**
+     * Posicao do addon da fonte na prioridade do usuario (0 = topo).
+     * Casa pelo id do manifest (addonId "addon:<manifestId>:<url>"), pelo
+     * addonId inteiro ou pelo nome (plugins/servidores/Usenet). Sem lista
+     * ou fora dela, todo mundo empata no fim e o criterio nao mexe em nada.
+     */
+    internal fun addonPriorityRank(stream: StreamItem, priority: List<String>): Int {
+        if (priority.isEmpty()) return Int.MAX_VALUE
+        val manifestId = stream.addonId.removePrefix("addon:")
+            .takeIf { stream.addonId.startsWith("addon:") }
+            ?.substringBefore(':')
+        val index = priority.indexOfFirst { entry ->
+            entry == manifestId || entry == stream.addonId ||
+                entry.equals(stream.addonName, ignoreCase = true)
+        }
+        return if (index >= 0) index else Int.MAX_VALUE
+    }
+
+    private fun instantTier(info: SmartStreamInfo): Int = when (info.instant) {
+        SmartInstant.YES -> 2
+        SmartInstant.UNKNOWN -> 1
+        SmartInstant.NO -> 0
+    }
+
+    /** Tipo de fonte: pronto/direto antes de P2P, externo por ultimo. Sem dado, empata no fim. */
+    private fun transportTier(ranked: SmartRankedStream): Int = when (ranked.transport?.kind) {
+        StreamTransportKind.DEBRID_READY -> 8
+        StreamTransportKind.HTTPS -> 7
+        StreamTransportKind.DEBRID -> 6
+        StreamTransportKind.HTTP -> 5
+        StreamTransportKind.USENET, StreamTransportKind.NNTP -> 4
+        StreamTransportKind.YOUTUBE -> 3
+        StreamTransportKind.P2P -> 2
+        StreamTransportKind.DEBRID_DOWNLOAD -> 1
+        StreamTransportKind.EXTERNAL, null -> 0
+    }
+
+    /**
+     * Comparacao pelos criterios na ordem do usuario (Frente 2). QUALITY
+     * segue o modo: em Maior qualidade e a cadeia inteira de faixa/prova/
+     * compatibilidade/HDR/fonte/tamanho (compatibilidade so desempata
+     * dentro da faixa, como hoje); nos outros modos e a qualidade provada
+     * com teto do aparelho. SIZE_SEEDS: seeds declarados primeiro, depois
+     * tamanho (maior = mais bitrate); sem dado empata, nada e inventado.
+     */
+    internal fun compareByCriteria(
+        a: SmartRankedStream,
+        b: SmartRankedStream,
+        settings: SmartStreamSettings,
+        target: SmartTarget,
+        mode: SmartSortMode,
+        criteria: List<SmartSortCriterion> = settings.criteriaOrder.normalizedCriteriaOrder(),
+    ): Int {
+        for (criterion in criteria) {
+            val result = when (criterion) {
+                SmartSortCriterion.AUDIO_GROUP ->
+                    audioTier(b.info, target.languages).compareTo(audioTier(a.info, target.languages))
+                SmartSortCriterion.ADDON_PRIORITY ->
+                    addonPriorityRank(a.stream, settings.addonPriority)
+                        .compareTo(addonPriorityRank(b.stream, settings.addonPriority))
+                SmartSortCriterion.COMPATIBILITY ->
+                    compatibilityTier(b.compatibility).compareTo(compatibilityTier(a.compatibility))
+                SmartSortCriterion.QUALITY -> if (mode == SmartSortMode.HIGHEST_QUALITY) {
+                    compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
+                } else {
+                    proofAdjustedLines(b.info, target).compareTo(proofAdjustedLines(a.info, target))
+                }
+                SmartSortCriterion.SMART_SCORE -> b.score.compareTo(a.score)
+                SmartSortCriterion.INSTANT -> instantTier(b.info).compareTo(instantTier(a.info))
+                SmartSortCriterion.TRANSPORT ->
+                    transportTier(b).compareTo(transportTier(a))
+                SmartSortCriterion.SIZE_SEEDS -> {
+                    val bySeeds = (b.transport?.seeds ?: -1)
+                        .compareTo(a.transport?.seeds ?: -1)
+                    if (bySeeds != 0) bySeeds
+                    else (b.info.sizeBytes ?: -1L).compareTo(a.info.sizeBytes ?: -1L)
+                }
+            }
+            if (result != 0) return result
+        }
+        return a.index.compareTo(b.index)
+    }
+
+    /**
+     * Comparador do modo. Sem personalizacao (padrao), e o legado verbatim:
+     * audio primeiro, compatibilidade, qualidade provada, pontuacao, ordem
+     * de chegada — os criterios novos nao entram nem como desempate.
+     * Personalizado, a cadeia do usuario manda; Menor/Maior arquivo mantem
+     * o tamanho como criterio principal e usam a cadeia como desempate.
+     */
+    internal fun comparator(
+        settings: SmartStreamSettings,
+        target: SmartTarget,
+        mode: SmartSortMode,
+    ): Comparator<SmartRankedStream> {
+        if (settings.hasCustomOrder) {
+            val criteria = settings.criteriaOrder.normalizedCriteriaOrder()
+            val byCriteria = Comparator<SmartRankedStream> { a, b ->
+                compareByCriteria(a, b, settings, target, mode, criteria)
+            }
+            return when (mode) {
+                SmartSortMode.SMALLEST_FILE ->
+                    compareBy<SmartRankedStream> { it.info.sizeBytes ?: Long.MAX_VALUE }
+                        .then(byCriteria)
+                SmartSortMode.LARGEST_FILE ->
+                    compareByDescending<SmartRankedStream> { it.info.sizeBytes ?: -1L }
+                        .then(byCriteria)
+                SmartSortMode.BEST_MATCH,
+                SmartSortMode.HIGHEST_QUALITY,
+                SmartSortMode.ADDON_ORDER -> byCriteria
+            }
+        }
+        return when (mode) {
+            SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
                     .thenByDescending { compatibilityTier(it.compatibility) }
                     .thenByDescending { proofAdjustedLines(it.info, target) }
                     .thenByDescending { it.score }
-                    .thenBy { it.index },
-            )
-        SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
-            compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
-                .thenComparator { a, b ->
-                    compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
-                }
-                .thenBy { it.index },
-        )
-        SmartSortMode.SMALLEST_FILE -> ranked.sortedWith(
-            compareBy<SmartRankedStream> { it.info.sizeBytes ?: Long.MAX_VALUE }
-                .thenByDescending { it.score }
-                .thenBy { it.index },
-        )
-        SmartSortMode.LARGEST_FILE -> ranked.sortedWith(
-            compareByDescending<SmartRankedStream> { it.info.sizeBytes ?: -1L }
-                .thenByDescending { it.score }
-                .thenBy { it.index },
-        )
+                    .thenBy { it.index }
+            SmartSortMode.HIGHEST_QUALITY ->
+                compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenComparator { a, b ->
+                        compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
+                    }
+                    .thenBy { it.index }
+            SmartSortMode.SMALLEST_FILE ->
+                compareBy<SmartRankedStream> { it.info.sizeBytes ?: Long.MAX_VALUE }
+                    .thenByDescending { it.score }
+                    .thenBy { it.index }
+            SmartSortMode.LARGEST_FILE ->
+                compareByDescending<SmartRankedStream> { it.info.sizeBytes ?: -1L }
+                    .thenByDescending { it.score }
+                    .thenBy { it.index }
+        }
     }
+
+    private fun sorted(
+        ranked: List<SmartRankedStream>,
+        settings: SmartStreamSettings,
+        mode: SmartSortMode,
+        target: SmartTarget,
+    ): List<SmartRankedStream> = ranked.sortedWith(comparator(settings, target, mode))
 
     internal fun languageScore(languages: SmartStreamLanguages, preferred: List<String>): Double {
         val primary = preferred.firstOrNull() ?: return 0.0
@@ -390,16 +507,14 @@ internal object SmartStreamRanking {
                 val info = SmartStreamQuality.cached(stream)
                     .withVerified(StreamQualityProbe.verifiedLines(stream))
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
-                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index, stream.compatibility(info))
+                SmartRankedStream(
+                    stream, info, score(info, device, target, runtime) + bingeBonus, index,
+                    stream.compatibility(info),
+                    transport = if (settings.hasCustomOrder) stream.transport() else null,
+                )
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
-            .sortedWith(
-                compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
-                    .thenByDescending { compatibilityTier(it.compatibility) }
-                    .thenByDescending { proofAdjustedLines(it.info, target) }
-                    .thenByDescending { it.score }
-                    .thenBy { it.index },
-            )
+            .sortedWith(comparator(settings, target, SmartSortMode.BEST_MATCH))
             .let { all -> all.filter { it.info.instant != SmartInstant.NO }.ifEmpty { all } }
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
@@ -426,16 +541,24 @@ internal object SmartStreamRanking {
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index, stream.compatibility(info))
+                SmartRankedStream(
+                    stream, info, score(info, device, target, runtime), index,
+                    stream.compatibility(info),
+                    transport = if (settings.hasCustomOrder) stream.transport() else null,
+                )
             }
         val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
-        val top = decent.maxWithOrNull(
-            compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
-                .thenBy { compatibilityTier(it.compatibility) }
-                .thenBy { proofAdjustedLines(it.info, target) }
-                .thenBy { it.score }
-                .thenByDescending { it.index },
-        )
+        val top = if (settings.hasCustomOrder) {
+            decent.minWithOrNull(comparator(settings, target, SmartSortMode.BEST_MATCH))
+        } else {
+            decent.maxWithOrNull(
+                compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
+                    .thenBy { compatibilityTier(it.compatibility) }
+                    .thenBy { proofAdjustedLines(it.info, target) }
+                    .thenBy { it.score }
+                    .thenByDescending { it.index },
+            )
+        }
         val best = top?.let { SmartPick(it.stream, it.info, reasons(it.info, device, target)) }
 
         val filters = settings.filters
@@ -451,9 +574,13 @@ internal object SmartStreamRanking {
         } else {
             val ranked = filteredState.filteredGroups.flatMap { it.streams }.mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index, stream.compatibility(info))
+                SmartRankedStream(
+                    stream, info, score(info, device, target, runtime), index,
+                    stream.compatibility(info),
+                    transport = if (settings.hasCustomOrder) stream.transport() else null,
+                )
             }
-            sorted(ranked, settings.sortMode, target).map { it.stream }
+            sorted(ranked, settings, settings.sortMode, target).map { it.stream }
         }
 
         return SmartStreamsResult(

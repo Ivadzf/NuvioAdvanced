@@ -12,6 +12,57 @@ internal enum class SmartSortMode {
     ADDON_ORDER,
 }
 
+/**
+ * Criterios de ordenacao arrastaveis (Frente 2, ideia adaptada do Origin/
+ * BetterStremio): a ordem da lista e a ordem em que cada criterio desempata.
+ * O padrao abaixo reproduz a cadeia atual (audio, compatibilidade,
+ * qualidade provada, pontuacao); enquanto o usuario nao personaliza nada
+ * (criterios no padrao e nenhuma prioridade de addon), o ranking usa o
+ * comparador legado verbatim, sem os criterios novos entrarem nem como
+ * desempate final.
+ */
+internal enum class SmartSortCriterion {
+    AUDIO_GROUP,
+    ADDON_PRIORITY,
+    COMPATIBILITY,
+    QUALITY,
+    SMART_SCORE,
+    INSTANT,
+    TRANSPORT,
+    SIZE_SEEDS,
+}
+
+internal val DEFAULT_SMART_CRITERIA_ORDER: List<SmartSortCriterion> = listOf(
+    SmartSortCriterion.AUDIO_GROUP,
+    SmartSortCriterion.ADDON_PRIORITY,
+    SmartSortCriterion.COMPATIBILITY,
+    SmartSortCriterion.QUALITY,
+    SmartSortCriterion.SMART_SCORE,
+    SmartSortCriterion.INSTANT,
+    SmartSortCriterion.TRANSPORT,
+    SmartSortCriterion.SIZE_SEEDS,
+)
+
+/** Completa criterios faltantes (payload antigo/futuro) no fim, sem duplicar. */
+internal fun List<SmartSortCriterion>.normalizedCriteriaOrder(): List<SmartSortCriterion> {
+    val present = distinct()
+    return present + DEFAULT_SMART_CRITERIA_ORDER.filter { it !in present }
+}
+
+/**
+ * Modo de espera da reproducao automatica (Frente 2). CURRENT e o
+ * comportamento de hoje exato: decide quando todos responderam ou quando o
+ * tempo limite configurado estoura. WAIT_ALL ignora o limite curto e espera
+ * todos os addons (teto de 12 s, ou o limite do usuario se for maior).
+ * FIRST_GOOD comeca na primeira fonte que ja serve (smart: boa o bastante
+ * pro aparelho; classico: primeira que o seletor aceita), sem esperar o resto.
+ */
+internal enum class SmartWaitMode {
+    CURRENT,
+    WAIT_ALL,
+    FIRST_GOOD,
+}
+
 internal enum class SmartResolutionLimit {
     AUTO,
     P1080,
@@ -54,7 +105,23 @@ internal data class SmartStreamSettings(
     val smartSorting: Boolean = true,
     /** Sondar a resolução real das primeiras fontes (Lote 3). */
     val verifyRealQuality: Boolean = true,
-)
+    /** Ordem dos criterios de ordenacao (Frente 2); padrao = cadeia atual. */
+    val criteriaOrder: List<SmartSortCriterion> = DEFAULT_SMART_CRITERIA_ORDER,
+    /**
+     * Prioridade de addon (Frente 2): ids de manifest na ordem do usuario,
+     * primeiro = topo. Vazio = nenhuma prioridade (comportamento atual).
+     * Id de manifest, nao a URL: sobrevive a troca de link do addon e casa
+     * instalacoes duplicadas do mesmo addon.
+     */
+    val addonPriority: List<String> = emptyList(),
+    /** Modo de espera da reproducao automatica (Frente 2). */
+    val waitMode: SmartWaitMode = SmartWaitMode.CURRENT,
+) {
+    /** So personalizou de verdade quem mexeu nos criterios ou na prioridade. */
+    val hasCustomOrder: Boolean
+        get() = criteriaOrder.normalizedCriteriaOrder() != DEFAULT_SMART_CRITERIA_ORDER ||
+            addonPriority.isNotEmpty()
+}
 
 internal expect object SmartStreamSettingsStorage {
     fun load(): String?
@@ -70,6 +137,22 @@ internal object SmartStreamSettingsRepository {
         if (next == _state.value) return
         _state.value = next
         runCatching { SmartStreamSettingsStorage.save(encode(next)) }
+    }
+
+    /** A chave de storage ja e por perfil; sem reler, o estado vazava entre perfis. */
+    fun onProfileChanged() {
+        _state.value = decode(runCatching { SmartStreamSettingsStorage.load() }.getOrNull())
+    }
+
+    /** Volta criterios, prioridade de addon e espera pro padrao atual. */
+    fun resetCustomOrder() {
+        update {
+            it.copy(
+                criteriaOrder = DEFAULT_SMART_CRITERIA_ORDER,
+                addonPriority = emptyList(),
+                waitMode = SmartWaitMode.CURRENT,
+            )
+        }
     }
 
     fun onStreamsScreenClosed() {
@@ -90,6 +173,9 @@ internal object SmartStreamSettingsRepository {
             "auto=${if (settings.autoPlay) 1 else 0}",
             "smartsort=${if (settings.smartSorting) 1 else 0}",
             "verifyq=${if (settings.verifyRealQuality) 1 else 0}",
+            "criteria=${settings.criteriaOrder.normalizedCriteriaOrder().joinToString(",") { it.name }}",
+            "addonprio=${settings.addonPriority.joinToString(",")}",
+            "wait=${settings.waitMode.name}",
             "res=${f.resolutions.joinToString(",") { it.name }}",
             "hdr=${f.hdr.joinToString(",") { it.name }}",
             "codec=${f.codecs.joinToString(",") { it.name }}",
@@ -115,6 +201,9 @@ internal object SmartStreamSettingsRepository {
             autoPlay = map["auto"] == "1",
             smartSorting = map["smartsort"] != "0",
             verifyRealQuality = map["verifyq"] != "0",
+            criteriaOrder = criteriaOrder(map["criteria"]),
+            addonPriority = addonPriority(map["addonprio"]),
+            waitMode = enumOr(map["wait"], SmartWaitMode.CURRENT),
             filters = SmartStreamFilters(
                 resolutions = enumSet<SmartResolution>(map["res"]),
                 hdr = enumSet<SmartHdrFilter>(map["hdr"]),
@@ -126,6 +215,24 @@ internal object SmartStreamSettingsRepository {
                 hideLowQuality = map["lowq"] != "0",
             ),
         )
+    }
+
+    private fun criteriaOrder(value: String?): List<SmartSortCriterion> {
+        if (value.isNullOrBlank()) return DEFAULT_SMART_CRITERIA_ORDER
+        val names = value.split(',').map { it.trim() }
+        return SmartSortCriterion.entries
+            .filter { it.name in names }
+            .sortedBy { names.indexOf(it.name) }
+            .normalizedCriteriaOrder()
+    }
+
+    private fun addonPriority(value: String?): List<String> {
+        if (value.isNullOrBlank()) return emptyList()
+        return value.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && ';' !in it && '=' !in it }
+            .distinct()
+            .take(50)
     }
 
     private inline fun <reified T : Enum<T>> enumOr(value: String?, fallback: T): T =

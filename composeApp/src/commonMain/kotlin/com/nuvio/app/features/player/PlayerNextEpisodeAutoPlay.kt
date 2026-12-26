@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
+import com.nuvio.app.features.streams.SmartWaitMode
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
@@ -291,6 +292,24 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             return fromWatched ?: orderedStreams(groups).takeIf { it.isNotEmpty() }?.let(::trySelectStream)
         }
 
+        // Frente 2: primeira fonte que ja serve, sem esperar o resto.
+        // Smart exige boa o bastante pro aparelho; classico aceita a
+        // primeira que o seletor escolheria no fim.
+        fun firstGoodStream(groups: List<AddonStreamGroup>): StreamItem? =
+            if (smartSettings.autoPlay) {
+                val ranking = SmartStreamRanking.rankForAutoPlay(
+                    streams = orderedStreams(groups),
+                    settings = smartSettings,
+                    device = currentSmartDeviceProfile(),
+                    debridEnabled = debridSettings.canResolvePlayableLinks,
+                    isEpisode = true,
+                    preferredBingeGroup = currentStreamBingeGroup,
+                )
+                if (ranking.goodEnough) ranking.ranked.firstOrNull()?.stream else null
+            } else {
+                tryFinalSelect(groups)
+            }
+
         fun tryBingeGroupOnly(streams: List<StreamItem>): StreamItem? {
             if (preferredBingeGroup == null || !settings.streamAutoPlayPreferBingeGroup) return null
             return StreamAutoPlaySelector.selectAutoPlayStream(
@@ -327,6 +346,8 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     val earlyMatch = tryBingeGroupOnly(allStreams)
                     if (earlyMatch != null) {
                         selectStream(earlyMatch)
+                    } else if (smartSettings.waitMode == SmartWaitMode.FIRST_GOOD) {
+                        firstGoodStream(state.groups)?.let(::selectStream)
                     }
                 }
 
@@ -349,7 +370,13 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         if (isBoundedTimeout) {
             // If streams are already cached (preload), autoSelectSettled
             // completes immediately. Don't wait the full timeout in that case.
-            val settled = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { autoSelectSettled.await() }
+            // Frente 2: esperar todos estica o teto pra 12 s.
+            val effectiveTimeoutMs = if (smartSettings.waitMode == SmartWaitMode.WAIT_ALL) {
+                maxOf(timeoutMs, 12_000L)
+            } else {
+                timeoutMs
+            }
+            val settled = kotlinx.coroutines.withTimeoutOrNull(effectiveTimeoutMs) { autoSelectSettled.await() }
             if (settled == null) {
                 timeoutElapsed = true
                 holdForWatchedAddon = false
@@ -362,8 +389,11 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                 finishWithoutSelection()
             }
         } else {
-            timeoutElapsed = true
-            if (!autoSelectTriggered && !holdForWatchedAddon) {
+            // Frente 2: esperar todos nao decide no instantaneo; o teto
+            // duro abaixo e a coleta (todos carregados) decidem.
+            val waitAllAddons = smartSettings.waitMode == SmartWaitMode.WAIT_ALL
+            timeoutElapsed = !waitAllAddons
+            if (!waitAllAddons && !autoSelectTriggered && !holdForWatchedAddon) {
                 tryFinalSelect(PlayerStreamsRepository.episodeStreamsState.value.groups)?.let(::selectStream)
             }
             val completed = withTimeoutOrNull(NEXT_EPISODE_HARD_TIMEOUT_MS) { autoSelectSettled.await() }

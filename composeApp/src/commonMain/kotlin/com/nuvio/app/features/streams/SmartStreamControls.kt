@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,12 +26,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectVerticalDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
@@ -51,11 +54,16 @@ import androidx.compose.runtime.produceState
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,11 +76,14 @@ import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.downloads.DownloadNetworkGuard
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 internal data class SmartStreamsState(
     val result: SmartStreamsResult?,
@@ -806,6 +817,7 @@ private fun SmartFilterSections(filters: SmartStreamFilters, labels: SmartLabels
 internal fun SmartStreamPreferencesSheet(onDismiss: () -> Unit) {
     val colors = MaterialTheme.nuvio.colors
     val settings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
+    val addonsState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val labels = rememberSmartLabels()
     SmartSheet(onDismiss = onDismiss) { _ ->
         SheetTitle(stringResource(Res.string.smart_streams_preferences_title), stringResource(Res.string.smart_streams_preferences_description))
@@ -868,12 +880,298 @@ internal fun SmartStreamPreferencesSheet(onDismiss: () -> Unit) {
                 onCheckedChange = { checked -> SmartStreamSettingsRepository.update { it.copy(rememberChoices = checked) } },
             )
         }
+        SmartCriteriaOrderSection(settings = settings)
+        SmartAddonPrioritySection(settings = settings, addonsState = addonsState)
+        SmartWaitModeSection(settings = settings)
+        SecondaryButton(
+            text = stringResource(Res.string.smart_streams_custom_reset),
+            onClick = { SmartStreamSettingsRepository.resetCustomOrder() },
+            modifier = Modifier.fillMaxWidth(),
+        )
         SmartFilterSections(filters = settings.filters, labels = labels)
         SecondaryButton(
             text = stringResource(Res.string.smart_streams_reset),
             onClick = { updateFilters { SmartStreamFilters() } },
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun SmartCriteriaOrderSection(settings: SmartStreamSettings) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_criteria))
+        Text(
+            text = stringResource(Res.string.smart_streams_criteria_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.nuvio.colors.textMuted,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        DraggableOrderList(
+            items = settings.criteriaOrder.normalizedCriteriaOrder(),
+            keyOf = { it.name },
+            labelOf = { criterion -> smartCriterionLabel(criterion) },
+            onReorder = { order ->
+                SmartStreamSettingsRepository.update { it.copy(criteriaOrder = order) }
+            },
+        )
+    }
+}
+
+private data class AddonPriorityItem(val id: String, val name: String)
+
+@Composable
+private fun SmartAddonPrioritySection(
+    settings: SmartStreamSettings,
+    addonsState: com.nuvio.app.features.addons.AddonsUiState,
+) {
+    val installed = remember(addonsState, settings.addonPriority) {
+        val addons = addonsState.addons.enabledAddons().mapNotNull { addon ->
+            val manifest = addon.manifest ?: return@mapNotNull null
+            AddonPriorityItem(id = manifest.id, name = addon.displayTitle)
+        }.distinctBy { it.id }
+        val byId = addons.associateBy { it.id }
+        val prioritized = settings.addonPriority.mapNotNull { byId[it] }
+        prioritized + addons.filter { it.id !in settings.addonPriority }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_addon_priority))
+        Text(
+            text = stringResource(Res.string.smart_streams_addon_priority_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.nuvio.colors.textMuted,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        if (installed.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.smart_streams_addon_priority_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.nuvio.colors.textMuted,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        } else {
+            DraggableOrderList(
+                items = installed,
+                keyOf = { it.id },
+                labelOf = { item -> item.name to null },
+                onReorder = { order ->
+                    SmartStreamSettingsRepository.update {
+                        it.copy(addonPriority = order.map { item -> item.id })
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmartWaitModeSection(settings: SmartStreamSettings) {
+    val colors = MaterialTheme.nuvio.colors
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_wait))
+        GroupCard {
+            SmartWaitMode.entries.forEachIndexed { index, mode ->
+                if (index > 0) GroupDivider()
+                val isSelected = mode == settings.waitMode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .background(if (isSelected) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable {
+                            SmartStreamSettingsRepository.update { it.copy(waitMode = mode) }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = smartWaitModeTitle(mode),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = smartWaitModeDescription(mode),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun smartCriterionLabel(criterion: SmartSortCriterion): Pair<String, String?> = when (criterion) {
+    SmartSortCriterion.AUDIO_GROUP ->
+        stringResource(Res.string.smart_streams_criterion_audio) to
+            stringResource(Res.string.smart_streams_criterion_audio_description)
+    SmartSortCriterion.ADDON_PRIORITY ->
+        stringResource(Res.string.smart_streams_criterion_addon) to
+            stringResource(Res.string.smart_streams_criterion_addon_description)
+    SmartSortCriterion.COMPATIBILITY ->
+        stringResource(Res.string.smart_streams_criterion_compatibility) to
+            stringResource(Res.string.smart_streams_criterion_compatibility_description)
+    SmartSortCriterion.QUALITY ->
+        stringResource(Res.string.smart_streams_criterion_quality) to
+            stringResource(Res.string.smart_streams_criterion_quality_description)
+    SmartSortCriterion.SMART_SCORE ->
+        stringResource(Res.string.smart_streams_criterion_score) to
+            stringResource(Res.string.smart_streams_criterion_score_description)
+    SmartSortCriterion.INSTANT ->
+        stringResource(Res.string.smart_streams_criterion_instant) to
+            stringResource(Res.string.smart_streams_criterion_instant_description)
+    SmartSortCriterion.TRANSPORT ->
+        stringResource(Res.string.smart_streams_criterion_transport) to
+            stringResource(Res.string.smart_streams_criterion_transport_description)
+    SmartSortCriterion.SIZE_SEEDS ->
+        stringResource(Res.string.smart_streams_criterion_size_seeds) to
+            stringResource(Res.string.smart_streams_criterion_size_seeds_description)
+}
+
+@Composable
+private fun smartWaitModeTitle(mode: SmartWaitMode): String = when (mode) {
+    SmartWaitMode.CURRENT -> stringResource(Res.string.smart_streams_wait_current)
+    SmartWaitMode.WAIT_ALL -> stringResource(Res.string.smart_streams_wait_all)
+    SmartWaitMode.FIRST_GOOD -> stringResource(Res.string.smart_streams_wait_first_good)
+}
+
+@Composable
+private fun smartWaitModeDescription(mode: SmartWaitMode): String = when (mode) {
+    SmartWaitMode.CURRENT -> stringResource(Res.string.smart_streams_wait_current_description)
+    SmartWaitMode.WAIT_ALL -> stringResource(Res.string.smart_streams_wait_all_description)
+    SmartWaitMode.FIRST_GOOD -> stringResource(Res.string.smart_streams_wait_first_good_description)
+}
+
+private fun <T> List<T>.movedItem(from: Int, to: Int): List<T> {
+    if (from == to || from !in indices || to !in indices) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+/**
+ * Lista arrastavel pela alca (Frente 2): arrastar troca com o vizinho ao
+ * passar de metade da linha e salva a cada troca. A copia local segura a
+ * ordem durante o arrasto; fora dele, segue a lista que vem de fora
+ * (troca de perfil, redefinir).
+ */
+@Composable
+private fun <T> DraggableOrderList(
+    items: List<T>,
+    keyOf: (T) -> String,
+    labelOf: @Composable (T) -> Pair<String, String?>,
+    onReorder: (List<T>) -> Unit,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    val rowHeightPx = with(LocalDensity.current) { 64.dp.toPx() }
+    var localItems by remember { mutableStateOf(items) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetPx by remember { mutableStateOf(0f) }
+    val currentOnReorder by rememberUpdatedState(onReorder)
+    LaunchedEffect(items) {
+        if (draggingKey == null) localItems = items
+    }
+    GroupCard {
+        localItems.forEachIndexed { index, item ->
+            if (index > 0) GroupDivider()
+            val key = keyOf(item)
+            val isDragging = key == draggingKey
+            val (title, subtitle) = labelOf(item)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .then(
+                        if (isDragging) {
+                            Modifier
+                                .zIndex(1f)
+                                .offset { IntOffset(0, dragOffsetPx.roundToInt()) }
+                                .background(colors.accent.copy(alpha = 0.14f))
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textMuted,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .pointerInput(key) {
+                            detectVerticalDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingKey = key
+                                    dragOffsetPx = 0f
+                                },
+                                onDragEnd = {
+                                    draggingKey = null
+                                    dragOffsetPx = 0f
+                                },
+                                onDragCancel = {
+                                    draggingKey = null
+                                    dragOffsetPx = 0f
+                                },
+                            ) { change, dragAmount ->
+                                change.consume()
+                                var offset = dragOffsetPx + dragAmount
+                                var list = localItems
+                                var currentIndex = list.indexOfFirst { keyOf(it) == key }
+                                while (offset > rowHeightPx / 2 && currentIndex in 0 until list.lastIndex) {
+                                    list = list.movedItem(currentIndex, currentIndex + 1)
+                                    currentIndex += 1
+                                    offset -= rowHeightPx
+                                }
+                                while (offset < -rowHeightPx / 2 && currentIndex > 0) {
+                                    list = list.movedItem(currentIndex, currentIndex - 1)
+                                    currentIndex -= 1
+                                    offset += rowHeightPx
+                                }
+                                if (list !== localItems) {
+                                    localItems = list
+                                    currentOnReorder(list)
+                                }
+                                dragOffsetPx = offset
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = stringResource(Res.string.smart_streams_drag_handle, title),
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

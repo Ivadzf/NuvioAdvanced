@@ -36,6 +36,7 @@ import com.nuvio.app.features.search.SearchRepository
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.streams.PinnedStreamSourcesRepository
+import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -220,6 +221,7 @@ object ProfileRepository {
         profileStep("PlayerSettingsRepository") { PlayerSettingsRepository.onProfileChanged() }
         profileStep("StreamBadgeSettingsRepository") { StreamBadgeSettingsRepository.onProfileChanged() }
         profileStep("PinnedStreamSourcesRepository") { PinnedStreamSourcesRepository.onProfileChanged() }
+        profileStep("SmartStreamSettingsRepository") { SmartStreamSettingsRepository.onProfileChanged() }
         profileStep("P2pSettingsRepository") { P2pSettingsRepository.onProfileChanged() }
         profileStep("UsenetRepository") { UsenetRepository.onProfileChanged() }
         profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }
