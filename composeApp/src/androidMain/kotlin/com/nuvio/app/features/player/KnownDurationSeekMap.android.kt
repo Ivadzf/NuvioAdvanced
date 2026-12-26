@@ -10,6 +10,7 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import com.nuvio.app.core.logging.InAppLogger
@@ -151,7 +152,7 @@ private class ProportionalSeekMap(
         } else {
             0L
         }
-        return SeekMap.SeekPoints(SeekMap.SeekPoint(pointTimeUs, position))
+        return SeekMap.SeekPoints(SeekPoint(pointTimeUs, position))
     }
 
     private fun alignPosition(position: Long): Long {
