@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.animation.AnimatedVisibility
@@ -66,6 +67,7 @@ import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.discover.DiscoverFlickPickSheet
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -100,6 +102,7 @@ import nuvio.composeapp.generated.resources.compose_search_empty_no_search_catal
 import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
+import nuvio.composeapp.generated.resources.discover_flickpick_open_sheet
 import nuvio.composeapp.generated.resources.search_episode_hint
 import org.jetbrains.compose.resources.stringResource
 
@@ -119,6 +122,7 @@ fun SearchScreen(
     var isSearchFocused by remember { mutableStateOf(false) }
     var isSearchVisible by rememberSaveable { mutableStateOf(false) }
     var searchFocusRequest by remember { mutableIntStateOf(0) }
+    var showDiscoverSheet by rememberSaveable { mutableStateOf(false) }
 
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
@@ -321,6 +325,11 @@ fun SearchScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         actions = {
                             NuvioIconActionButton(
+                                icon = Icons.Rounded.Casino,
+                                contentDescription = stringResource(Res.string.discover_flickpick_open_sheet),
+                                onClick = { showDiscoverSheet = true },
+                            )
+                            NuvioIconActionButton(
                                 icon = if (searchShown) Icons.Rounded.Close else Icons.Rounded.Search,
                                 contentDescription = stringResource(Res.string.compose_nav_search),
                                 onClick = {
@@ -518,6 +527,12 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+        if (showDiscoverSheet) {
+            DiscoverFlickPickSheet(
+                onDismiss = { showDiscoverSheet = false },
+                onPosterClick = onPosterClick,
+            )
         }
     }
 }
