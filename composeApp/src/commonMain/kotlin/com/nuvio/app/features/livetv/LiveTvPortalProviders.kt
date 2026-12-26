@@ -311,18 +311,27 @@ private fun JsonElement.arrayOrEmpty() = (this as? JsonArray)?.toList() ?: (this
 internal suspend fun fetchXtreamVodCatalog(
     settings: LiveTvXtreamSettings,
     kind: LiveTvVodKind,
+    sourceId: String = LIVE_TV_VOD_LEGACY_XTREAM_SOURCE_ID,
+    sourceName: String = "Xtream",
 ): LiveTvVodCatalog {
     val normalized = settings.normalized()
     val (categoryAction, listAction) = when (kind) {
         LiveTvVodKind.Movies -> "get_vod_categories" to "get_vod_streams"
         LiveTvVodKind.Series -> "get_series_categories" to "get_series"
     }
-    val categories = xtreamRequest(normalized, categoryAction).arrayOrEmpty().mapNotNull { element ->
+    // Ids com prefixo da fonte p/ mesclar fontes sem colisao; a fonte
+    // legada (Xtream da TV) mantem os ids de sempre.
+    val prefix = if (sourceId == LIVE_TV_VOD_LEGACY_XTREAM_SOURCE_ID) "" else "$sourceId:"
+    val categoriesElement = xtreamRequest(normalized, categoryAction)
+    checkXtreamVodAuth(categoriesElement, sourceName)
+    val categories = categoriesElement.arrayOrEmpty().mapNotNull { element ->
         val item = element as? JsonObject ?: return@mapNotNull null
         val id = item.string("category_id") ?: return@mapNotNull null
-        LiveTvVodCategory(id = id, name = item.string("category_name") ?: id)
+        LiveTvVodCategory(id = prefix + id, name = item.string("category_name") ?: id)
     }
-    val items = xtreamRequest(normalized, listAction).arrayOrEmpty().mapNotNull { element ->
+    val itemsElement = xtreamRequest(normalized, listAction)
+    checkXtreamVodAuth(itemsElement, sourceName)
+    val items = itemsElement.arrayOrEmpty().mapNotNull { element ->
         val item = element as? JsonObject ?: return@mapNotNull null
         val name = item.string("name") ?: item.string("title") ?: return@mapNotNull null
         val remoteId = when (kind) {
@@ -330,12 +339,12 @@ internal suspend fun fetchXtreamVodCatalog(
             LiveTvVodKind.Series -> item.string("series_id")
         } ?: return@mapNotNull null
         LiveTvVodItem(
-            id = "xtream-${kind.name.lowercase()}:$remoteId",
+            id = "$prefix" + "xtream-${kind.name.lowercase()}:$remoteId",
             remoteId = remoteId,
             kind = kind,
             name = name,
             posterUrl = item.string("stream_icon") ?: item.string("cover"),
-            categoryId = item.string("category_id"),
+            categoryId = item.string("category_id")?.let { categoryId -> prefix + categoryId },
             rating = item.string("rating")?.toDoubleOrNull()?.takeIf { it > 0.0 },
             plot = item.string("plot"),
             year = (item.string("year") ?: item.string("releaseDate") ?: item.string("release_date"))
@@ -343,6 +352,8 @@ internal suspend fun fetchXtreamVodCatalog(
                 ?.takeIf { year -> year.all(Char::isDigit) },
             extension = item.string("container_extension")?.trim()?.trimStart('.')?.ifBlank { null },
             addedSeconds = item.string("added")?.toLongOrNull() ?: item.string("last_modified")?.toLongOrNull(),
+            sourceId = sourceId,
+            sourceName = sourceName,
         )
     }.distinctBy { it.id }
     val usedCategoryIds = items.mapNotNull { it.categoryId }.toSet()
@@ -352,13 +363,28 @@ internal suspend fun fetchXtreamVodCatalog(
     )
 }
 
+/**
+ * Login recusado no painel volta como objeto com user_info.auth = 0
+ * (nao como erro HTTP): sem esta checagem viraria catalogo vazio mudo.
+ */
+private fun checkXtreamVodAuth(element: JsonElement, sourceName: String) {
+    val root = element as? JsonObject ?: return
+    val userInfo = root["user_info"] as? JsonObject ?: return
+    val auth = (userInfo["auth"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+    if (auth == "0" || auth == "false") {
+        throw LiveTvVodException(LiveTvVodError.LoginRefused, sourceName)
+    }
+}
+
 internal suspend fun fetchXtreamSeriesEpisodes(
     settings: LiveTvXtreamSettings,
     seriesId: String,
+    sourceName: String = "Xtream",
 ): List<LiveTvVodEpisode> {
     val normalized = settings.normalized()
-    val root = xtreamRequest(normalized, "get_series_info", mapOf("series_id" to seriesId)) as? JsonObject
-        ?: return emptyList()
+    val element = xtreamRequest(normalized, "get_series_info", mapOf("series_id" to seriesId))
+    checkXtreamVodAuth(element, sourceName)
+    val root = element as? JsonObject ?: return emptyList()
     val episodes = root["episodes"]
     val groups: List<Pair<String?, JsonElement>> = when (episodes) {
         is JsonObject -> episodes.entries.map { (season, value) -> season to value }
@@ -374,6 +400,10 @@ internal suspend fun fetchXtreamSeriesEpisodes(
             val season = item.string("season")?.toIntOrNull() ?: seasonKey?.toIntOrNull() ?: 1
             val number = item.string("episode_num")?.toIntOrNull() ?: 0
             val extension = item.string("container_extension")?.trim()?.trimStart('.')?.ifBlank { null } ?: "mp4"
+            val streamUrl = item.string("direct_source")
+                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?: normalized.seriesStreamUrl(id, extension)
+            if (streamUrl.isBlank()) return@mapNotNull null
             LiveTvVodEpisode(
                 id = id,
                 season = season,
@@ -382,9 +412,9 @@ internal suspend fun fetchXtreamSeriesEpisodes(
                 plot = info?.string("plot"),
                 imageUrl = info?.string("movie_image"),
                 durationText = info?.string("duration"),
-                streamUrl = item.string("direct_source")?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                    ?: normalized.seriesStreamUrl(id, extension),
+                streamUrl = streamUrl,
                 extension = extension,
+                headers = streamRequestHeaders,
             )
         }
     }.sortedWith(compareBy({ it.season }, { it.episodeNumber }))

@@ -36,6 +36,8 @@ internal expect object LiveTvStorage {
     fun saveProgramRemindersBlob(blob: String)
     fun loadSportsFollowedTeamsBlob(): String?
     fun saveSportsFollowedTeamsBlob(blob: String)
+    fun loadVodSourcesBlob(): String?
+    fun saveVodSourcesBlob(blob: String)
 
     // Frente 4: copiar a configuracao de TV ao vivo de outro perfil para
     // o perfil ativo. So fontes/guia/interruptores (listas abaixo);
@@ -54,6 +56,7 @@ internal val LiveTvConfigCopyStringKeys: List<String> = listOf(
     "xtream_settings",
     "epg_sources_blob",
     "epg_overrides_blob",
+    "vod_sources_blob",
 )
 
 internal val LiveTvConfigCopyBooleanKeys: List<String> = listOf(
@@ -70,6 +73,7 @@ internal fun liveTvStoredConfigHasSource(
     playlistsBlob: String?,
     stalkerBlob: String?,
     xtreamBlob: String?,
+    vodSourcesBlob: String? = null,
 ): Boolean {
     if (!playlistUrl.isNullOrBlank()) return true
     val playlists = playlistsBlob?.trim().orEmpty()
@@ -82,5 +86,6 @@ internal fun liveTvStoredConfigHasSource(
     ) {
         return true
     }
+    if (decodeLiveTvVodSources(vodSourcesBlob.orEmpty()).any { it.isConfigured }) return true
     return false
 }

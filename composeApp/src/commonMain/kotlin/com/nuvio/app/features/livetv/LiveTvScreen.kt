@@ -164,6 +164,8 @@ import nuvio.composeapp.generated.resources.live_tv_reminder_removed
 import nuvio.composeapp.generated.resources.live_tv_reminder_already_started
 import nuvio.composeapp.generated.resources.live_tv_reminder_permission_denied
 import nuvio.composeapp.generated.resources.live_tv_section_on_demand
+import nuvio.composeapp.generated.resources.live_tv_vod_error_no_stream
+import nuvio.composeapp.generated.resources.live_tv_vod_showing_some
 import nuvio.composeapp.generated.resources.live_tv_section_sports
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -198,6 +200,7 @@ fun LiveTvScreen(
     var vodKind by rememberSaveable { mutableStateOf(LiveTvVodKind.Movies) }
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var seriesSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var movieSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { LiveTvRepository.refreshAddonChannelsIfStale() }
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
     val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
@@ -338,6 +341,7 @@ fun LiveTvScreen(
 
     // Reprise (catch-up): programa passado/do início pelo caminho VOD.
     val catchupScope = rememberCoroutineScope()
+    val vodScope = rememberCoroutineScope()
     val playCatchup: (LiveTvChannel, LiveTvEpgProgram) -> Unit = { channel, program ->
         catchupScope.launch {
             val playback = LiveTvRepository.catchupPlayback(channel, program)
@@ -616,7 +620,7 @@ fun LiveTvScreen(
     }
 
     // On Demand --------------------------------------------------------------------------------
-    val hasVodProvider = uiState.xtreamSettings.isEnabled && uiState.xtreamSettings.isConfigured
+    val hasVodProvider = uiState.hasVodSource
     LaunchedEffect(section, vodKind, hasVodProvider) {
         if (section == LiveTvSection.OnDemand && hasVodProvider) LiveTvOnDemandRepository.ensureLoaded(vodKind)
     }
@@ -718,7 +722,7 @@ fun LiveTvScreen(
     }
 
     val hasLiveTvContent = uiState.hasPlaylist || uiState.hasAddonChannels ||
-        uiState.isAddonChannelsLoading
+        uiState.isAddonChannelsLoading || uiState.hasVodSource
     val showChannelControls = !(uiState.isLoading && uiState.channels.isEmpty()) &&
         hasLiveTvContent &&
         !(!uiState.errorMessage.isNullOrBlank() && uiState.channels.isEmpty()) &&
@@ -978,7 +982,7 @@ fun LiveTvScreen(
                         onToggleReminder = toggleGameReminder,
                     )
                 }
-            } else if (uiState.hasPlaylist && section == LiveTvSection.OnDemand) {
+            } else if ((uiState.hasPlaylist || uiState.hasVodSource) && section == LiveTvSection.OnDemand) {
                 when {
                     !hasVodProvider -> item {
                         HomeEmptyStateCard(
@@ -1005,17 +1009,48 @@ fun LiveTvScreen(
                         )
                     }
 
-                    else -> liveTvVodGrid(
-                        items = visibleVod,
-                        columns = vodColumns,
-                        gap = LiveTvGridGap,
-                        onItemClick = { item ->
-                            when (item.kind) {
-                                LiveTvVodKind.Movies -> LiveTvOnDemandRepository.moviePlayback(item)?.let(onVodClick)
-                                LiveTvVodKind.Series -> seriesSheetItemId = item.id
+                    else -> {
+                        // Falha de uma fonte nao esconde o catalogo das
+                        // outras: o motivo aparece acima da grade.
+                        vodCatalog.errorMessage?.takeIf(String::isNotBlank)?.let { problem ->
+                            item(key = "vod-partial-error") {
+                                Text(
+                                    text = problem,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.nuvio.colors.textMuted,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
                             }
-                        },
-                    )
+                        }
+                        // Teto de renderizacao: lista gigante nao trava
+                        // a rolagem; busca/categoria refinam o resto.
+                        val cappedVod = visibleVod.take(LIVE_TV_VOD_GRID_MAX_ITEMS)
+                        liveTvVodGrid(
+                            items = cappedVod,
+                            columns = vodColumns,
+                            gap = LiveTvGridGap,
+                            onItemClick = { item ->
+                                when (item.kind) {
+                                    LiveTvVodKind.Movies -> movieSheetItemId = item.id
+                                    LiveTvVodKind.Series -> seriesSheetItemId = item.id
+                                }
+                            },
+                        )
+                        if (visibleVod.size > cappedVod.size) {
+                            item(key = "vod-grid-capped") {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.live_tv_vod_showing_some,
+                                        cappedVod.size,
+                                        visibleVod.size,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.nuvio.colors.textMuted,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             } else when {
                 (uiState.isLoading || uiState.isAddonChannelsLoading) &&
@@ -1156,7 +1191,40 @@ fun LiveTvScreen(
                 onEpisodeClick = { episode ->
                     onVodClick(LiveTvOnDemandRepository.episodePlayback(seriesSheetItem, episode))
                 },
+                onEpisodeDownload = { episode ->
+                    val result = LiveTvOnDemandRepository.downloadEpisode(seriesSheetItem, episode)
+                    NuvioToastController.show(result.toastMessage())
+                },
                 onDismiss = { seriesSheetItemId = null },
+            )
+        }
+
+        val movieSheetItem = movieSheetItemId?.let { id ->
+            onDemandState.movies.catalog.items.firstOrNull { it.id == id }
+        }
+        if (movieSheetItem != null) {
+            LiveTvMovieSheet(
+                movie = movieSheetItem,
+                onPlayClick = {
+                    val playback = LiveTvOnDemandRepository.moviePlayback(movieSheetItem)
+                    if (playback != null) {
+                        onVodClick(playback)
+                    } else {
+                        vodScope.launch {
+                            NuvioToastController.show(
+                                getString(
+                                    Res.string.live_tv_vod_error_no_stream,
+                                    movieSheetItem.sourceName,
+                                ),
+                            )
+                        }
+                    }
+                },
+                onDownloadClick = {
+                    val result = LiveTvOnDemandRepository.downloadMovie(movieSheetItem)
+                    NuvioToastController.show(result.toastMessage())
+                },
+                onDismiss = { movieSheetItemId = null },
             )
         }
     }
@@ -1179,6 +1247,8 @@ private fun LazyListScope.liveTvLoadingItem() {
 }
 
 private const val ChannelControlsKey = "channel-controls"
+
+private const val LIVE_TV_VOD_GRID_MAX_ITEMS = 900
 
 private fun Modifier.liveTvBlockPointerPassThrough(): Modifier =
     pointerInput(Unit) {

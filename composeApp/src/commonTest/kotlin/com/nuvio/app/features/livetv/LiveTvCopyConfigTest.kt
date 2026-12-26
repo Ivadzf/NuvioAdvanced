@@ -13,6 +13,7 @@ class LiveTvCopyConfigTest {
         assertTrue("stalker_settings" in copied)
         assertTrue("epg_sources_blob" in copied)
         assertTrue("epg_overrides_blob" in copied)
+        assertTrue("vod_sources_blob" in copied)
         // Do perfil, nao copiam.
         assertFalse("favorite_channel_ids_blob" in copied)
         assertFalse("recent_channel_ids" in copied)
@@ -51,6 +52,25 @@ class LiveTvCopyConfigTest {
                 null,
                 null,
                 "https://server.example\u001Fuser\u001Fpass\u001Ftrue",
+            ),
+        )
+        // So fonte VOD tambem conta como config de verdade.
+        assertTrue(
+            liveTvStoredConfigHasSource(
+                null,
+                null,
+                null,
+                null,
+                vodSourcesBlob = encodeLiveTvVodSources(
+                    listOf(
+                        LiveTvVodSource(
+                            id = "vod:m3u:1",
+                            name = "Lista",
+                            type = LiveTvVodSourceType.M3uUrl,
+                            url = "https://host.example/lista.m3u",
+                        ),
+                    ),
+                ),
             ),
         )
     }

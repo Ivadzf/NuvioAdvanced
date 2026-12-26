@@ -22,6 +22,7 @@ actual object LiveTvStorage {
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val programRemindersBlobKey = "program_reminders_blob"
     private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
+    private const val vodSourcesBlobKey = "vod_sources_blob"
     private const val nativeNavigationVisibleKey = "NuvioLiveTvNavigationVisible"
     private const val nativeNavigationDidChangeNotification = "NuvioLiveTvNavigationVisibilityDidChange"
 
@@ -188,6 +189,13 @@ actual object LiveTvStorage {
         NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(epgOverridesBlobKey))
     }
 
+    actual fun loadVodSourcesBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(vodSourcesBlobKey))
+
+    actual fun saveVodSourcesBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(vodSourcesBlobKey))
+    }
+
     actual fun hasConfigForProfile(profileId: Int): Boolean {
         val defaults = NSUserDefaults.standardUserDefaults
         return liveTvStoredConfigHasSource(
@@ -195,6 +203,7 @@ actual object LiveTvStorage {
             playlistsBlob = defaults.stringForKey(ProfileScopedKey.of(playlistsBlobKey, profileId)),
             stalkerBlob = defaults.stringForKey(ProfileScopedKey.of(stalkerSettingsKey, profileId)),
             xtreamBlob = defaults.stringForKey(ProfileScopedKey.of(xtreamSettingsKey, profileId)),
+            vodSourcesBlob = defaults.stringForKey(ProfileScopedKey.of(vodSourcesBlobKey, profileId)),
         )
     }
 

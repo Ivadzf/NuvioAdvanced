@@ -23,6 +23,9 @@ data class LiveTvChannel(
     val alternates: List<LiveTvChannel> = emptyList(),
     // Arquivo/catch-up declarado pela própria fonte; null = sem reprise.
     val catchup: LiveTvCatchup? = null,
+    // tvg-name do M3U quando difere do nome exibido (a detecção de
+    // episódio SxxExx do VOD olha os dois).
+    val tvgName: String? = null,
 ) {
     val isAddonChannel: Boolean get() = addonManifestUrl != null && addonMetaId != null
 }
@@ -110,6 +113,44 @@ data class LiveTvPlaylist(
     val isEnabled: Boolean = true,
 )
 
+/**
+ * Fonte VOD (filmes/séries) da própria pessoa: URL M3U ou servidor
+ * Xtream com usuário/senha dela. Nada embutido, nenhuma lista padrão —
+ * sem fonte configurada, o Sob demanda segue como antes (só o Xtream
+ * de TV ao vivo, quando houver). Guardada por perfil, como as demais
+ * fontes de TV.
+ */
+enum class LiveTvVodSourceType {
+    M3uUrl,
+    Xtream,
+}
+
+data class LiveTvVodSource(
+    val id: String,
+    val name: String,
+    val type: LiveTvVodSourceType,
+    // M3uUrl: URL da lista. Xtream: URL do servidor.
+    val url: String,
+    val username: String = "",
+    val password: String = "",
+    val isEnabled: Boolean = true,
+) {
+    val isConfigured: Boolean
+        get() = when (type) {
+            LiveTvVodSourceType.M3uUrl -> url.isNotBlank()
+            LiveTvVodSourceType.Xtream ->
+                url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+        }
+
+    /** Xtream desta fonte no formato que o cliente de portal já usa. */
+    fun xtreamSettings(): LiveTvXtreamSettings = LiveTvXtreamSettings(
+        serverUrl = url,
+        username = username,
+        password = password,
+        isEnabled = isEnabled,
+    )
+}
+
 data class LiveTvUiState(
     val playlistUrl: String = "",
     val playlists: List<LiveTvPlaylist> = emptyList(),
@@ -134,10 +175,17 @@ data class LiveTvUiState(
     val isAddonChannelsEnabled: Boolean = true,
     val isAddonChannelsLoading: Boolean = false,
     val isGroupDuplicatesEnabled: Boolean = true,
+    val vodSources: List<LiveTvVodSource> = emptyList(),
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||
             stalkerSettings.isConfigured || xtreamSettings.isConfigured
+
+    // Sob demanda disponível: o Xtream de TV ao vivo (como antes) ou
+    // alguma fonte VOD própria ligada.
+    val hasVodSource: Boolean
+        get() = (xtreamSettings.isEnabled && xtreamSettings.isConfigured) ||
+            vodSources.any { it.isEnabled && it.isConfigured }
 
     val hasAddonChannels: Boolean
         get() = isAddonChannelsEnabled && channels.any { it.isAddonChannel }

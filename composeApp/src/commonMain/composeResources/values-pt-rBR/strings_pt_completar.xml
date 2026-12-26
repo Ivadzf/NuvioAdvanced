@@ -23,7 +23,7 @@
     <string name="live_tv_on_demand_series">Séries</string>
     <string name="live_tv_on_demand_search_placeholder">Buscar títulos</string>
     <string name="live_tv_on_demand_unavailable_title">Sob demanda indisponível</string>
-    <string name="live_tv_on_demand_unavailable_message">O sob demanda funciona com provedores Xtream Codes. Adicione um nas configurações de TV ao vivo.</string>
+    <string name="live_tv_on_demand_unavailable_message">O Sob demanda funciona com sua lista de filmes/séries (M3U ou Xtream). Adicione uma nas configurações de TV ao vivo.</string>
     <string name="live_tv_on_demand_empty_title">Nada por aqui</string>
     <string name="live_tv_on_demand_empty_message">Nenhum título corresponde a esta categoria ou busca.</string>
     <string name="live_tv_on_demand_load_failed">Não foi possível carregar o sob demanda</string>

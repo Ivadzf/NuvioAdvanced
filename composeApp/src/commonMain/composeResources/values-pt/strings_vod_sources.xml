@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_vod_settings_section">Filmes e séries (a sua lista VOD)</string>
+    <string name="live_tv_vod_settings_description">Adicione a sua própria lista de filmes/séries: um URL M3U ou um servidor Xtream com o seu utilizador e palavra-passe. Nada vem embutido — só as fontes que adicionar aqui aparecem no Sob demanda, guardadas por perfil.</string>
+    <string name="live_tv_vod_settings_type_m3u">Lista M3U</string>
+    <string name="live_tv_vod_settings_type_xtream">Xtream</string>
+    <string name="live_tv_vod_settings_m3u_url">URL M3U (filmes/séries)</string>
+    <string name="live_tv_vod_settings_add">Adicionar fonte VOD</string>
+    <string name="live_tv_vod_settings_configured">Fontes VOD configuradas</string>
+    <string name="live_tv_vod_settings_none">Ainda sem fonte VOD. O fornecedor Xtream da TV ao vivo, quando ligado, também serve o Sob demanda.</string>
+    <string name="live_tv_vod_settings_invalid">Verifique os campos: o URL tem de começar por http:// ou https://, e o Xtream precisa de utilizador e palavra-passe.</string>
+    <string name="live_tv_vod_settings_duplicate">Esta fonte já está configurada.</string>
+    <string name="live_tv_vod_download">Transferir</string>
+    <string name="live_tv_vod_showing_some">A mostrar %1$d de %2$d títulos. Pesquise ou escolha uma categoria para ver o resto.</string>
+    <string name="live_tv_vod_error_invalid_list">%1$s: isto não é uma lista M3U válida. Verifique o URL.</string>
+    <string name="live_tv_vod_error_login_refused">%1$s: início de sessão recusado. Verifique o servidor, o utilizador e a palavra-passe.</string>
+    <string name="live_tv_vod_error_empty_catalog">%1$s: a lista carregou mas não tem filmes nem séries.</string>
+    <string name="live_tv_vod_error_no_stream">%1$s: sem stream reproduzível para este título.</string>
+    <string name="live_tv_vod_error_source_unavailable">%1$s: esta fonte está desligada ou foi removida.</string>
+    <string name="live_tv_vod_error_source_failed">%1$s: não foi possível carregar (%2$s).</string>
+    <string name="live_tv_on_demand_unavailable_message">O Sob demanda funciona com a sua lista de filmes/séries (M3U ou Xtream). Adicione uma nas definições de TV ao vivo.</string>
+</resources>

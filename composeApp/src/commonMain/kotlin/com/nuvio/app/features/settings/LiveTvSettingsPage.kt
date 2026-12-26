@@ -38,6 +38,9 @@ import com.nuvio.app.features.livetv.LiveTvPlaylistType
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvStalkerSettings
 import com.nuvio.app.features.livetv.LiveTvUiState
+import com.nuvio.app.features.livetv.LiveTvVodSource
+import com.nuvio.app.features.livetv.LiveTvVodSourceType
+import com.nuvio.app.features.livetv.liveTvVodSourceHostLabel
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.livetv.rememberLiveTvPlaylistFilePicker
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -108,6 +111,16 @@ import nuvio.composeapp.generated.resources.live_tv_stalker_title
 import nuvio.composeapp.generated.resources.live_tv_username
 import nuvio.composeapp.generated.resources.live_tv_xtream_description
 import nuvio.composeapp.generated.resources.live_tv_xtream_server
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_add
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_configured
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_description
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_duplicate
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_invalid
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_m3u_url
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_none
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_section
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_type_m3u
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_type_xtream
 import nuvio.composeapp.generated.resources.live_tv_xtream_title
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.livetv.LiveTvSportsAddonRepository
@@ -209,6 +222,17 @@ internal fun LazyListScope.liveTvSettingsContent(
         ) {
             SettingsGroup(isTablet = isTablet) {
                 LiveTvProviderSettingsRow(isTablet, uiState)
+            }
+        }
+    }
+
+    item {
+        SettingsSection(
+            title = stringResource(Res.string.live_tv_vod_settings_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                LiveTvVodSourcesRow(isTablet = isTablet, uiState = uiState)
             }
         }
     }
@@ -1269,6 +1293,227 @@ private fun LiveTvEpgOverrideSection(uiState: LiveTvUiState) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    var draftType by rememberSaveable { mutableStateOf(LiveTvVodSourceType.M3uUrl) }
+    var draftName by rememberSaveable { mutableStateOf("") }
+    var draftUrl by rememberSaveable { mutableStateOf("") }
+    var draftUser by rememberSaveable { mutableStateOf("") }
+    var draftPassword by rememberSaveable { mutableStateOf("") }
+    var draftError by rememberSaveable { mutableStateOf<String?>(null) }
+    val invalidMessage = stringResource(Res.string.live_tv_vod_settings_invalid)
+    val duplicateMessage = stringResource(Res.string.live_tv_vod_settings_duplicate)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.live_tv_vod_settings_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (draftType == LiveTvVodSourceType.M3uUrl) {
+                Button(onClick = { draftType = LiveTvVodSourceType.M3uUrl }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_m3u))
+                }
+            } else {
+                OutlinedButton(onClick = { draftType = LiveTvVodSourceType.M3uUrl }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_m3u))
+                }
+            }
+            if (draftType == LiveTvVodSourceType.Xtream) {
+                Button(onClick = { draftType = LiveTvVodSourceType.Xtream }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_xtream))
+                }
+            } else {
+                OutlinedButton(onClick = { draftType = LiveTvVodSourceType.Xtream }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_xtream))
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = draftName,
+            onValueChange = { draftName = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(stringResource(Res.string.live_tv_settings_playlist_name_placeholder)) },
+            colors = liveTvOutlinedTextFieldColors(),
+        )
+        OutlinedTextField(
+            value = draftUrl,
+            onValueChange = { draftUrl = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = {
+                Text(
+                    stringResource(
+                        if (draftType == LiveTvVodSourceType.M3uUrl) {
+                            Res.string.live_tv_vod_settings_m3u_url
+                        } else {
+                            Res.string.live_tv_xtream_server
+                        },
+                    ),
+                )
+            },
+            colors = liveTvOutlinedTextFieldColors(),
+        )
+        if (draftType == LiveTvVodSourceType.Xtream) {
+            OutlinedTextField(
+                value = draftUser,
+                onValueChange = { draftUser = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(Res.string.live_tv_username)) },
+                colors = liveTvOutlinedTextFieldColors(),
+            )
+            OutlinedTextField(
+                value = draftPassword,
+                onValueChange = { draftPassword = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                label = { Text(stringResource(Res.string.live_tv_password)) },
+                colors = liveTvOutlinedTextFieldColors(),
+            )
+        }
+
+        Button(
+            onClick = {
+                val url = draftUrl.trim()
+                val validUrl = url.startsWith("http://", ignoreCase = true) ||
+                    url.startsWith("https://", ignoreCase = true)
+                val validFields = validUrl && when (draftType) {
+                    LiveTvVodSourceType.M3uUrl -> true
+                    LiveTvVodSourceType.Xtream ->
+                        draftUser.isNotBlank() && draftPassword.isNotBlank()
+                }
+                if (!validFields) {
+                    draftError = invalidMessage
+                } else {
+                    val added = LiveTvRepository.addVodSource(
+                        name = draftName.trim().takeIf(String::isNotBlank),
+                        type = draftType,
+                        url = url,
+                        username = draftUser,
+                        password = draftPassword,
+                    )
+                    if (added) {
+                        draftError = null
+                        draftName = ""
+                        draftUrl = ""
+                        draftUser = ""
+                        draftPassword = ""
+                    } else {
+                        draftError = duplicateMessage
+                    }
+                }
+            },
+        ) {
+            Text(stringResource(Res.string.live_tv_vod_settings_add))
+        }
+
+        draftError?.takeIf(String::isNotBlank)?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        Text(
+            text = stringResource(Res.string.live_tv_vod_settings_configured),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+
+        if (uiState.vodSources.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.live_tv_vod_settings_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                uiState.vodSources.forEach { source ->
+                    LiveTvVodSourceRow(
+                        source = source,
+                        onEnabledChanged = { isEnabled ->
+                            LiveTvRepository.setVodSourceEnabled(source.id, isEnabled)
+                        },
+                        onRemove = { LiveTvRepository.removeVodSource(source.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTvVodSourceRow(
+    source: LiveTvVodSource,
+    onEnabledChanged: (Boolean) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val typeLabel = stringResource(
+        when (source.type) {
+            LiveTvVodSourceType.M3uUrl -> Res.string.live_tv_vod_settings_type_m3u
+            LiveTvVodSourceType.Xtream -> Res.string.live_tv_vod_settings_type_xtream
+        },
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = source.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // So tipo + host: a URL pode carregar a credencial.
+                Text(
+                    text = "$typeLabel · ${liveTvVodSourceHostLabel(source.url)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Switch(
+                checked = source.isEnabled,
+                onCheckedChange = onEnabledChanged,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onRemove) {
+                Text(stringResource(Res.string.action_remove))
             }
         }
     }

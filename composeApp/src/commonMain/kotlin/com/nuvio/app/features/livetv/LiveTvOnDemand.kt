@@ -21,13 +21,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -51,10 +55,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.downloads.DownloadEnqueueResult
+import com.nuvio.app.features.downloads.DownloadsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,11 +71,27 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_on_demand_episode
 import nuvio.composeapp.generated.resources.live_tv_on_demand_no_episodes
+import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.live_tv_on_demand_season
+import nuvio.composeapp.generated.resources.live_tv_vod_download
+import nuvio.composeapp.generated.resources.live_tv_vod_error_empty_catalog
+import nuvio.composeapp.generated.resources.live_tv_vod_error_invalid_list
+import nuvio.composeapp.generated.resources.live_tv_vod_error_login_refused
+import nuvio.composeapp.generated.resources.live_tv_vod_error_no_stream
+import nuvio.composeapp.generated.resources.live_tv_vod_error_source_failed
+import nuvio.composeapp.generated.resources.live_tv_vod_error_source_unavailable
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 // ---------------------------------------------------------------------------------------------
@@ -93,6 +117,12 @@ data class LiveTvVodItem(
     val year: String? = null,
     val extension: String? = null,
     val addedSeconds: Long? = null,
+    // Fonte de onde veio (mescla de fontes sem colisao) e, no M3U, a
+    // URL direta do titulo; no Xtream a URL deriva da conta ao tocar.
+    val sourceId: String = LIVE_TV_VOD_LEGACY_XTREAM_SOURCE_ID,
+    val sourceName: String = "Xtream",
+    val streamUrl: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class LiveTvVodEpisode(
@@ -105,6 +135,7 @@ data class LiveTvVodEpisode(
     val durationText: String? = null,
     val streamUrl: String,
     val extension: String,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class LiveTvVodCatalog(
@@ -151,8 +182,20 @@ data class LiveTvOnDemandUiState(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Repository (Xtream Codes VOD + series)
+// Repository (fontes VOD da pessoa: Xtream da TV + fontes VOD M3U/Xtream)
 // ---------------------------------------------------------------------------------------------
+
+// Cache sensato: memoria e disco por fonte+tipo, 30 min de validade.
+// Lista grande parseia fora da Main; atualizar forca rede; falha de
+// rede com cache em disco mostra o cache e avisa, nao apaga o catalogo.
+private const val LIVE_TV_VOD_CACHE_TTL_MILLIS = 30L * 60L * 1000L
+
+private class LiveTvVodSourceCatalog(
+    val catalog: LiveTvVodCatalog,
+    val episodesBySeriesId: Map<String, List<LiveTvVodEpisode>> = emptyMap(),
+    val loadedAtMillis: Long,
+    val warning: String? = null,
+)
 
 object LiveTvOnDemandRepository {
     private val log = Logger.withTag("LiveTvOnDemand")
@@ -160,88 +203,245 @@ object LiveTvOnDemandRepository {
     private val _uiState = MutableStateFlow(LiveTvOnDemandUiState())
     val uiState: StateFlow<LiveTvOnDemandUiState> = _uiState.asStateFlow()
 
-    private var settingsSignature: String? = null
+    private var sourcesSignature: String? = null
     private val catalogJobs = mutableMapOf<LiveTvVodKind, Job>()
+    // StateFlow p/ leitura/escrita segura entre Main e Default.
+    private val memoryCache = MutableStateFlow<Map<String, LiveTvVodSourceCatalog>>(emptyMap())
 
-    /** Xtream settings that can serve VOD, or null when no Xtream provider is active. */
-    fun activeSettings(): LiveTvXtreamSettings? =
-        LiveTvRepository.uiState.value.xtreamSettings.takeIf { it.isEnabled && it.isConfigured }
+    private fun resolvedSources(): List<LiveTvResolvedVodSource> =
+        liveTvResolvedVodSources(LiveTvRepository.uiState.value)
 
-    private fun resetIfSettingsChanged(settings: LiveTvXtreamSettings) {
-        val signature = "${settings.serverUrl}|${settings.username}|${settings.password}"
-        if (settingsSignature == signature) return
-        settingsSignature = signature
+    private fun signatureOf(sources: List<LiveTvResolvedVodSource>): String =
+        sources.joinToString(";") { it.signature() }
+
+    /** Fontes mudaram (cadastro/remocao/interruptor/conta Xtream). */
+    fun onSourcesChanged() {
+        val signature = signatureOf(resolvedSources())
+        if (sourcesSignature == signature) return
+        sourcesSignature = signature
         catalogJobs.values.forEach(Job::cancel)
         catalogJobs.clear()
+        memoryCache.value = emptyMap()
+        _uiState.value = LiveTvOnDemandUiState()
+    }
+
+    /** Remover a fonte apaga o cache dela (memoria e disco). */
+    fun forgetSource(sourceId: String) {
+        memoryCache.update { current ->
+            current.filterKeys { key -> !key.startsWith("$sourceId|") }
+        }
+        LiveTvVodKind.entries.forEach { kind ->
+            runCatching { AppFileCache.write(vodCachePath(sourceId, kind), "") }
+        }
+        onSourcesChanged()
+    }
+
+    /** Copia de config de outro perfil: nada do perfil anterior fica. */
+    fun resetAll() {
+        catalogJobs.values.forEach(Job::cancel)
+        catalogJobs.clear()
+        memoryCache.value = emptyMap()
+        sourcesSignature = null
         _uiState.value = LiveTvOnDemandUiState()
     }
 
     fun ensureLoaded(kind: LiveTvVodKind) {
-        val settings = activeSettings() ?: return
-        resetIfSettingsChanged(settings)
+        onSourcesChanged()
+        if (resolvedSources().isEmpty()) return
         val current = _uiState.value.catalog(kind)
         if (current.hasLoaded || current.isLoading) return
-        load(kind, settings)
+        load(kind, force = false)
     }
 
     fun refresh(kind: LiveTvVodKind) {
-        val settings = activeSettings() ?: return
-        resetIfSettingsChanged(settings)
-        load(kind, settings)
+        onSourcesChanged()
+        if (resolvedSources().isEmpty()) return
+        load(kind, force = true)
     }
 
-    private fun load(kind: LiveTvVodKind, settings: LiveTvXtreamSettings) {
+    private fun load(kind: LiveTvVodKind, force: Boolean) {
+        val sources = resolvedSources()
         catalogJobs[kind]?.cancel()
         updateCatalog(kind) { it.copy(isLoading = true, errorMessage = null) }
         catalogJobs[kind] = scope.launch {
-            try {
-                val catalog = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    fetchXtreamVodCatalog(settings, kind)
+            // Sequencial por fonte: painel IPTV nao gosta de rajada e
+            // o cache fica consistente; parse/rede fora da Main.
+            val results = sources.map { source ->
+                runCatching {
+                    withContext(Dispatchers.Default) {
+                        fetchSourceCatalog(source, kind, force)
+                    }
                 }
-                updateCatalog(kind) {
-                    LiveTvVodCatalogState(isLoading = false, hasLoaded = true, catalog = catalog)
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.w(error) { "Failed to load Xtream ${kind.name}" }
-                updateCatalog(kind) {
-                    it.copy(isLoading = false, hasLoaded = true, errorMessage = error.message ?: error.toString())
-                }
+            }
+            val catalogs = mutableListOf<LiveTvVodCatalog>()
+            val problems = mutableListOf<String>()
+            results.forEachIndexed { index, result ->
+                val source = sources[index]
+                result.fold(
+                    onSuccess = { fetched ->
+                        catalogs += fetched.catalog
+                        fetched.warning?.let { warning -> problems += warning }
+                    },
+                    onFailure = { error ->
+                        if (error is CancellationException) throw error
+                        // So o tipo do erro vai pro log: a mensagem pode
+                        // trazer a URL da lista com a credencial.
+                        log.w { "VOD source ${source.type.name} failed: ${error::class.simpleName}" }
+                        problems += vodErrorText(error, source.name)
+                    },
+                )
+            }
+            val merged = LiveTvVodCatalog(
+                categories = catalogs.flatMap { it.categories }.distinctBy { it.id },
+                items = catalogs.flatMap { it.items }.distinctBy { it.id },
+            )
+            updateCatalog(kind) {
+                LiveTvVodCatalogState(
+                    isLoading = false,
+                    hasLoaded = true,
+                    errorMessage = problems.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+                    catalog = merged,
+                )
             }
         }
     }
 
-    fun ensureEpisodes(seriesId: String) {
-        val settings = activeSettings() ?: return
-        val existing = _uiState.value.episodes[seriesId]
+    private suspend fun fetchSourceCatalog(
+        source: LiveTvResolvedVodSource,
+        kind: LiveTvVodKind,
+        force: Boolean,
+    ): LiveTvVodSourceCatalog {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val cacheKey = "${source.id}|${kind.name}"
+        if (!force) {
+            memoryCache.value[cacheKey]
+                ?.takeIf { now - it.loadedAtMillis < LIVE_TV_VOD_CACHE_TTL_MILLIS }
+                ?.let { cached -> return cached }
+            loadDiskCache(source, kind)
+                ?.takeIf { now - it.loadedAtMillis < LIVE_TV_VOD_CACHE_TTL_MILLIS }
+                ?.also { cached -> memoryCache.update { it + (cacheKey to cached) } }
+                ?.let { cached -> return cached }
+        }
+        return try {
+            val fetched = when (source.type) {
+                LiveTvVodSourceType.Xtream -> LiveTvVodSourceCatalog(
+                    catalog = fetchXtreamVodCatalog(
+                        settings = source.xtreamSettings(),
+                        kind = kind,
+                        sourceId = source.id,
+                        sourceName = source.name,
+                    ),
+                    loadedAtMillis = now,
+                )
+                LiveTvVodSourceType.M3uUrl -> {
+                    val payload = httpGetTextWithHeaders(source.url, liveTvVodRequestHeaders)
+                    val parsed = parseLiveTvVodM3u(payload, source.id, source.name)
+                    // A lista traz filmes e series juntos: os dois
+                    // catalogos entram no cache de uma vez.
+                    val movies = LiveTvVodSourceCatalog(parsed.movies, loadedAtMillis = now)
+                    val series = LiveTvVodSourceCatalog(
+                        catalog = parsed.series,
+                        episodesBySeriesId = parsed.episodesBySeriesId,
+                        loadedAtMillis = now,
+                    )
+                    memoryCache.update { current ->
+                        current +
+                            ("${source.id}|${LiveTvVodKind.Movies.name}" to movies) +
+                            ("${source.id}|${LiveTvVodKind.Series.name}" to series)
+                    }
+                    saveDiskCache(source, LiveTvVodKind.Movies, movies)
+                    saveDiskCache(source, LiveTvVodKind.Series, series)
+                    if (kind == LiveTvVodKind.Movies) movies else series
+                }
+            }
+            memoryCache.update { it + (cacheKey to fetched) }
+            if (source.type == LiveTvVodSourceType.Xtream) {
+                saveDiskCache(source, kind, fetched)
+            }
+            fetched
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            // Rede falhou mas ha catalogo em disco: mostra o cache e
+            // avisa, em vez de esvaziar a tela.
+            val disk = loadDiskCache(source, kind)
+            if (disk != null && disk.catalog.items.isNotEmpty()) {
+                val withWarning = LiveTvVodSourceCatalog(
+                    catalog = disk.catalog,
+                    episodesBySeriesId = disk.episodesBySeriesId,
+                    loadedAtMillis = disk.loadedAtMillis,
+                    warning = vodErrorText(error, source.name),
+                )
+                memoryCache.update { it + (cacheKey to withWarning) }
+                withWarning
+            } else {
+                throw error
+            }
+        }
+    }
+
+    fun ensureEpisodes(series: LiveTvVodItem) {
+        onSourcesChanged()
+        val existing = _uiState.value.episodes[series.id]
         if (existing != null && (existing.isLoading || existing.errorMessage == null)) return
         _uiState.value = _uiState.value.copy(
-            episodes = _uiState.value.episodes + (seriesId to LiveTvVodEpisodesState(isLoading = true)),
+            episodes = _uiState.value.episodes + (series.id to LiveTvVodEpisodesState(isLoading = true)),
         )
         scope.launch {
             val result = try {
-                val episodes = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                    fetchXtreamSeriesEpisodes(settings, seriesId)
+                val episodes = withContext(Dispatchers.Default) { loadEpisodes(series) }
+                if (episodes.isEmpty()) {
+                    LiveTvVodEpisodesState(
+                        isLoading = false,
+                        errorMessage = getString(
+                            Res.string.live_tv_vod_error_no_stream,
+                            series.sourceName,
+                        ),
+                    )
+                } else {
+                    LiveTvVodEpisodesState(isLoading = false, episodes = episodes)
                 }
-                LiveTvVodEpisodesState(isLoading = false, episodes = episodes)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.w(error) { "Failed to load series $seriesId" }
-                LiveTvVodEpisodesState(isLoading = false, errorMessage = error.message ?: error.toString())
+                log.w { "VOD episodes failed: ${error::class.simpleName}" }
+                LiveTvVodEpisodesState(
+                    isLoading = false,
+                    errorMessage = vodErrorText(error, series.sourceName),
+                )
             }
-            _uiState.value = _uiState.value.copy(episodes = _uiState.value.episodes + (seriesId to result))
+            _uiState.value = _uiState.value.copy(episodes = _uiState.value.episodes + (series.id to result))
+        }
+    }
+
+    private suspend fun loadEpisodes(series: LiveTvVodItem): List<LiveTvVodEpisode> {
+        val source = resolvedSources().firstOrNull { it.id == series.sourceId }
+            ?: throw LiveTvVodException(LiveTvVodError.SourceUnavailable, series.sourceName)
+        return when (source.type) {
+            LiveTvVodSourceType.Xtream -> fetchXtreamSeriesEpisodes(
+                settings = source.xtreamSettings(),
+                seriesId = series.remoteId,
+                sourceName = source.name,
+            )
+            LiveTvVodSourceType.M3uUrl -> {
+                val cached = fetchSourceCatalog(source, LiveTvVodKind.Series, force = false)
+                cached.episodesBySeriesId[series.id].orEmpty()
+            }
         }
     }
 
     fun moviePlayback(item: LiveTvVodItem): LiveTvVodPlayback? {
-        val settings = activeSettings() ?: return null
+        val streamUrl = item.streamUrl?.takeIf(String::isNotBlank) ?: run {
+            val source = resolvedSources().firstOrNull { it.id == item.sourceId }
+                ?: return null
+            if (source.type != LiveTvVodSourceType.Xtream) return null
+            xtreamMovieStreamUrl(source.xtreamSettings(), item)
+        }
         return LiveTvVodPlayback(
             id = item.id,
             title = item.name,
-            streamUrl = xtreamMovieStreamUrl(settings, item),
-            headers = liveTvVodRequestHeaders,
+            streamUrl = streamUrl,
+            headers = item.headers.ifEmpty { liveTvVodRequestHeaders },
             streamType = item.extension ?: "mp4",
             posterUrl = item.posterUrl,
         )
@@ -252,7 +452,7 @@ object LiveTvOnDemandRepository {
             id = "${series.id}:${episode.id}",
             title = series.name,
             streamUrl = episode.streamUrl,
-            headers = liveTvVodRequestHeaders,
+            headers = episode.headers.ifEmpty { liveTvVodRequestHeaders },
             streamType = episode.extension,
             posterUrl = series.posterUrl,
             seasonNumber = episode.season,
@@ -261,12 +461,234 @@ object LiveTvOnDemandRepository {
             episodeThumbnail = episode.imageUrl,
         )
 
+    /** Download pelo caminho existente (mesma fila/gates dos demais). */
+    fun downloadMovie(item: LiveTvVodItem): DownloadEnqueueResult {
+        val playback = moviePlayback(item) ?: return DownloadEnqueueResult.MissingUrl
+        return DownloadsRepository.enqueueDirectVod(
+            videoId = item.id,
+            parentMetaId = item.id,
+            title = item.name,
+            poster = item.posterUrl,
+            seasonNumber = null,
+            episodeNumber = null,
+            episodeTitle = null,
+            episodeThumbnail = null,
+            episodeOverview = item.plot,
+            sourceName = item.sourceName,
+            sourceUrl = playback.streamUrl,
+            sourceHeaders = playback.headers,
+        )
+    }
+
+    fun downloadEpisode(series: LiveTvVodItem, episode: LiveTvVodEpisode): DownloadEnqueueResult {
+        if (episode.streamUrl.isBlank()) return DownloadEnqueueResult.MissingUrl
+        val playback = episodePlayback(series, episode)
+        return DownloadsRepository.enqueueDirectVod(
+            videoId = playback.id,
+            parentMetaId = series.id,
+            title = series.name,
+            poster = series.posterUrl,
+            seasonNumber = episode.season,
+            episodeNumber = episode.episodeNumber,
+            episodeTitle = episode.title,
+            episodeThumbnail = episode.imageUrl,
+            episodeOverview = episode.plot,
+            sourceName = series.sourceName,
+            sourceUrl = playback.streamUrl,
+            sourceHeaders = playback.headers,
+        )
+    }
+
     private fun updateCatalog(kind: LiveTvVodKind, transform: (LiveTvVodCatalogState) -> LiveTvVodCatalogState) {
         val state = _uiState.value
         _uiState.value = when (kind) {
             LiveTvVodKind.Movies -> state.copy(movies = transform(state.movies))
             LiveTvVodKind.Series -> state.copy(series = transform(state.series))
         }
+    }
+
+    // Cache em disco por fonte+tipo. A assinatura guarda hash da
+    // configuracao, nao a credencial; os itens M3U guardam a URL
+    // direta (como o cache de canais ja guarda a URL do canal) e os
+    // Xtream nao guardam URL nenhuma (deriva da conta ao tocar).
+    private fun vodCachePath(sourceId: String, kind: LiveTvVodKind): String =
+        "live_tv/vod_${sourceId.hashCode().toUInt().toString(16)}_${kind.name.lowercase()}.json"
+
+    private fun loadDiskCache(
+        source: LiveTvResolvedVodSource,
+        kind: LiveTvVodKind,
+    ): LiveTvVodSourceCatalog? = runCatching {
+        val payload = AppFileCache.read(vodCachePath(source.id, kind))
+            ?.takeIf(String::isNotBlank) ?: return null
+        val decoded = vodCacheJson.decodeFromString<CachedVodCatalogPayload>(payload)
+        if (decoded.signature != source.signature()) return null
+        LiveTvVodSourceCatalog(
+            catalog = LiveTvVodCatalog(
+                categories = decoded.categories.map { LiveTvVodCategory(it.id, it.name) },
+                items = decoded.items.map { it.toItem(kind) },
+            ),
+            episodesBySeriesId = decoded.episodes.mapValues { (_, episodes) ->
+                episodes.map { it.toEpisode() }
+            },
+            loadedAtMillis = decoded.savedAtMillis,
+        )
+    }.getOrNull()
+
+    private fun saveDiskCache(
+        source: LiveTvResolvedVodSource,
+        kind: LiveTvVodKind,
+        fetched: LiveTvVodSourceCatalog,
+    ) {
+        runCatching {
+            val payload = CachedVodCatalogPayload(
+                signature = source.signature(),
+                savedAtMillis = fetched.loadedAtMillis,
+                categories = fetched.catalog.categories.map { CachedVodCategory(it.id, it.name) },
+                items = fetched.catalog.items.map { CachedVodItem.from(it) },
+                episodes = fetched.episodesBySeriesId.mapValues { (_, episodes) ->
+                    episodes.map { CachedVodEpisode.from(it) }
+                },
+            )
+            AppFileCache.write(
+                vodCachePath(source.id, kind),
+                vodCacheJson.encodeToString(payload),
+            )
+        }
+    }
+}
+
+private val vodCacheJson = Json { ignoreUnknownKeys = true }
+
+@Serializable
+private data class CachedVodCategory(val id: String, val name: String)
+
+@Serializable
+private data class CachedVodItem(
+    val id: String,
+    val remoteId: String,
+    val name: String,
+    val posterUrl: String? = null,
+    val categoryId: String? = null,
+    val rating: Double? = null,
+    val plot: String? = null,
+    val year: String? = null,
+    val extension: String? = null,
+    val addedSeconds: Long? = null,
+    val sourceId: String,
+    val sourceName: String,
+    val streamUrl: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+) {
+    fun toItem(kind: LiveTvVodKind): LiveTvVodItem = LiveTvVodItem(
+        id = id,
+        remoteId = remoteId,
+        kind = kind,
+        name = name,
+        posterUrl = posterUrl,
+        categoryId = categoryId,
+        rating = rating,
+        plot = plot,
+        year = year,
+        extension = extension,
+        addedSeconds = addedSeconds,
+        sourceId = sourceId,
+        sourceName = sourceName,
+        streamUrl = streamUrl,
+        headers = headers,
+    )
+
+    companion object {
+        fun from(item: LiveTvVodItem): CachedVodItem = CachedVodItem(
+            id = item.id,
+            remoteId = item.remoteId,
+            name = item.name,
+            posterUrl = item.posterUrl,
+            categoryId = item.categoryId,
+            rating = item.rating,
+            plot = item.plot,
+            year = item.year,
+            extension = item.extension,
+            addedSeconds = item.addedSeconds,
+            sourceId = item.sourceId,
+            sourceName = item.sourceName,
+            streamUrl = item.streamUrl,
+            headers = item.headers,
+        )
+    }
+}
+
+@Serializable
+private data class CachedVodEpisode(
+    val id: String,
+    val season: Int,
+    val episodeNumber: Int,
+    val title: String,
+    val plot: String? = null,
+    val imageUrl: String? = null,
+    val durationText: String? = null,
+    val streamUrl: String,
+    val extension: String,
+    val headers: Map<String, String> = emptyMap(),
+) {
+    fun toEpisode(): LiveTvVodEpisode = LiveTvVodEpisode(
+        id = id,
+        season = season,
+        episodeNumber = episodeNumber,
+        title = title,
+        plot = plot,
+        imageUrl = imageUrl,
+        durationText = durationText,
+        streamUrl = streamUrl,
+        extension = extension,
+        headers = headers,
+    )
+
+    companion object {
+        fun from(episode: LiveTvVodEpisode): CachedVodEpisode = CachedVodEpisode(
+            id = episode.id,
+            season = episode.season,
+            episodeNumber = episode.episodeNumber,
+            title = episode.title,
+            plot = episode.plot,
+            imageUrl = episode.imageUrl,
+            durationText = episode.durationText,
+            streamUrl = episode.streamUrl,
+            extension = episode.extension,
+            headers = episode.headers,
+        )
+    }
+}
+
+@Serializable
+private data class CachedVodCatalogPayload(
+    val signature: String,
+    val savedAtMillis: Long,
+    val categories: List<CachedVodCategory> = emptyList(),
+    val items: List<CachedVodItem> = emptyList(),
+    val episodes: Map<String, List<CachedVodEpisode>> = emptyMap(),
+)
+
+/** Motivo claro por fonte, sem URL nem credencial na tela. */
+private suspend fun vodErrorText(error: Throwable, sourceName: String): String {
+    val vodError = (error as? LiveTvVodException)?.error
+    val message = error.message.orEmpty()
+    return when {
+        vodError == LiveTvVodError.InvalidList ->
+            getString(Res.string.live_tv_vod_error_invalid_list, sourceName)
+        vodError == LiveTvVodError.LoginRefused ||
+            message.contains("401") || message.contains("403") ->
+            getString(Res.string.live_tv_vod_error_login_refused, sourceName)
+        vodError == LiveTvVodError.EmptyCatalog ->
+            getString(Res.string.live_tv_vod_error_empty_catalog, sourceName)
+        vodError == LiveTvVodError.NoStream ->
+            getString(Res.string.live_tv_vod_error_no_stream, sourceName)
+        vodError == LiveTvVodError.SourceUnavailable ->
+            getString(Res.string.live_tv_vod_error_source_unavailable, sourceName)
+        else -> getString(
+            Res.string.live_tv_vod_error_source_failed,
+            sourceName,
+            sanitizeVodErrorMessage(message).ifBlank { error::class.simpleName.orEmpty() },
+        )
     }
 }
 
@@ -459,6 +881,13 @@ private fun LiveTvVodPosterCell(
                 maxLines = 1,
             )
         }
+        Text(
+            text = item.sourceName,
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.colors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -473,6 +902,7 @@ private fun formatVodRating(rating: Double): String {
 internal fun LiveTvSeriesSheet(
     series: LiveTvVodItem,
     onEpisodeClick: (LiveTvVodEpisode) -> Unit,
+    onEpisodeDownload: (LiveTvVodEpisode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -481,11 +911,11 @@ internal fun LiveTvSeriesSheet(
     val dismiss: () -> Unit = {
         coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
     }
-    LaunchedEffect(series.remoteId) {
-        LiveTvOnDemandRepository.ensureEpisodes(series.remoteId)
+    LaunchedEffect(series.id) {
+        LiveTvOnDemandRepository.ensureEpisodes(series)
     }
     val uiState by LiveTvOnDemandRepository.uiState.collectAsState()
-    val episodesState = uiState.episodes[series.remoteId] ?: LiveTvVodEpisodesState()
+    val episodesState = uiState.episodes[series.id] ?: LiveTvVodEpisodesState()
     val seasons = remember(episodesState.episodes) { episodesState.episodes.map { it.season }.distinct() }
     var selectedSeason by rememberSaveable(series.id) { mutableStateOf<Int?>(null) }
     val activeSeason = selectedSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
@@ -597,6 +1027,7 @@ internal fun LiveTvSeriesSheet(
                             onEpisodeClick(episode)
                             dismiss()
                         },
+                        onDownload = { onEpisodeDownload(episode) },
                     )
                 }
             }
@@ -609,6 +1040,7 @@ internal fun LiveTvSeriesSheet(
 private fun LiveTvEpisodeRow(
     episode: LiveTvVodEpisode,
     onClick: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     Surface(
@@ -676,6 +1108,127 @@ private fun LiveTvEpisodeRow(
                     )
                 }
             }
+            IconButton(onClick = onDownload) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = stringResource(Res.string.live_tv_vod_download),
+                    tint = tokens.colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** Detalhes do filme: tocar ou baixar, com o que a fonte declarou. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LiveTvMovieSheet(
+    movie: LiveTvVodItem,
+    onPlayClick: () -> Unit,
+    onDownloadClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val coroutineScope = rememberCoroutineScope()
+    val dismiss: () -> Unit = {
+        coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
+    }
+    NuvioModalBottomSheet(
+        scrollContent = false,
+        onDismissRequest = dismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(84.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(tokens.shapes.compactCard)
+                        .background(tokens.colors.surfaceCard),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Movie,
+                        contentDescription = null,
+                        tint = tokens.colors.textMuted,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    if (!movie.posterUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = movie.posterUrl,
+                            contentDescription = movie.name,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = movie.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    val meta = listOfNotNull(
+                        movie.year,
+                        movie.rating?.let { rating -> formatVodRating(rating) },
+                        movie.sourceName,
+                    ).joinToString(" · ")
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textMuted,
+                    )
+                    movie.plot?.let { plot ->
+                        Text(
+                            text = plot,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textSecondary,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        onPlayClick()
+                        dismiss()
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(Res.string.action_play))
+                }
+                OutlinedButton(onClick = onDownloadClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(Res.string.live_tv_vod_download))
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

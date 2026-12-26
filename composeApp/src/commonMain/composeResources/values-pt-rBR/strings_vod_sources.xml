@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_vod_settings_section">Filmes e séries (sua lista VOD)</string>
+    <string name="live_tv_vod_settings_description">Adicione sua própria lista de filmes/séries: uma URL M3U ou um servidor Xtream com seu usuário e senha. Nada vem embutido — só as fontes que você adicionar aqui aparecem no Sob demanda, guardadas por perfil.</string>
+    <string name="live_tv_vod_settings_type_m3u">Lista M3U</string>
+    <string name="live_tv_vod_settings_type_xtream">Xtream</string>
+    <string name="live_tv_vod_settings_m3u_url">URL M3U (filmes/séries)</string>
+    <string name="live_tv_vod_settings_add">Adicionar fonte VOD</string>
+    <string name="live_tv_vod_settings_configured">Fontes VOD configuradas</string>
+    <string name="live_tv_vod_settings_none">Nenhuma fonte VOD ainda. O provedor Xtream da TV ao vivo, quando conectado, também serve o Sob demanda.</string>
+    <string name="live_tv_vod_settings_invalid">Confira os campos: a URL precisa começar com http:// ou https://, e o Xtream precisa de usuário e senha.</string>
+    <string name="live_tv_vod_settings_duplicate">Essa fonte já está configurada.</string>
+    <string name="live_tv_vod_download">Baixar</string>
+    <string name="live_tv_vod_showing_some">Mostrando %1$d de %2$d títulos. Busque ou escolha uma categoria pra ver o resto.</string>
+    <string name="live_tv_vod_error_invalid_list">%1$s: isso não é uma lista M3U válida. Confira a URL.</string>
+    <string name="live_tv_vod_error_login_refused">%1$s: login recusado. Confira servidor, usuário e senha.</string>
+    <string name="live_tv_vod_error_empty_catalog">%1$s: a lista carregou mas não tem filmes nem séries.</string>
+    <string name="live_tv_vod_error_no_stream">%1$s: sem stream tocável pra esse título.</string>
+    <string name="live_tv_vod_error_source_unavailable">%1$s: essa fonte está desligada ou foi removida.</string>
+    <string name="live_tv_vod_error_source_failed">%1$s: não deu pra carregar (%2$s).</string>
+</resources>

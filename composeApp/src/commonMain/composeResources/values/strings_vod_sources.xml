@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_vod_settings_section">Movies and series (your VOD list)</string>
+    <string name="live_tv_vod_settings_description">Add your own movie/series list: an M3U URL or an Xtream server with your username and password. Nothing is built in — only the sources you add here show up in On Demand, saved per profile.</string>
+    <string name="live_tv_vod_settings_type_m3u">M3U list</string>
+    <string name="live_tv_vod_settings_type_xtream">Xtream</string>
+    <string name="live_tv_vod_settings_m3u_url">M3U URL (movies/series)</string>
+    <string name="live_tv_vod_settings_add">Add VOD source</string>
+    <string name="live_tv_vod_settings_configured">Configured VOD sources</string>
+    <string name="live_tv_vod_settings_none">No VOD source yet. The Live TV Xtream provider, when connected, also serves On Demand.</string>
+    <string name="live_tv_vod_settings_invalid">Check the fields: the URL must start with http:// or https://, and Xtream needs a username and password.</string>
+    <string name="live_tv_vod_settings_duplicate">This source is already configured.</string>
+    <string name="live_tv_vod_download">Download</string>
+    <string name="live_tv_vod_showing_some">Showing %1$d of %2$d titles. Search or pick a category to see the rest.</string>
+    <string name="live_tv_vod_error_invalid_list">%1$s: this is not a valid M3U list. Check the URL.</string>
+    <string name="live_tv_vod_error_login_refused">%1$s: login refused. Check the server, username and password.</string>
+    <string name="live_tv_vod_error_empty_catalog">%1$s: the list loaded but has no movies or series.</string>
+    <string name="live_tv_vod_error_no_stream">%1$s: no playable stream for this title.</string>
+    <string name="live_tv_vod_error_source_unavailable">%1$s: this source is off or was removed.</string>
+    <string name="live_tv_vod_error_source_failed">%1$s: could not load (%2$s).</string>
+</resources>

@@ -23,6 +23,7 @@ actual object LiveTvStorage {
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val programRemindersBlobKey = "program_reminders_blob"
     private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
+    private const val vodSourcesBlobKey = "vod_sources_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -217,6 +218,16 @@ actual object LiveTvStorage {
             ?.apply()
     }
 
+    actual fun loadVodSourcesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(vodSourcesBlobKey), null)
+
+    actual fun saveVodSourcesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(vodSourcesBlobKey), blob)
+            ?.apply()
+    }
+
     actual fun hasConfigForProfile(profileId: Int): Boolean {
         val preferences = preferences ?: return false
         return liveTvStoredConfigHasSource(
@@ -224,6 +235,7 @@ actual object LiveTvStorage {
             playlistsBlob = preferences.getString(ProfileScopedKey.of(playlistsBlobKey, profileId), null),
             stalkerBlob = preferences.getString(ProfileScopedKey.of(stalkerSettingsKey, profileId), null),
             xtreamBlob = preferences.getString(ProfileScopedKey.of(xtreamSettingsKey, profileId), null),
+            vodSourcesBlob = preferences.getString(ProfileScopedKey.of(vodSourcesBlobKey, profileId), null),
         )
     }
 

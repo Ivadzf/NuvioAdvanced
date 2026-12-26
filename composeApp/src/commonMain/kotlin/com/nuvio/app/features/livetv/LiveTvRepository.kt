@@ -79,6 +79,7 @@ object LiveTvRepository {
             epgOverrides = decodeEpgOverrides(LiveTvStorage.loadEpgOverridesBlob().orEmpty()),
             isAddonChannelsEnabled = LiveTvStorage.loadAddonChannelsEnabled() ?: true,
             isGroupDuplicatesEnabled = LiveTvStorage.loadGroupDuplicatesEnabled() ?: true,
+            vodSources = decodeLiveTvVodSources(LiveTvStorage.loadVodSourcesBlob().orEmpty()),
         )
         publishNavigationVisibility()
     }
@@ -305,11 +306,73 @@ object LiveTvRepository {
         LiveTvStorage.saveXtreamSettings(normalized)
         _uiState.value = _uiState.value.copy(xtreamSettings = normalized, errorMessage = null)
         publishNavigationVisibility()
+        LiveTvOnDemandRepository.onSourcesChanged()
         refresh()
     }
 
     fun removeStalker() = saveStalkerSettings(LiveTvStalkerSettings())
     fun removeXtream() = saveXtreamSettings(LiveTvXtreamSettings())
+
+    // Fontes VOD da propria pessoa (M3U de filmes/series ou Xtream so
+    // de VOD). Por perfil, como as demais fontes; remover apaga tambem
+    // o cache do catalogo dela no Sob demanda.
+    fun addVodSource(
+        name: String?,
+        type: LiveTvVodSourceType,
+        url: String,
+        username: String = "",
+        password: String = "",
+    ): Boolean {
+        ensureLoaded()
+        val normalizedUrl = url.trim().let { trimmed ->
+            if (type == LiveTvVodSourceType.Xtream) {
+                trimmed.trimEnd('/').substringBefore("/player_api.php").trimEnd('/')
+            } else {
+                trimmed
+            }
+        }
+        val source = LiveTvVodSource(
+            id = stableLiveTvVodSourceId(type, normalizedUrl, username.trim()),
+            name = name?.trim()?.takeIf(String::isNotBlank)
+                ?: liveTvVodSourceHostLabel(normalizedUrl),
+            type = type,
+            url = normalizedUrl,
+            username = username.trim(),
+            password = password.trim(),
+        )
+        if (!source.isConfigured) return false
+        val current = _uiState.value.vodSources
+        if (current.any { it.id == source.id }) return false
+        val sources = current + source
+        LiveTvStorage.saveVodSourcesBlob(encodeLiveTvVodSources(sources))
+        _uiState.value = _uiState.value.copy(vodSources = sources)
+        publishNavigationVisibility()
+        LiveTvOnDemandRepository.onSourcesChanged()
+        return true
+    }
+
+    fun removeVodSource(sourceId: String) {
+        ensureLoaded()
+        val sources = _uiState.value.vodSources.filterNot { it.id == sourceId }
+        if (sources.size == _uiState.value.vodSources.size) return
+        LiveTvStorage.saveVodSourcesBlob(encodeLiveTvVodSources(sources))
+        _uiState.value = _uiState.value.copy(vodSources = sources)
+        publishNavigationVisibility()
+        LiveTvOnDemandRepository.forgetSource(sourceId)
+    }
+
+    fun setVodSourceEnabled(sourceId: String, isEnabled: Boolean) {
+        ensureLoaded()
+        val current = _uiState.value.vodSources
+        if (current.none { it.id == sourceId }) return
+        val sources = current.map { source ->
+            if (source.id == sourceId) source.copy(isEnabled = isEnabled) else source
+        }
+        LiveTvStorage.saveVodSourcesBlob(encodeLiveTvVodSources(sources))
+        _uiState.value = _uiState.value.copy(vodSources = sources)
+        publishNavigationVisibility()
+        LiveTvOnDemandRepository.onSourcesChanged()
+    }
 
     fun reloadChannels() {
         refresh()
@@ -337,6 +400,7 @@ object LiveTvRepository {
         detectedEpgUrls = emptyList()
         restoredEpg = null
         epgGuideCache.clear()
+        LiveTvOnDemandRepository.resetAll()
         ensureLoaded()
         ensureChannelsLoaded()
         return true
@@ -1115,6 +1179,7 @@ internal fun parseM3uPlaylist(
                         epgId = info?.epgId?.takeIf(String::isNotBlank),
                         drm = pendingDrm.build(),
                         catchup = if (info?.catchupOff == true) null else info?.catchup ?: headerCatchup,
+                        tvgName = info?.tvgName?.takeIf(String::isNotBlank),
                     )
                     pendingInfo = null
                     pendingHeaders.clear()
@@ -1136,6 +1201,7 @@ private data class M3uInfo(
     val catchup: LiveTvCatchup? = null,
     // catchup="0"/"false" explicito: vence o padrao do cabecalho.
     val catchupOff: Boolean = false,
+    val tvgName: String? = null,
 )
 
 private fun parseExtInf(line: String): M3uInfo {
@@ -1162,6 +1228,7 @@ private fun parseExtInf(line: String): M3uInfo {
         headers = headers,
         catchup = parseM3uCatchup(line),
         catchupOff = isM3uCatchupOff(line),
+        tvgName = readM3uAttribute(line, "tvg-name"),
     )
 }
 

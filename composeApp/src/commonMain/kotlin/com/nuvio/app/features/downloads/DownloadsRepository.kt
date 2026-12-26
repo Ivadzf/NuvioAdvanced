@@ -449,6 +449,117 @@ object DownloadsRepository {
         }
     }
 
+    /**
+     * Queues a whole title from a direct URL (filme/episodio de fonte
+     * VOD da propria pessoa: M3U ou Xtream). Same queue, list and gates
+     * as a normal download; .m3u8 vira download HLS concatenado, como
+     * no caminho de stream. A URL pode carregar a credencial da fonte:
+     * fica so no item guardado no aparelho, nunca no log.
+     */
+    fun enqueueDirectVod(
+        videoId: String,
+        parentMetaId: String,
+        title: String,
+        poster: String?,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        episodeTitle: String?,
+        episodeThumbnail: String?,
+        episodeOverview: String?,
+        sourceName: String,
+        sourceUrl: String,
+        sourceHeaders: Map<String, String>,
+    ): DownloadEnqueueResult {
+        ensureLoaded()
+        val url = sourceUrl.trim()
+        if (url.isBlank()) return DownloadEnqueueResult.MissingUrl
+        if (!url.isSupportedDownloadUrl()) return DownloadEnqueueResult.UnsupportedFormat
+
+        val now = DownloadsClock.nowEpochMs()
+        val logicalKey = buildLogicalKey(
+            parentMetaId = parentMetaId,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+        )
+        updateOfflineMetadata(
+            meta = null,
+            parentMetaId = parentMetaId,
+            parentMetaType = "live",
+            title = title,
+            logo = null,
+            poster = poster,
+            background = episodeThumbnail ?: poster,
+            videoId = videoId,
+            episodeTitle = episodeTitle,
+            episodeThumbnail = episodeThumbnail,
+            episodeOverview = episodeOverview,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+        )
+        val replacement = replaceExistingDownload(logicalKey)
+        val replacedExisting = replacement != null
+        val currentItems = _uiState.value.items.toMutableList()
+        replacement?.let { currentItems.removeAll { item -> item.id == it.id } }
+        val downloadId = nextDownloadId(now)
+        val fileName = buildFileName(
+            title = title,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            episodeTitle = episodeTitle,
+            fallbackTitle = title,
+            sourceUrl = url,
+            sourceFileName = null,
+            downloadId = downloadId,
+        )
+        val queuedItem = DownloadItem(
+            id = downloadId,
+            contentType = "vod",
+            parentMetaId = parentMetaId,
+            parentMetaType = "live",
+            videoId = videoId,
+            title = title,
+            logo = null,
+            poster = poster,
+            background = episodeThumbnail ?: poster,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            episodeTitle = episodeTitle,
+            episodeThumbnail = episodeThumbnail,
+            streamTitle = sourceName,
+            streamSubtitle = null,
+            providerName = sourceName,
+            providerAddonId = "live-tv",
+            bingeGroup = null,
+            sourceUrl = url,
+            sourceHeaders = sanitizeRequestHeaders(sourceHeaders),
+            sourceResponseHeaders = emptyMap(),
+            torrentSource = null,
+            subtitleRequests = emptyList(),
+            sourceSubtitles = emptyList(),
+            localFileUri = null,
+            fileName = fileName,
+            status = DownloadStatus.Queued,
+            downloadedBytes = 0L,
+            totalBytes = null,
+            errorMessage = null,
+            isHlsDownload = clipSourceKind(url) == ClipSourceKind.Hls,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        currentItems.add(0, queuedItem)
+        publish(currentItems)
+        persist()
+        advanceDownloadQueue()
+        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: queuedItem
+        return if (item.status == DownloadStatus.Queued) {
+            DownloadEnqueueResult.Queued
+        } else if (replacedExisting) {
+            DownloadEnqueueResult.Replaced
+        } else {
+            DownloadEnqueueResult.Started
+        }
+    }
+
     /** The active recording of [channelId], if this channel is recording now. */
     fun activeRecordingForChannel(channelId: String): DownloadItem? {
         ensureLoaded()

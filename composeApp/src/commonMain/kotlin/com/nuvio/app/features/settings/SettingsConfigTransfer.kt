@@ -50,6 +50,8 @@ import com.nuvio.app.features.livetv.LiveTvPlaylist
 import com.nuvio.app.features.livetv.LiveTvPlaylistType
 import com.nuvio.app.features.livetv.LiveTvRepository
 import com.nuvio.app.features.livetv.LiveTvStalkerSettings
+import com.nuvio.app.features.livetv.LiveTvVodSource
+import com.nuvio.app.features.livetv.LiveTvVodSourceType
 import com.nuvio.app.features.livetv.LiveTvXtreamSettings
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
@@ -570,6 +572,23 @@ internal object SettingsConfigTransfer {
                     }
                 },
             )
+            put(
+                "vod_sources",
+                buildJsonArray {
+                    state.vodSources.forEach { source ->
+                        add(
+                            buildJsonObject {
+                                put("name", source.name)
+                                put("type", source.type.name)
+                                put("url", source.url)
+                                put("username", source.username)
+                                put("password", source.password)
+                                put("enabled", source.isEnabled)
+                            },
+                        )
+                    }
+                },
+            )
             state.stalkerSettings.takeIf { it.isConfigured }?.let { stalker ->
                 put(
                     "stalker",
@@ -625,6 +644,30 @@ internal object SettingsConfigTransfer {
             LiveTvRepository.uiState.value.epgSources.firstOrNull(matches)
                 ?.takeIf { it.isEnabled != enabled }
                 ?.let { LiveTvRepository.setEpgSourceEnabled(it.id, enabled) }
+        }
+        payload.objects("vod_sources").forEach { item ->
+            val url = item.string("url")?.trim()?.takeIf(String::isNotEmpty) ?: return@forEach
+            val type = LiveTvVodSourceType.entries.firstOrNull { it.name == item.string("type") }
+                ?: LiveTvVodSourceType.M3uUrl
+            val username = item.string("username").orEmpty()
+            val matches: (LiveTvVodSource) -> Boolean = { source ->
+                source.type == type &&
+                    source.url.trim().equals(url, ignoreCase = true) &&
+                    source.username == username.trim()
+            }
+            if (LiveTvRepository.uiState.value.vodSources.none(matches)) {
+                LiveTvRepository.addVodSource(
+                    name = item.string("name")?.trim()?.takeIf(String::isNotEmpty),
+                    type = type,
+                    url = url,
+                    username = username,
+                    password = item.string("password").orEmpty(),
+                )
+            }
+            val enabled = item.boolean("enabled") ?: true
+            LiveTvRepository.uiState.value.vodSources.firstOrNull(matches)
+                ?.takeIf { it.isEnabled != enabled }
+                ?.let { LiveTvRepository.setVodSourceEnabled(it.id, enabled) }
         }
         (payload["stalker"] as? JsonObject)?.let { stalker ->
             LiveTvStalkerSettings(

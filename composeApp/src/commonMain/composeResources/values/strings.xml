@@ -1028,7 +1028,7 @@
     <string name="live_tv_on_demand_series">Series</string>
     <string name="live_tv_on_demand_search_placeholder">Search titles</string>
     <string name="live_tv_on_demand_unavailable_title">On Demand isn't available</string>
-    <string name="live_tv_on_demand_unavailable_message">On Demand works with Xtream Codes providers. Add one in Live TV settings.</string>
+    <string name="live_tv_on_demand_unavailable_message">On Demand works with your own movie/series list (M3U or Xtream). Add one in Live TV settings.</string>
     <string name="live_tv_on_demand_empty_title">Nothing here</string>
     <string name="live_tv_on_demand_empty_message">No titles match this category or search.</string>
     <string name="live_tv_on_demand_load_failed">Couldn't load On Demand</string>
