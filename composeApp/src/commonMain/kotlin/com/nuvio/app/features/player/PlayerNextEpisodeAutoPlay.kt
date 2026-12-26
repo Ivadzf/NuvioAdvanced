@@ -38,9 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.smart_streams_only_hidden_playing
-import org.jetbrains.compose.resources.getString
 
 internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     if (playbackSnapshotKey != activePlaybackKey || playbackSnapshot.isLoading ||

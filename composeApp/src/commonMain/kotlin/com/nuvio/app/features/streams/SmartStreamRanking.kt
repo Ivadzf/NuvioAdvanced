@@ -659,7 +659,7 @@ internal object SmartStreamRanking {
         val smartFilteredGroups = listState.groups.map { group ->
             group.copy(streams = group.streams.filter { matches(infoOf(it), filters) })
         }
-        val hiddenResult = filterHiddenGroups(smartFilteredGroups, settings, infoOf)
+        val hiddenResult = filterHiddenGroups(smartFilteredGroups, settings, ::infoOf)
         val filteredState = listState.copy(groups = hiddenResult.groups)
         val total = listState.filteredGroups.sumOf { it.streams.size }
         val shown = filteredState.filteredGroups.sumOf { it.streams.size }
