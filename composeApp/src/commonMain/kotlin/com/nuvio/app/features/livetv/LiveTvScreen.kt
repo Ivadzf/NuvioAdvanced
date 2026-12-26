@@ -1961,28 +1961,14 @@ private fun LiveTvRecentChannelCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = listOfNotNull(
-                        channelNumber?.toString(),
-                        channel.name,
-                    ).joinToString(separator = " · "),
+                    text = channel.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (isHidden) {
-                        tokens.colors.textMuted
-                    } else {
-                        tokens.colors.textPrimary
-                    },
+                    color = tokens.colors.textPrimary,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LiveTvCategoryLine(
-                    categoryName = if (isHidden) {
-                        categoryName + " · " +
-                            stringResource(Res.string.live_tv_organize_hidden_badge)
-                    } else {
-                        categoryName
-                    },
-                )
+                LiveTvCategoryLine(categoryName = categoryName)
                 if (programs.isNotEmpty()) {
                     LiveTvEpgNowNext(
                         programs = programs,
@@ -2185,14 +2171,28 @@ private fun LiveTvChannelCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = channel.name,
+                    text = listOfNotNull(
+                        channelNumber?.toString(),
+                        channel.name,
+                    ).joinToString(separator = " · "),
                     style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textPrimary,
+                    color = if (isHidden) {
+                        tokens.colors.textMuted
+                    } else {
+                        tokens.colors.textPrimary
+                    },
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LiveTvCategoryLine(categoryName = categoryName)
+                LiveTvCategoryLine(
+                    categoryName = if (isHidden) {
+                        categoryName + " · " +
+                            stringResource(Res.string.live_tv_organize_hidden_badge)
+                    } else {
+                        categoryName
+                    },
+                )
                 if (programs.isNotEmpty()) {
                     LiveTvEpgNowNext(
                         programs = programs,
