@@ -310,4 +310,7 @@ data class StreamAutoPlayEvaluation(
     val hasPendingDebridCandidate: Boolean = false,
     /** A fonte escolhida estava escondida pelos filtros (so havia ela). */
     val onlyHiddenSources: Boolean = false,
+    /** Escolhida passa do teto de Mbps do perfil: toca, mas avisa. */
+    val capExceeded: Boolean = false,
+    val capMbps: Double? = null,
 )

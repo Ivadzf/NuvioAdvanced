@@ -141,7 +141,14 @@ object StreamsRepository {
         val autoPlayMode = playerSettings.streamAutoPlayMode
         val smartSettings = SmartStreamSettingsRepository.state.value
         val smartAutoPlay = !manualSelection && smartSettings.autoPlay
-        val smartDevice = if (smartAutoPlay) currentSmartDeviceProfile() else null
+        // Frente 4: teto/regras do perfil (opt-in, padrão desligado) valem
+        // também no autoplay "primeira fonte" — a escolha passa pela mesma
+        // ordenação inteligente, sem duplicar seletor. Regex é padrão
+        // explícito da pessoa e não é sobrescrito.
+        val connectionRulesActive = !manualSelection &&
+            autoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
+            smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
+        val smartDevice = if (smartAutoPlay || connectionRulesActive) currentSmartDeviceProfile() else null
         val isAutoPlayEnabled = smartAutoPlay || (
             !manualSelection && autoPlayMode != StreamAutoPlayMode.MANUAL &&
                 !(autoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
@@ -387,11 +394,13 @@ object StreamsRepository {
                     stream = ready.firstOrNull(),
                     readyStreams = ready,
                     onlyHiddenSources = ranking.onlyHidden && ready.isNotEmpty(),
+                    capExceeded = ranking.capExceeded,
+                    capMbps = ranking.capMbps,
                 )
             }
 
             fun evaluateAutoPlay(bingeGroupOnly: Boolean = false): StreamAutoPlayEvaluation =
-                if (smartAutoPlay && !bingeGroupOnly) {
+                if ((smartAutoPlay || connectionRulesActive) && !bingeGroupOnly) {
                     smartRanking()?.let(::smartEvaluation) ?: StreamAutoPlayEvaluation()
                 } else StreamAutoPlaySelector.evaluateAutoPlayStream(
                     streams = _uiState.value.groups.flatMap { it.streams },
@@ -415,6 +424,23 @@ object StreamsRepository {
                     // So havia fonte escondida pelos filtros: toca ela, avisando.
                     scope.launch {
                         NuvioToastController.show(getString(Res.string.smart_streams_only_hidden_playing))
+                    }
+                }
+                // Nada coube no teto de Mbps: a menor que serve toca do
+                // mesmo jeito (nunca travar sem tocar), com aviso curto.
+                val exceededCap = evaluation.capMbps
+                if (evaluation.stream != null && evaluation.capExceeded && exceededCap != null) {
+                    InAppLogger.info(
+                        "Streams/StreamsRepository",
+                        "Autoplay cap exceeded capMbps=${formatAutoPlayCapMbps(exceededCap)}; playing smallest that serves",
+                    )
+                    scope.launch {
+                        NuvioToastController.show(
+                            getString(
+                                Res.string.autoplay_connection_cap_exceeded,
+                                formatAutoPlayCapMbps(exceededCap),
+                            ),
+                        )
                     }
                 }
                 _uiState.update { current ->

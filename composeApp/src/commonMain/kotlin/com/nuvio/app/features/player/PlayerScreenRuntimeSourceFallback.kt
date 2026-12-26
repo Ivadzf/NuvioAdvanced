@@ -1,7 +1,9 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
+import com.nuvio.app.features.streams.autoPlayRulesActive
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
@@ -9,6 +11,7 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
+import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.logging.InAppLogger
@@ -494,7 +497,11 @@ internal fun nextSourceFallbackCandidate(
                 stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
     }
     val smartSettings = SmartStreamSettingsRepository.state.value
-    if (smartSettings.autoPlay) {
+    // Frente 4: com teto/regras ligados, a próxima fonte do fallback em
+    // falha dura também é a que a conexão sustenta (regex explícito fora).
+    val connectionRulesActive = settings.streamAutoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
+        smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
+    if (smartSettings.autoPlay || connectionRulesActive) {
         return SmartStreamRanking.rankForAutoPlay(
             streams = untried,
             settings = smartSettings,

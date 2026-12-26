@@ -1,10 +1,16 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
+import com.nuvio.app.features.streams.ConnectionSpeedStore
 import com.nuvio.app.features.streams.SmartStreamRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.SmartWaitMode
+import com.nuvio.app.features.streams.autoPlayRulesActive
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
+import com.nuvio.app.features.streams.formatAutoPlayCapMbps
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.autoplay_connection_cap_exceeded
+import org.jetbrains.compose.resources.getString
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -250,16 +256,37 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             settleAutoSelect()
         }
 
+        // Frente 4: teto/regras do perfil valem no próximo episódio igual
+        // ao autoplay principal (regex explícito não é sobrescrito). Aviso
+        // de teto estourado uma vez só por busca, sem repetir a cada try.
+        val connectionRulesActive = effectiveMode != StreamAutoPlayMode.REGEX_MATCH &&
+            smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
+        var capNoticeShown = false
+
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            if (smartSettings.autoPlay) {
-                SmartStreamRanking.rankForAutoPlay(
+            if (smartSettings.autoPlay || connectionRulesActive) {
+                val ranking = SmartStreamRanking.rankForAutoPlay(
                     streams = streams,
                     settings = smartSettings,
                     device = currentSmartDeviceProfile(),
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     isEpisode = true,
                     preferredBingeGroup = currentStreamBingeGroup,
-                ).ranked.firstOrNull()?.stream
+                )
+                val picked = ranking.ranked.firstOrNull()?.stream
+                val exceededCap = ranking.capMbps
+                if (picked != null && ranking.capExceeded && exceededCap != null && !capNoticeShown) {
+                    capNoticeShown = true
+                    launch {
+                        NuvioToastController.show(
+                            getString(
+                                Res.string.autoplay_connection_cap_exceeded,
+                                formatAutoPlayCapMbps(exceededCap),
+                            ),
+                        )
+                    }
+                }
+                picked
             } else StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,
                 mode = effectiveMode,
