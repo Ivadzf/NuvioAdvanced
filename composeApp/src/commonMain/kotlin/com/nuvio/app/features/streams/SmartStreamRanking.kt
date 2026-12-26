@@ -572,7 +572,10 @@ internal object SmartStreamRanking {
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
                 val info = SmartStreamQuality.cached(stream)
-                    .withVerified(StreamQualityProbe.verifiedLines(stream))
+                    .withVerified(
+                        StreamQualityProbe.verifiedLines(stream),
+                        StreamQualityProbe.measuredMbps(stream),
+                    )
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
                 SmartRankedStream(
                     stream, info, score(info, device, target, runtime) + bingeBonus, index,
@@ -623,7 +626,10 @@ internal object SmartStreamRanking {
         val runtime = runtimeSeconds(isEpisode)
         val target = target(device, settings)
         fun infoOf(stream: StreamItem): SmartStreamInfo =
-            SmartStreamQuality.cached(stream).withVerified(StreamQualityProbe.verifiedLines(stream))
+            SmartStreamQuality.cached(stream).withVerified(
+                StreamQualityProbe.verifiedLines(stream),
+                StreamQualityProbe.measuredMbps(stream),
+            )
 
         val candidates = allState.groups.flatMap { it.streams }
             .filter { it.isSelectableForPlayback(debridEnabled) }

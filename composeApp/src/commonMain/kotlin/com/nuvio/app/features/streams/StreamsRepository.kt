@@ -49,6 +49,15 @@ object StreamsRepository {
     private var activeRequestKey: String? = null
     private var deferredBadges: DeferredStreamBadges? = null
 
+    // Play direto (Lote 2, Frente 1): token da busca em que a pessoa
+    // apertou "Escolher fonte" na tela de carregamento — a escolha
+    // automática não pode fechar depois disso nesta busca.
+    private var directAutoPlayCancelledToken: String? = null
+
+    // Sondagem precisa (Frente 2): token em que a pessoa apertou
+    // "Usar a melhor agora" — para de esperar e escolhe com o que tem.
+    private var preciseProbeSkipToken: String? = null
+
     init {
         // A release that just failed for good, or played, is relabelled and moved in the list on screen.
         scope.launch {
@@ -112,8 +121,19 @@ object StreamsRepository {
         )
         val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
         val currentState = _uiState.value
+        // Voltou pra tocar o mesmo título depois de ter escolhido a lista
+        // na mão: a opção do perfil volta a mandar (não fica preso na
+        // lista). Reload explícito da lista (forceRefresh) mantém a
+        // escolha manual desta busca.
+        val returningAfterManualChoice = !forceRefresh && !manualSelection &&
+            directAutoPlayCancelledToken == requestToken
+        if (returningAfterManualChoice) {
+            directAutoPlayCancelledToken = null
+            preciseProbeSkipToken = null
+        }
         if (
             !forceRefresh &&
+            !returningAfterManualChoice &&
             activeRequestKey == requestKey &&
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
@@ -140,17 +160,24 @@ object StreamsRepository {
         )
         val autoPlayMode = playerSettings.streamAutoPlayMode
         val smartSettings = SmartStreamSettingsRepository.state.value
-        val smartAutoPlay = !manualSelection && smartSettings.autoPlay
+        // Play direto (Lote 2, Frente 1): "Reproduzir automaticamente"
+        // força a escolha inteligente (teto/regras/filtros/ordenação do
+        // Lote 1); "Escolher fonte na lista" suprime o autoplay desta
+        // busca; sem opção explícita, comportamento atual. Baixado toca
+        // antes e não passa por aqui; próximo episódio é outro caminho.
+        val directPlaySuppressed = !manualSelection && directPlayListOnly(smartSettings)
+        val smartAutoPlay = !manualSelection && !directPlaySuppressed &&
+            (smartSettings.autoPlay || smartSettings.directPlayAuto == true)
         // Frente 4: teto/regras do perfil (opt-in, padrão desligado) valem
         // também no autoplay "primeira fonte" — a escolha passa pela mesma
         // ordenação inteligente, sem duplicar seletor. Regex é padrão
         // explícito da pessoa e não é sobrescrito.
-        val connectionRulesActive = !manualSelection &&
+        val connectionRulesActive = !manualSelection && !directPlaySuppressed &&
             autoPlayMode != StreamAutoPlayMode.REGEX_MATCH &&
             smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
         val smartDevice = if (smartAutoPlay || connectionRulesActive) currentSmartDeviceProfile() else null
         val isAutoPlayEnabled = smartAutoPlay || (
-            !manualSelection && autoPlayMode != StreamAutoPlayMode.MANUAL &&
+            !manualSelection && !directPlaySuppressed && autoPlayMode != StreamAutoPlayMode.MANUAL &&
                 !(autoPlayMode == StreamAutoPlayMode.REGEX_MATCH &&
                     !StreamAutoPlayPolicy.isRegexSelectionConfigured(playerSettings.streamAutoPlayRegex))
             )
@@ -171,7 +198,7 @@ object StreamsRepository {
 
         // Enable direct auto-play flow if normal auto-play is enabled,
         // OR if we have a persisted binge group in MANUAL mode
-        val bingeGroupDirectFlow = !manualSelection &&
+        val bingeGroupDirectFlow = !manualSelection && !directPlaySuppressed &&
             persistedBingeGroup != null &&
             autoPlayMode == StreamAutoPlayMode.MANUAL
         val isDirectAutoPlayFlow = isAutoPlayEnabled || bingeGroupDirectFlow
@@ -377,6 +404,10 @@ object StreamsRepository {
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
+            var preciseProbeStarted = false
+            var preciseProbeDone = false
+            fun directAutoPlayCancelled(): Boolean =
+                directAutoPlayCancelledToken == requestToken
             fun smartRanking(): SmartAutoPlayRanking? = smartDevice?.let { device ->
                 SmartStreamRanking.rankForAutoPlay(
                     streams = _uiState.value.groups.flatMap { it.streams },
@@ -419,7 +450,21 @@ object StreamsRepository {
 
             fun settleAutoPlay(evaluation: StreamAutoPlayEvaluation) {
                 if (autoSelectTriggered) return
+                // Pessoa apertou "Escolher fonte": a lista manda, a
+                // escolha automática não fecha por cima dela.
+                if (directAutoPlayCancelled()) return
                 autoSelectTriggered = true
+                if (evaluation.stream == null &&
+                    _uiState.value.groups.any { it.streams.isNotEmpty() }
+                ) {
+                    // Falha na escolha automática cai pra lista com aviso,
+                    // nunca trava na tela de carregamento.
+                    scope.launch {
+                        NuvioToastController.show(
+                            getString(Res.string.direct_play_auto_failed_choose_source),
+                        )
+                    }
+                }
                 if (evaluation.onlyHiddenSources && evaluation.stream != null) {
                     // So havia fonte escondida pelos filtros: toca ela, avisando.
                     scope.launch {
@@ -450,18 +495,115 @@ object StreamsRepository {
                             autoPlayCandidates = emptyList(),
                             isDirectAutoPlayFlow = false,
                             showDirectAutoPlayOverlay = false,
+                            preciseProbeProgress = null,
                         )
                     } else {
                         current.copy(
                             autoPlayStream = evaluation.stream,
                             autoPlayCandidates = evaluation.readyStreams,
+                            preciseProbeProgress = null,
                         )
                     }
                 }
             }
 
+            /**
+             * Fecha a escolha inteligente, sondando antes se a sondagem
+             * precisa estiver ligada (Frente 2): mede as primeiras
+             * candidatas do ranking vigente (teto fixo de fontes/tempo,
+             * progresso no estado, cancelável pela tela) e reordena com
+             * qualidade/bitrate reais antes de fechar. Falha, timeout ou
+             * cancelar escolhe com o que já tem — nunca trava o play.
+             * Candidata que chegar durante a sondagem entra na reordenação
+             * final, só não é medida nesta rodada.
+             */
+            fun settleSmartAutoPlay(ranking: SmartAutoPlayRanking) {
+                if (!smartSettings.preciseProbeBeforeAutoPlay || preciseProbeDone ||
+                    ranking.ranked.isEmpty()
+                ) {
+                    settleAutoPlay(smartEvaluation(ranking))
+                    return
+                }
+                if (preciseProbeStarted) return
+                val candidates = preciseProbeCandidates(
+                    rankedStreams = ranking.ranked.map { it.stream },
+                    isProbeable = StreamQualityProbe::isProbeable,
+                )
+                if (candidates.isEmpty()) {
+                    preciseProbeDone = true
+                    settleAutoPlay(smartEvaluation(ranking))
+                    return
+                }
+                preciseProbeStarted = true
+                InAppLogger.info(
+                    "Streams/StreamsRepository",
+                    "Precise probe before autoplay candidates=${candidates.size}",
+                )
+                scope.launch {
+                    _uiState.update { current ->
+                        if (current.requestToken != requestToken) {
+                            current
+                        } else {
+                            current.copy(
+                                preciseProbeProgress = PreciseProbeProgress(
+                                    doneSources = 0,
+                                    totalSources = candidates.size,
+                                ),
+                            )
+                        }
+                    }
+                    runCatching {
+                        StreamQualityProbe.probePrecisely(
+                            streams = candidates,
+                            timeoutMs = PRECISE_PROBE_TIMEOUT_MS,
+                            onProgress = { done, total ->
+                                _uiState.update { current ->
+                                    if (current.requestToken != requestToken) {
+                                        current
+                                    } else {
+                                        current.copy(
+                                            preciseProbeProgress = PreciseProbeProgress(
+                                                doneSources = done,
+                                                totalSources = total,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            isCancelled = {
+                                preciseProbeSkipToken == requestToken ||
+                                    directAutoPlayCancelled()
+                            },
+                        )
+                    }.onFailure { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        InAppLogger.warn(
+                            "Streams/StreamsRepository",
+                            "Precise probe failed; choosing with current ranking",
+                        )
+                    }
+                    preciseProbeDone = true
+                    _uiState.update { current ->
+                        if (current.requestToken != requestToken) {
+                            current
+                        } else {
+                            current.copy(preciseProbeProgress = null)
+                        }
+                    }
+                    if (directAutoPlayCancelled()) return@launch
+                    val reranked = smartRanking()
+                    settleAutoPlay(
+                        reranked?.let(::smartEvaluation) ?: smartEvaluation(ranking),
+                    )
+                }
+            }
+
             fun updateAutoPlayAfterStreamsChanged() {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
+                if (directAutoPlayCancelled()) return
+                // Sondagem precisa em andamento fecha a escolha no fim
+                // dela; resultado novo não settleia por cima.
+                if (preciseProbeStarted && !preciseProbeDone) return
 
                 // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
@@ -514,13 +656,16 @@ object StreamsRepository {
                     }
                     val allLoaded = groups.none { it.isLoading }
                     when {
-                        allLoaded -> settleAutoPlay(smartEvaluation(ranking))
+                        allLoaded -> settleSmartAutoPlay(ranking)
                         // Frente 2: comecar na primeira que ja serve pro aparelho.
                         // Frente 3: escondida nao settleia cedo; visivel ainda pode chegar.
+                        // Sondagem precisa ligada espera as candidatas: o
+                        // "primeira que serve" não fecha antes de medir.
                         smartSettings.waitMode == SmartWaitMode.FIRST_GOOD && ranking.goodEnough &&
-                            !ranking.onlyHidden ->
-                            settleAutoPlay(smartEvaluation(ranking))
-                        timeoutElapsed && ranking.ranked.isNotEmpty() -> settleAutoPlay(smartEvaluation(ranking))
+                            !ranking.onlyHidden &&
+                            !smartSettings.preciseProbeBeforeAutoPlay ->
+                            settleSmartAutoPlay(ranking)
+                        timeoutElapsed && ranking.ranked.isNotEmpty() -> settleSmartAutoPlay(ranking)
                     }
                     return
                 }
@@ -739,8 +884,19 @@ object StreamsRepository {
                 }
             }
 
-            if (isDirectAutoPlayFlow && !autoSelectTriggered) {
-                settleAutoPlay(evaluateAutoPlay())
+            if (isDirectAutoPlayFlow && !autoSelectTriggered &&
+                !(preciseProbeStarted && !preciseProbeDone)
+            ) {
+                if (smartAutoPlay) {
+                    val ranking = smartRanking()
+                    if (ranking != null) {
+                        settleSmartAutoPlay(ranking)
+                    } else {
+                        settleAutoPlay(evaluateAutoPlay())
+                    }
+                } else {
+                    settleAutoPlay(evaluateAutoPlay())
+                }
             }
             InAppLogger.info(
                 "Streams/StreamsRepository",
@@ -754,14 +910,46 @@ object StreamsRepository {
         _uiState.update { it.copy(selectedFilter = addonId) }
     }
 
+    /**
+     * "Escolher fonte" na tela de carregamento do play direto
+     * automático (Frente 1): cancela a escolha automática desta busca
+     * (inclusive a sondagem precisa) e mostra a lista, que continua
+     * carregando. Não muda a preferência do perfil.
+     */
+    fun chooseSourceManually() {
+        val token = _uiState.value.requestToken ?: return
+        directAutoPlayCancelledToken = token
+        preciseProbeSkipToken = token
+        _uiState.update { current ->
+            current.copy(
+                autoPlayStream = null,
+                autoPlayCandidates = emptyList(),
+                isDirectAutoPlayFlow = false,
+                showDirectAutoPlayOverlay = false,
+                preciseProbeProgress = null,
+            )
+        }
+    }
+
+    /**
+     * "Usar a melhor agora" durante a sondagem precisa (Frente 2):
+     * para de esperar a medição e escolhe com o que já foi medido.
+     */
+    fun skipPreciseProbe() {
+        preciseProbeSkipToken = _uiState.value.requestToken
+    }
+
     fun consumeAutoPlay() {
         activeRequestKey = null
+        directAutoPlayCancelledToken = null
+        preciseProbeSkipToken = null
         _uiState.update {
             it.copy(
                 autoPlayStream = null,
                 autoPlayCandidates = emptyList(),
                 isDirectAutoPlayFlow = false,
                 showDirectAutoPlayOverlay = false,
+                preciseProbeProgress = null,
             )
         }
     }
@@ -782,6 +970,7 @@ object StreamsRepository {
                 isDirectAutoPlayFlow = remaining.isNotEmpty(),
                 showDirectAutoPlayOverlay = remaining.isNotEmpty(),
                 overlayMessage = null,
+                preciseProbeProgress = null,
             )
         }
         return hasNext
@@ -820,6 +1009,8 @@ object StreamsRepository {
         deferredBadges?.cancel()
         deferredBadges = null
         activeRequestKey = null
+        directAutoPlayCancelledToken = null
+        preciseProbeSkipToken = null
         _uiState.value = StreamsUiState()
     }
 

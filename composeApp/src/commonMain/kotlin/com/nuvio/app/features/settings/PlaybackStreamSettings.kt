@@ -49,6 +49,8 @@ import com.nuvio.app.features.player.STREAM_AUTO_PLAY_TIMEOUT_VALUES
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.streams.StreamAutoPlayMode
+import com.nuvio.app.features.streams.StreamAutoPlayPolicy
+import com.nuvio.app.features.streams.effectiveDirectPlayAuto
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -70,6 +72,7 @@ internal fun PlaybackStreamSettings(
     var showAutoPlayPluginSelectionDialog by remember { mutableStateOf(false) }
     var showAutoPlayRegexDialog by remember { mutableStateOf(false) }
     var showAutoPlayCapDialog by remember { mutableStateOf(false) }
+    var showDirectPlayDialog by remember { mutableStateOf(false) }
     var showAutoPlayMinQualityDialog by remember { mutableStateOf(false) }
     var showAutoPlayMaxQualityDialog by remember { mutableStateOf(false) }
     var measuredMbps by remember { mutableStateOf(ConnectionSpeedStore.measuredMbps()) }
@@ -90,6 +93,30 @@ internal fun PlaybackStreamSettings(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
+                // Play direto (Lote 2, Frente 1), por perfil: reproduzir
+                // automaticamente ou escolher fonte na lista. Sem mexer,
+                // mostra o que o modo de seleção atual já fazia.
+                val directPlayAuto = effectiveDirectPlayAuto(
+                    directPlayAuto = smartStreamSettings.directPlayAuto,
+                    smartAutoPlay = smartAutoPlay,
+                    mode = settings.streamAutoPlayMode,
+                    regexConfigured = StreamAutoPlayPolicy.isRegexSelectionConfigured(
+                        settings.streamAutoPlayRegex,
+                    ),
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.direct_play_title),
+                    description = stringResource(
+                        if (directPlayAuto) {
+                            Res.string.direct_play_auto
+                        } else {
+                            Res.string.direct_play_choose_list
+                        },
+                    ),
+                    isTablet = isTablet,
+                    onClick = { showDirectPlayDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_reuse_last_link),
                     description = stringResource(Res.string.settings_playback_reuse_last_link_description),
@@ -372,6 +399,70 @@ internal fun PlaybackStreamSettings(
                     ),
                     isTablet = isTablet,
                     onClick = { showSmartStreamPreferences = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                // Sondagem precisa (Lote 2, Frente 2), por perfil,
+                // desligada por padrão: mede qualidade/bitrate reais das
+                // primeiras candidatas antes da escolha automática.
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.precise_probe_title),
+                    description = stringResource(Res.string.precise_probe_description),
+                    checked = smartStreamSettings.preciseProbeBeforeAutoPlay,
+                    isTablet = isTablet,
+                    onCheckedChange = { checked ->
+                        SmartStreamSettingsRepository.update {
+                            it.copy(preciseProbeBeforeAutoPlay = checked)
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    if (showDirectPlayDialog) {
+        val directPlayAuto = effectiveDirectPlayAuto(
+            directPlayAuto = smartStreamSettings.directPlayAuto,
+            smartAutoPlay = smartAutoPlay,
+            mode = settings.streamAutoPlayMode,
+            regexConfigured = StreamAutoPlayPolicy.isRegexSelectionConfigured(
+                settings.streamAutoPlayRegex,
+            ),
+        )
+        DialogSurface(
+            onDismissRequest = { showDirectPlayDialog = false },
+            title = stringResource(Res.string.direct_play_title),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DialogOption(
+                    text = stringResource(Res.string.direct_play_auto),
+                    description = stringResource(Res.string.direct_play_auto_description),
+                    selected = directPlayAuto,
+                    onClick = {
+                        SmartStreamSettingsRepository.update {
+                            it.copy(directPlayAuto = true)
+                        }
+                        showDirectPlayDialog = false
+                    },
+                )
+                DialogOption(
+                    text = stringResource(Res.string.direct_play_choose_list),
+                    description = stringResource(Res.string.direct_play_choose_list_description),
+                    selected = !directPlayAuto,
+                    onClick = {
+                        SmartStreamSettingsRepository.update {
+                            it.copy(directPlayAuto = false)
+                        }
+                        showDirectPlayDialog = false
+                    },
+                )
+            }
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_done),
+                    onClick = { showDirectPlayDialog = false },
                 )
             }
         }

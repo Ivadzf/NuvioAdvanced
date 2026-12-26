@@ -47,6 +47,7 @@ import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunch
+import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.StreamLaunchStore
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamsRepository
@@ -292,6 +293,17 @@ internal fun StreamDestination(
         }
     }
 
+    /** Pula a candidata automática; sem próxima, cai pra lista com aviso. */
+    fun skipAutoPlayOrWarn(stream: StreamItem) {
+        if (!StreamsRepository.skipAutoPlayStream(stream)) {
+            streamRouteScope.launch {
+                NuvioToastController.show(
+                    getString(Res.string.direct_play_auto_failed_choose_source),
+                )
+            }
+        }
+    }
+
     fun requestOrOpenP2pStream(
         stream: StreamItem,
         resolvedResumePositionMs: Long?,
@@ -301,11 +313,11 @@ internal fun StreamDestination(
         isAutoPlay: Boolean,
     ) {
         if (stream.p2pInfoHash == null) {
-            if (isAutoPlay) StreamsRepository.skipAutoPlayStream(stream)
+            if (isAutoPlay) skipAutoPlayOrWarn(stream)
             return
         }
         if (!P2pSettingsRepository.isVisible) {
-            if (isAutoPlay) StreamsRepository.skipAutoPlayStream(stream)
+            if (isAutoPlay) skipAutoPlayOrWarn(stream)
             return
         }
         if (!p2pEnabled) {
@@ -334,6 +346,9 @@ internal fun StreamDestination(
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
         if (launch.manualSelection) return@LaunchedEffect
+        // "Escolher fonte na lista" (Frente 1): nem o último link toca
+        // direto; a lista abre como a pessoa pediu.
+        if (SmartStreamSettingsRepository.state.value.directPlayAuto == false) return@LaunchedEffect
         if (CloudStreamSource.isFocused(effectiveVideoId, launch.parentMetaId)) return@LaunchedEffect
         if (!playerSettings.streamReuseLastLinkEnabled) return@LaunchedEffect
         val cacheKey = StreamLinkCacheRepository.contentKey(
@@ -649,7 +664,11 @@ internal fun StreamDestination(
             return@LaunchedEffect
         }
         if (sourceUrl == null) {
-            StreamsRepository.skipAutoPlayStream(selectedStream)
+            if (!StreamsRepository.skipAutoPlayStream(selectedStream)) {
+                NuvioToastController.show(
+                    getString(Res.string.direct_play_auto_failed_choose_source),
+                )
+            }
             return@LaunchedEffect
         }
         autoPlayHandled = true
@@ -1121,7 +1140,14 @@ internal fun StreamDestination(
                 },
                 onDismiss = {
                     if (pending.isAutoPlay) {
-                        StreamsRepository.skipAutoPlayStream(pending.stream)
+                        val hasNext = StreamsRepository.skipAutoPlayStream(pending.stream)
+                        if (!hasNext) {
+                            streamRouteScope.launch {
+                                NuvioToastController.show(
+                                    getString(Res.string.direct_play_auto_failed_choose_source),
+                                )
+                            }
+                        }
                         StreamsRepository.consumeAutoPlay()
                     }
                     pendingP2pStreamOpen = null
@@ -1138,6 +1164,8 @@ internal fun StreamDestination(
                 onBack = onBack,
                 preparingPlayback = preparingServerStream,
                 preparingMessage = usenetFallbackMessage,
+                onChooseSource = StreamsRepository::chooseSourceManually,
+                onSkipPreciseProbe = StreamsRepository::skipPreciseProbe,
             )
         }
     }

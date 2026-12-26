@@ -387,6 +387,8 @@ data class StreamsUiState(
     val showDirectAutoPlayOverlay: Boolean = false,
     val overlayMessage: String? = null,
     val smartAutoPlaySearch: SmartAutoPlaySearch? = null,
+    /** Sondagem precisa em andamento antes da escolha automática. */
+    val preciseProbeProgress: PreciseProbeProgress? = null,
 ) {
     val filteredGroups: List<AddonStreamGroup>
         get() = if (selectedFilter == null) groups
@@ -403,4 +405,10 @@ data class SmartAutoPlaySearch(
     val loadedSources: Int,
     val totalSources: Int,
     val candidateSummary: String?,
+)
+
+/** Progresso visível da sondagem precisa (respondidas de total). */
+data class PreciseProbeProgress(
+    val doneSources: Int,
+    val totalSources: Int,
 )

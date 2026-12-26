@@ -58,6 +58,13 @@ internal data class SmartStreamInfo(
     val audioKind: SmartAudioKind = SmartAudioKind.UNKNOWN,
     /** Linhas reais provadas pela sondagem (StreamQualityProbe); null = sem prova. */
     val verifiedLines: Int? = null,
+    /**
+     * Bitrate real medido pela sondagem (segmento HLS: tamanho÷duração do
+     * segmento; arquivo direto: tamanho÷duração do mvhd). Null = não
+     * medido. Quando existe, manda sobre a estimativa tamanho÷duração
+     * típica no teto de Mbps e no score — número medido, nunca inventado.
+     */
+    val measuredMbps: Double? = null,
 ) {
     /** Qualidade que vale pra ordenar/mostrar: a real quando provada. */
     val effectiveLines: Int?
@@ -66,8 +73,15 @@ internal data class SmartStreamInfo(
     val effectiveResolutionLabel: String?
         get() = verifiedLines?.let(::verifiedLinesLabel) ?: resolution?.label
 
-    fun withVerified(lines: Int?): SmartStreamInfo =
-        if (lines == null || lines == verifiedLines) this else copy(verifiedLines = lines)
+    fun withVerified(lines: Int?, measuredMbps: Double? = null): SmartStreamInfo {
+        val nextLines = lines ?: verifiedLines
+        val nextMbps = measuredMbps?.takeIf { it > 0.0 && it.isFinite() } ?: this.measuredMbps
+        return if (nextLines == verifiedLines && nextMbps == this.measuredMbps) {
+            this
+        } else {
+            copy(verifiedLines = nextLines, measuredMbps = nextMbps)
+        }
+    }
 
     fun summary(instantLabel: String?): String = listOfNotNull(
         effectiveResolutionLabel,

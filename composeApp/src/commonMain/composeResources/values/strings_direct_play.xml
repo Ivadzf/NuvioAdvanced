@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="direct_play_title">When you tap Play</string>
+    <string name="direct_play_auto">Play automatically</string>
+    <string name="direct_play_auto_description">Picks the best source for this profile (connection cap, rules, filters and ordering) and plays it. The source list stays one tap away while it loads.</string>
+    <string name="direct_play_choose_list">Choose a source from the list</string>
+    <string name="direct_play_choose_list_description">Always shows the source list first, like today. Downloaded titles still play straight away.</string>
+    <string name="direct_play_choose_source">Choose source</string>
+    <string name="direct_play_auto_failed_choose_source">Could not pick a source automatically — choose one from the list</string>
+    <string name="precise_probe_title">Precise check before autoplay</string>
+    <string name="precise_probe_description">Before automatic playback starts, measures the real quality and bitrate of up to 8 top sources (up to 15 seconds, cancellable). The measured bitrate counts for the connection cap. Off keeps the current behaviour.</string>
+    <string name="precise_probe_progress">Measuring real quality… %1$d of %2$d sources</string>
+    <string name="precise_probe_skip">Use the best one now</string>
+</resources>

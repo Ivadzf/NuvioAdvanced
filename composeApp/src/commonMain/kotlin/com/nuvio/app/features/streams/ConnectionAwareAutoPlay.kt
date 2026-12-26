@@ -97,10 +97,13 @@ internal object ConnectionSpeedStore {
 }
 
 /**
- * Mbps médio estimado da fonte: tamanho declarado ÷ duração típica.
- * Null sem tamanho conhecido — sem prova, sem número.
+ * Mbps da fonte pra teto/score: bitrate medido pela sondagem precisa
+ * (Frente 2) quando existe — medido manda — senão a estimativa de
+ * sempre, tamanho declarado ÷ duração típica. Null sem medição e sem
+ * tamanho conhecido — sem prova, sem número.
  */
 internal fun estimatedStreamMbps(info: SmartStreamInfo, runtimeSeconds: Int): Double? {
+    info.measuredMbps?.takeIf { it > 0.0 && it.isFinite() }?.let { return it }
     val sizeBytes = info.sizeBytes?.takeIf { it > 0L } ?: return null
     if (runtimeSeconds <= 0) return null
     return sizeBytes * 8.0 / runtimeSeconds / 1_000_000.0

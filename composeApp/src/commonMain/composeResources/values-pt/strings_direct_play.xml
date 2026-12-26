@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="direct_play_title">Ao tocar em Reproduzir</string>
+    <string name="direct_play_auto">Reproduzir automaticamente</string>
+    <string name="direct_play_auto_description">Escolhe a melhor fonte para este perfil (limite da ligação, regras, filtros e ordenação) e reproduz. A lista de fontes continua a um toque enquanto carrega.</string>
+    <string name="direct_play_choose_list">Escolher fonte na lista</string>
+    <string name="direct_play_choose_list_description">Mostra sempre a lista de fontes primeiro, como hoje. Título transferido continua a tocar diretamente.</string>
+    <string name="direct_play_choose_source">Escolher fonte</string>
+    <string name="direct_play_auto_failed_choose_source">Não foi possível escolher a fonte automaticamente — escolha uma na lista</string>
+    <string name="precise_probe_title">Sondagem precisa antes do autoplay</string>
+    <string name="precise_probe_description">Antes de reproduzir automaticamente, mede a qualidade e a taxa de bits reais de até 8 fontes do topo (até 15 segundos, dá para cancelar). A taxa medida vale para o limite da ligação. Desligado mantém o comportamento atual.</string>
+    <string name="precise_probe_progress">A medir qualidade real… %1$d de %2$d fontes</string>
+    <string name="precise_probe_skip">Usar a melhor agora</string>
+</resources>

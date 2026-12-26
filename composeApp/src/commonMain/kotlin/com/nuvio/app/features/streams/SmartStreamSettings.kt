@@ -141,6 +141,24 @@ internal data class SmartStreamSettings(
     /** Qualidade máxima preferida no autoplay (linhas); null = qualquer. */
     val autoPlayMaxLines: Int? = null,
     /** Addon preferido = prioridade de addon da Frente 2, via comparador. */
+    /**
+     * Play direto (Lote 2, Frente 1), por perfil: true = Reproduzir
+     * automaticamente (escolha inteligente respeitando teto/regras/
+     * filtros/ordenação do Lote 1), false = Escolher fonte na lista
+     * (suprime o autoplay do play direto, sem mexer no próximo episódio
+     * nem no baixado). Null = nunca mexeu nesta opção: vale o
+     * comportamento atual (modo de seleção automática configurado),
+     * pra quem já tinha autoplay ligado não perder nada no upgrade.
+     */
+    val directPlayAuto: Boolean? = null,
+    /**
+     * Sondagem precisa antes da escolha automática (Lote 2, Frente 2),
+     * por perfil, desligada por padrão: mede qualidade/bitrate reais das
+     * primeiras candidatas (teto fixo de fontes e de tempo, ver
+     * DirectPlayAutoPlay) antes de escolher. Falha/timeout/cancelar
+     * escolhe com o que já tem — nunca trava o play.
+     */
+    val preciseProbeBeforeAutoPlay: Boolean = false,
 ) {
     /** So personalizou de verdade quem mexeu nos criterios ou na prioridade. */
     val hasCustomOrder: Boolean
@@ -225,6 +243,8 @@ internal object SmartStreamSettingsRepository {
             "dubbedonly=${if (settings.autoPlayDubbedOnly) 1 else 0}",
             "minlines=${settings.autoPlayMinLines ?: ""}",
             "maxlines=${settings.autoPlayMaxLines ?: ""}",
+            "directplay=${when (settings.directPlayAuto) { true -> "1"; false -> "0"; null -> "" }}",
+            "preciseprobe=${if (settings.preciseProbeBeforeAutoPlay) 1 else 0}",
         ).joinToString(";")
     }
 
@@ -250,6 +270,12 @@ internal object SmartStreamSettingsRepository {
             autoPlayDubbedOnly = map["dubbedonly"] == "1",
             autoPlayMinLines = map["minlines"]?.toIntOrNull()?.takeIf { it > 0 },
             autoPlayMaxLines = map["maxlines"]?.toIntOrNull()?.takeIf { it > 0 },
+            directPlayAuto = when (map["directplay"]) {
+                "1" -> true
+                "0" -> false
+                else -> null
+            },
+            preciseProbeBeforeAutoPlay = map["preciseprobe"] == "1",
             filters = SmartStreamFilters(
                 resolutions = enumSet<SmartResolution>(map["res"]),
                 hdr = enumSet<SmartHdrFilter>(map["hdr"]),

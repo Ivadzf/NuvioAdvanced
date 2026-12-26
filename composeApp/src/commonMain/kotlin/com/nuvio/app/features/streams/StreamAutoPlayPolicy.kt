@@ -4,6 +4,13 @@ import com.nuvio.app.features.player.PlayerSettingsUiState
 
 object StreamAutoPlayPolicy {
     fun isEffectivelyEnabled(settings: PlayerSettingsUiState): Boolean {
+        // Play direto explícito (Lote 2, Frente 1) manda: automático
+        // mostra a opção manual nos detalhes; lista dispensa autoplay.
+        when (SmartStreamSettingsRepository.state.value.directPlayAuto) {
+            true -> return true
+            false -> return false
+            null -> Unit
+        }
         if (settings.streamReuseLastLinkEnabled) return true
         if (SmartStreamSettingsRepository.state.value.autoPlay) return true
         if (settings.streamAutoPlayReuseBingeGroup && settings.streamAutoPlayPreferBingeGroup) return true

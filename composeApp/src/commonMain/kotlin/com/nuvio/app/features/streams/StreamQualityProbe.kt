@@ -78,9 +78,19 @@ internal object StreamQualityProbe {
     private val _pending = MutableStateFlow<Set<String>>(emptySet())
     val pending: StateFlow<Set<String>> = _pending.asStateFlow()
 
+    /** url -> bitrate real medido (Mbps); ausente = não medido. */
+    private val _bitrates = MutableStateFlow<Map<String, Double>>(emptyMap())
+    val bitrates: StateFlow<Map<String, Double>> = _bitrates.asStateFlow()
+
     fun verifiedLines(stream: StreamItem): Int? {
         val url = stream.playableDirectUrl ?: return null
         return _results.value[url]
+    }
+
+    /** Bitrate real medido da fonte, se a sondagem já mediu. */
+    fun measuredMbps(stream: StreamItem): Double? {
+        val url = stream.playableDirectUrl ?: return null
+        return _bitrates.value[url]
     }
 
     fun isProbed(stream: StreamItem): Boolean {
@@ -140,6 +150,79 @@ internal object StreamQualityProbe {
         }
     }
 
+    /**
+     * Sondagem precisa antes da escolha automática (Lote 2, Frente 2):
+     * dispara a sondagem das candidatas (mesmo caminho/cache do enqueue,
+     * prova no segmento) e espera até todas responderem, o teto de tempo
+     * estourar ou [isCancelled] virar true — o que vier primeiro.
+     * Cancelar/timeout só para de esperar: quem já foi disparado termina
+     * em segundo plano e alimenta o cache (bounded pelo teto de fontes),
+     * e quem chama escolhe com o que já tem. Nunca lança por falha de
+     * fonte: falha vira "sem prova", como na sondagem comum.
+     * [onProgress] recebe (respondidas, total) a cada mudança.
+     */
+    suspend fun probePrecisely(
+        streams: List<StreamItem>,
+        timeoutMs: Long,
+        onProgress: (done: Int, total: Int) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
+        val candidates = streams
+            .mapNotNull { stream -> probeableUrl(stream)?.let { url -> stream to url } }
+            .distinctBy { it.second }
+        val total = candidates.size
+        if (total == 0) {
+            onProgress(0, 0)
+            return
+        }
+        val urls = candidates.map { it.second }.toSet()
+        // Respondida = saiu do pendente com resultado registrado (prova,
+        // bitrate ou falha — record sempre grava a chave). Só lê flows,
+        // sem tocar nos mapas internos fora do mutex.
+        fun doneCount(): Int = urls.count { url ->
+            url !in _pending.value &&
+                (_results.value.containsKey(url) || _bitrates.value.containsKey(url))
+        }
+        // Bitrate já medido em cache ou falha recente: não redispara.
+        // Qualidade provada sem bitrate ainda entra: medir o bitrate é
+        // metade do ponto da sondagem precisa (teto de Mbps).
+        val toProbe = mutex.withLock {
+            candidates.filter { (_, url) ->
+                when {
+                    url in inFlight -> false
+                    _bitrates.value.containsKey(url) -> false
+                    else -> {
+                        val failedAt = failureMarks[url]
+                        failedAt == null ||
+                            failedAt.elapsedNow().inWholeMilliseconds >= FAILURE_TTL_MS
+                    }
+                }
+            }.also { selected ->
+                selected.forEach { inFlight += it.second }
+                if (selected.isNotEmpty()) {
+                    batchDispatched += selected.size
+                    _pending.update { it + selected.map { pair -> pair.second } }
+                }
+            }
+        }
+        toProbe.forEach { (stream, url) ->
+            scope.launch { probeAndRecord(stream, url) }
+        }
+        val deadlineMark = TimeSource.Monotonic.markNow()
+        var lastDone = -1
+        while (true) {
+            val done = doneCount()
+            if (done != lastDone) {
+                lastDone = done
+                onProgress(done, total)
+            }
+            if (done >= total) return
+            if (isCancelled()) return
+            if (deadlineMark.elapsedNow().inWholeMilliseconds >= timeoutMs) return
+            delay(150L)
+        }
+    }
+
     private suspend fun probeAndRecord(stream: StreamItem, url: String) {
         var outcome: ProbeOutcome = ProbeOutcome.Failed("erro")
         try {
@@ -148,8 +231,18 @@ internal object StreamQualityProbe {
                 try {
                     outcome = attempt(client, stream, url)
                     if (outcome is ProbeOutcome.Failed && outcome.retryable) {
+                        val measuredBeforeRetry = outcome.measuredMbps
                         delay(RETRY_DELAY_MS)
-                        outcome = attempt(client, stream, url)
+                        val retried = attempt(client, stream, url)
+                        // Bitrate medido na 1ª tentativa não se perde se a
+                        // 2ª provar qualidade sem medir de novo.
+                        outcome = when {
+                            retried.measuredMbps != null -> retried
+                            retried is ProbeOutcome.Proved ->
+                                retried.copy(measuredMbps = measuredBeforeRetry)
+                            retried is ProbeOutcome.Failed ->
+                                retried.copy(measuredMbps = measuredBeforeRetry)
+                        }
                     }
                 } finally {
                     client.close()
@@ -161,13 +254,20 @@ internal object StreamQualityProbe {
             outcome = ProbeOutcome.Failed("excecao", retryable = true)
         }
         val lines = (outcome as? ProbeOutcome.Proved)?.lines
-        record(url, lines)
+        record(url, lines, outcome.measuredMbps)
         mutex.withLock {
             inFlight -= url
             _pending.update { it - url }
             if (lines != null) {
                 batchOk++
-                failureMarks.remove(url)
+                if (outcome.measuredMbps != null) {
+                    failureMarks.remove(url)
+                } else {
+                    // Provou qualidade mas não mediu bitrate: marca pra
+                    // sondagem precisa não remediar a mesma fonte em loop
+                    // dentro do TTL (a comum já pula quem provou).
+                    failureMarks[url] = TimeSource.Monotonic.markNow()
+                }
             } else {
                 val reason = (outcome as? ProbeOutcome.Failed)?.reason ?: "sem-prova"
                 // Por addon+motivo: dá pra ver se um addon inteiro (ex.:
@@ -201,11 +301,22 @@ internal object StreamQualityProbe {
     }
 
     private sealed interface ProbeOutcome {
-        data class Proved(val lines: Int) : ProbeOutcome
-        data class Failed(val reason: String, val retryable: Boolean = false) : ProbeOutcome
+        /** Bitrate real medido nesta tentativa, quando deu pra medir. */
+        val measuredMbps: Double?
+
+        data class Proved(
+            val lines: Int,
+            override val measuredMbps: Double? = null,
+        ) : ProbeOutcome
+
+        data class Failed(
+            val reason: String,
+            val retryable: Boolean = false,
+            override val measuredMbps: Double? = null,
+        ) : ProbeOutcome
     }
 
-    private fun record(url: String, lines: Int?) {
+    private fun record(url: String, lines: Int?, measuredMbps: Double? = null) {
         _results.update { current ->
             if (current[url] != null && lines == null) {
                 current
@@ -213,6 +324,17 @@ internal object StreamQualityProbe {
                 val next = LinkedHashMap(current)
                 if (next.size >= CACHE_LIMIT && url !in next) next.remove(next.keys.first())
                 next[url] = lines
+                next
+            }
+        }
+        val mbps = measuredMbps?.takeIf { it > 0.0 && it.isFinite() } ?: return
+        _bitrates.update { current ->
+            if (current[url] == mbps) {
+                current
+            } else {
+                val next = LinkedHashMap(current)
+                if (next.size >= CACHE_LIMIT && url !in next) next.remove(next.keys.first())
+                next[url] = mbps
                 next
             }
         }
@@ -258,17 +380,41 @@ internal object StreamQualityProbe {
                         // e a Opala ganhava do Citrino provado no segmento;
                         // de quebra, toda fonte "provava" igual ao declarado
                         // e parecia que só ~3 tinham sido testadas).
-                        probePlaylistSegment(client, stream, url, bytes, depth = 0)
-                            ?.let { return ProbeOutcome.Proved(it) }
-                        return ProbeOutcome.Failed("segmento-sem-prova", retryable = true)
+                        val measurement = probePlaylistSegment(client, stream, url, bytes, depth = 0)
+                        measurement.lines?.let {
+                            return ProbeOutcome.Proved(it, measurement.measuredMbps)
+                        }
+                        return ProbeOutcome.Failed(
+                            "segmento-sem-prova",
+                            retryable = true,
+                            measuredMbps = measurement.measuredMbps,
+                        )
                     }
-                    parseProbedLines(bytes)?.let { return ProbeOutcome.Proved(it) }
-                    // MP4 sem faststart: moov/tkhd no fim do arquivo.
                     val total = totalSize(response)
-                    if (total != null && total > MAX_BODY_BYTES && !looksLikePlaylist(bytes)) {
-                        probeTail(client, stream, url, total)?.let { return ProbeOutcome.Proved(it) }
+                    parseProbedLines(bytes)?.let { lines ->
+                        return ProbeOutcome.Proved(
+                            lines,
+                            measuredMbpsFromFile(total, parseMvhdDurationSeconds(bytes)),
+                        )
                     }
-                    return ProbeOutcome.Failed("sem-prova")
+                    // MP4 sem faststart: moov/tkhd no fim do arquivo.
+                    if (total != null && total > MAX_BODY_BYTES && !looksLikePlaylist(bytes)) {
+                        val tail = probeTail(client, stream, url, total)
+                        tail?.lines?.let {
+                            return ProbeOutcome.Proved(it, tail.measuredMbps)
+                        }
+                        return ProbeOutcome.Failed(
+                            "sem-prova",
+                            measuredMbps = tail?.measuredMbps,
+                        )
+                    }
+                    return ProbeOutcome.Failed(
+                        "sem-prova",
+                        measuredMbps = measuredMbpsFromFile(
+                            total,
+                            parseMvhdDurationSeconds(bytes),
+                        ),
+                    )
                 }
                 429, in 500..599 -> return ProbeOutcome.Failed(
                     "http-${response.status.value}",
@@ -285,7 +431,7 @@ internal object StreamQualityProbe {
         stream: StreamItem,
         url: String,
         total: Long,
-    ): Int? {
+    ): ProbeMeasurement? {
         val start = (total - TAIL_BYTES).coerceAtLeast(0)
         val response = client.get(url) {
             stream.behaviorHints.proxyHeaders?.request?.forEach { (name, value) ->
@@ -294,8 +440,18 @@ internal object StreamQualityProbe {
             header(HttpHeaders.Range, "bytes=$start-${total - 1}")
         }
         if (response.status.value !in 200..299) return null
-        return parseMp4TkhdHeight(readBounded(response, TAIL_BYTES))
+        val bytes = readBounded(response, TAIL_BYTES)
+        return ProbeMeasurement(
+            lines = parseMp4TkhdHeight(bytes),
+            measuredMbps = measuredMbpsFromFile(total, parseMvhdDurationSeconds(bytes)),
+        )
     }
+
+    /** Linhas provadas + bitrate medido de uma sondagem (qualquer um pode faltar). */
+    private data class ProbeMeasurement(
+        val lines: Int? = null,
+        val measuredMbps: Double? = null,
+    )
 
     private fun totalSize(response: HttpResponse): Long? {
         // Content-Range: bytes 0-262143/12345678
@@ -303,6 +459,8 @@ internal object StreamQualityProbe {
             ?.substringAfter('/', "")
             ?.toLongOrNull()
             ?.let { return it }
+        // 206 sem Content-Range: Content-Length é só o pedaço, não o total.
+        if (response.status.value == 206) return null
         return response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
     }
 
@@ -385,9 +543,14 @@ internal object StreamQualityProbe {
     }
 
     /**
-     * Playlist sem RESOLUTION: segue a maior variante (master só com
-     * BANDWIDTH) ou lê o primeiro segmento/init (variante única) e prova a
-     * resolução no tkhd (fMP4) ou no SPS H.264 (TS/Annex B).
+     * Playlist: segue a maior variante (master) ou lê o init/primeiros
+     * segmentos (variante única) e prova a resolução no tkhd (fMP4) ou no
+     * SPS H.264 (TS/Annex B) — RESOLUTION/BANDWIDTH da master são só
+     * declaração, nunca prova. Junto, mede o bitrate real do primeiro
+     * segmento de mídia: tamanho total do segmento (Content-Range/
+     * Content-Length, ou o corpo inteiro quando coube) ÷ duração do
+     * #EXTINF dele. Sem tamanho ou sem duração, bitrate fica null —
+     * nenhum número inventado.
      */
     private suspend fun probePlaylistSegment(
         client: HttpClient,
@@ -395,8 +558,8 @@ internal object StreamQualityProbe {
         playlistUrl: String,
         playlistBytes: ByteArray,
         depth: Int,
-    ): Int? {
-        if (depth > 1) return null
+    ): ProbeMeasurement {
+        if (depth > 1) return ProbeMeasurement()
         val lines = asciiText(playlistBytes, playlistBytes.size).lines().map { it.trim() }
         // Master: maior variante por área declarada (BANDWIDTH desempata) —
         // é o segmento dela que tem que provar a qualidade anunciada.
@@ -421,11 +584,16 @@ internal object StreamQualityProbe {
             }
         }
         if (bestVariant != null) {
-            val variantUrl = resolveRedirect(playlistUrl, bestVariant!!) ?: return null
-            val variantBytes = fetchBytes(client, stream, variantUrl, MAX_BODY_BYTES) ?: return null
+            val variantUrl = resolveRedirect(playlistUrl, bestVariant!!)
+                ?: return ProbeMeasurement()
+            val variantBytes = fetchBytes(client, stream, variantUrl, MAX_BODY_BYTES)
+                ?: return ProbeMeasurement()
             if (!looksLikePlaylist(variantBytes)) {
                 // Variante serviu mídia direto (sem playlist): prova nela.
-                return parseMp4TkhdHeight(variantBytes) ?: parseH264SpsLines(variantBytes)
+                return ProbeMeasurement(
+                    lines = parseMp4TkhdHeight(variantBytes)
+                        ?: parseH264SpsLines(variantBytes),
+                )
             }
             return probePlaylistSegment(client, stream, variantUrl, variantBytes, depth + 1)
         }
@@ -433,14 +601,104 @@ internal object StreamQualityProbe {
         // (extensão disfarçada tipo .jpg não importa — lê os bytes). Tenta
         // até 3: o primeiro pode ser vinheta/áudio sem SPS legível.
         val mapUri = lines.firstOrNull { it.startsWith("#EXT-X-MAP") }
-            ?.let { Regex("""URI="([^"]+)"""").find(it)?.groupValues?.get(1) }
+            ?.let { Regex("""URI="([^"]+)""").find(it)?.groupValues?.get(1) }
+        val mediaSegments = playlistMediaSegments(lines)
         val segmentUris = listOfNotNull(mapUri) +
-            lines.filter { it.isNotEmpty() && !it.startsWith("#") }.take(3)
+            mediaSegments.map { it.first }.take(3)
+        var measuredMbps: Double? = null
         for (segmentUri in segmentUris.distinct()) {
             val segmentUrl = resolveRedirect(playlistUrl, segmentUri) ?: continue
-            val segmentBytes = fetchBytes(client, stream, segmentUrl, SEGMENT_BYTES) ?: continue
+            val fetched = fetchBytesWithSize(client, stream, segmentUrl, SEGMENT_BYTES)
+                ?: continue
+            val (segmentBytes, segmentTotalBytes) = fetched
+            if (measuredMbps == null && segmentUri != mapUri) {
+                val durationSeconds = mediaSegments
+                    .firstOrNull { it.first == segmentUri }?.second
+                measuredMbps = measuredMbpsFromBytes(segmentTotalBytes, durationSeconds)
+            }
             val proved = parseMp4TkhdHeight(segmentBytes) ?: parseH264SpsLines(segmentBytes)
-            if (proved != null) return proved
+            if (proved != null) return ProbeMeasurement(proved, measuredMbps)
+        }
+        return ProbeMeasurement(measuredMbps = measuredMbps)
+    }
+
+    /**
+     * Segmentos de mídia da playlist com a duração do #EXTINF de cada um
+     * (uri -> segundos, null sem EXTINF legível), na ordem da playlist.
+     */
+    internal fun playlistMediaSegments(lines: List<String>): List<Pair<String, Double?>> {
+        val segments = mutableListOf<Pair<String, Double?>>()
+        var pendingDuration: Double? = null
+        for (line in lines) {
+            when {
+                line.startsWith("#EXTINF:") -> {
+                    pendingDuration = line.removePrefix("#EXTINF:")
+                        .substringBefore(',')
+                        .trim()
+                        .toDoubleOrNull()
+                        ?.takeIf { it > 0.0 && it.isFinite() }
+                }
+                line.isNotEmpty() && !line.startsWith("#") -> {
+                    segments += line to pendingDuration
+                    pendingDuration = null
+                }
+            }
+        }
+        return segments
+    }
+
+    /**
+     * Bitrate medido: bytes reais ÷ duração real. Null fora da faixa
+     * sã (segmento de vinheta/áudio ou duração errada não vira número).
+     */
+    internal fun measuredMbpsFromBytes(totalBytes: Long?, durationSeconds: Double?): Double? {
+        val bytes = totalBytes?.takeIf { it > 0L } ?: return null
+        val duration = durationSeconds?.takeIf { it > 0.0 && it.isFinite() } ?: return null
+        val mbps = bytes * 8.0 / duration / 1_000_000.0
+        return mbps.takeIf { it in 0.05..300.0 }
+    }
+
+    /** Bitrate de arquivo direto: tamanho total ÷ duração do mvhd. */
+    internal fun measuredMbpsFromFile(totalBytes: Long?, durationSeconds: Double?): Double? =
+        measuredMbpsFromBytes(totalBytes, durationSeconds)
+
+    /**
+     * Duração do MP4 pelo mvhd (timescale/duration), nos bytes já lidos
+     * (começo ou cauda). Null sem mvhd legível ou fora da faixa sã.
+     */
+    internal fun parseMvhdDurationSeconds(bytes: ByteArray): Double? {
+        var index = 0
+        while (index + 8 <= bytes.size) {
+            if (bytes[index] == 'm'.code.toByte() &&
+                bytes[index + 1] == 'v'.code.toByte() &&
+                bytes[index + 2] == 'h'.code.toByte() &&
+                bytes[index + 3] == 'd'.code.toByte() &&
+                index >= 4
+            ) {
+                val boxStart = index - 4
+                val boxSize = readUInt32(bytes, boxStart)
+                if (boxSize in 32..4096 && boxStart + boxSize <= bytes.size) {
+                    val version = bytes[boxStart + 8].toInt() and 0xFF
+                    val timescale: Long
+                    val duration: Long
+                    when (version) {
+                        1 -> {
+                            timescale = readUInt32(bytes, boxStart + 32).toLong() and 0xFFFFFFFFL
+                            duration = (readUInt32(bytes, boxStart + 36).toLong() shl 32) or
+                                (readUInt32(bytes, boxStart + 40).toLong() and 0xFFFFFFFFL)
+                        }
+                        0 -> {
+                            timescale = readUInt32(bytes, boxStart + 20).toLong() and 0xFFFFFFFFL
+                            duration = readUInt32(bytes, boxStart + 24).toLong() and 0xFFFFFFFFL
+                        }
+                        else -> return null
+                    }
+                    if (timescale <= 0L || duration <= 0L) return null
+                    val seconds = duration.toDouble() / timescale.toDouble()
+                    return seconds.takeIf { it in 30.0..21_600.0 }
+                }
+            }
+            index++
         }
         return null
     }
@@ -451,7 +709,20 @@ internal object StreamQualityProbe {
         stream: StreamItem,
         startUrl: String,
         limit: Int,
-    ): ByteArray? {
+    ): ByteArray? = fetchBytesWithSize(client, stream, startUrl, limit)?.first
+
+    /**
+     * Igual ao [fetchBytes], mas devolve também o tamanho total do
+     * recurso quando o servidor declara (Content-Range/Content-Length)
+     * ou quando o corpo inteiro coube no limite. Null = tamanho
+     * desconhecido, bitrate não se inventa.
+     */
+    private suspend fun fetchBytesWithSize(
+        client: HttpClient,
+        stream: StreamItem,
+        startUrl: String,
+        limit: Int,
+    ): Pair<ByteArray, Long?>? {
         var url = startUrl.substringBefore('#')
         var useRange = true
         repeat(MAX_REDIRECTS + 2) {
@@ -466,7 +737,12 @@ internal object StreamQualityProbe {
                     val location = response.headers[HttpHeaders.Location] ?: return null
                     url = resolveRedirect(url, location) ?: return null
                 }
-                in 200..299 -> return readBounded(response, limit)
+                in 200..299 -> {
+                    val bytes = readBounded(response, limit)
+                    val total = totalSize(response)
+                        ?: bytes.size.toLong().takeIf { bytes.size < limit }
+                    return bytes to total
+                }
                 // CDN que recusa Range em segmento disfarçado: tenta sem
                 // (a leitura continua limitada aos primeiros bytes).
                 403, 416 -> {
