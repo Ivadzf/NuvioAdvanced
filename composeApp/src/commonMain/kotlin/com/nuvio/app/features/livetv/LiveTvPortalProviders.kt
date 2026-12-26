@@ -40,7 +40,7 @@ internal suspend fun fetchXtreamChannels(settings: LiveTvXtreamSettings): List<L
             // it is meant to be used.
             streamUrl = normalized.liveStreamUrl(streamId, extension),
             logoUrl = item.string("stream_icon") ?: item.string("logo"),
-            group = item.string("category_id")?.let(categories::get),
+            group = item.categoryId()?.let(categories::get),
             playlistId = XTREAM_PLAYLIST_ID,
             playlistName = "Xtream",
             headers = streamRequestHeaders,
@@ -62,7 +62,7 @@ private suspend fun xtreamLiveFormat(settings: LiveTvXtreamSettings): Pair<Strin
     val login = try {
         val url = "${settings.serverUrl}/player_api.php?username=${settings.username.encodeURLParameter()}" +
             "&password=${settings.password.encodeURLParameter()}"
-        portalJson.parseToJsonElement(httpGetTextWithHeaders(url, playlistRequestHeaders)) as? JsonObject
+        parsePortalJson(httpGetTextWithHeaders(url, playlistRequestHeaders)) as? JsonObject
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {
@@ -104,7 +104,7 @@ private suspend fun xtreamRequest(
 ): JsonElement {
     val extra = params.entries.joinToString("") { (key, value) -> "&${key.encodeURLParameter()}=${value.encodeURLParameter()}" }
     val url = "${settings.serverUrl}/player_api.php?username=${settings.username.encodeURLParameter()}&password=${settings.password.encodeURLParameter()}&action=${action.encodeURLParameter()}$extra"
-    return portalJson.parseToJsonElement(httpGetTextWithHeaders(url, playlistRequestHeaders))
+    return parsePortalJson(httpGetTextWithHeaders(url, playlistRequestHeaders))
 }
 
 private data class StalkerSession(val settings: LiveTvStalkerSettings, val token: String)
@@ -263,7 +263,7 @@ private suspend fun stalkerRequest(
     val query = parameters.entries.joinToString("&", prefix = if ('?' in endpoint) "&" else "?") { (key, value) ->
         "${key.encodeURLParameter()}=${value.encodeURLParameter()}"
     }
-    return portalJson.parseToJsonElement(httpGetTextWithHeaders(endpoint + query, stalkerHeaders(settings, token))).jsonObject
+    return parsePortalJson(httpGetTextWithHeaders(endpoint + query, stalkerHeaders(settings, token))).jsonObject
 }
 
 private fun stalkerHeaders(settings: LiveTvStalkerSettings, token: String?): Map<String, String> = buildMap {
@@ -303,7 +303,81 @@ private fun LiveTvStalkerSettings.portalBaseUrl(): String {
 }
 private fun String.playableUrl() = trim().removePrefix("ffmpeg ").removePrefix("auto ").substringBefore(' ').trim()
 private fun JsonObject.js() = (this["js"] as? JsonObject) ?: this
-private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+
+/**
+ * Campo escalar de painel, tolerante ao formato: painéis Xtream/Stalker
+ * mandam o mesmo id ora como número, ora como string, ora dentro de array
+ * ("category_ids":[9] em vez de "category_id":"9" — teste do Davi,
+ * 2026-12-26). Array vale o primeiro elemento escalar (ou o id/name do
+ * primeiro objeto); objeto vale o id/name dele. Um campo fora do formato
+ * esperado nunca derruba o catálogo inteiro.
+ */
+private fun JsonObject.string(key: String): String? = this[key].scalarText()
+
+private fun JsonElement?.scalarText(): String? = when (this) {
+    is JsonPrimitive -> contentOrNull?.trim()?.takeIf(String::isNotBlank)
+    is JsonArray -> firstNotNullOfOrNull { it.scalarText() }
+    is JsonObject -> (this["id"] ?: this["category_id"] ?: this["name"]).scalarText()
+    else -> null
+}
+
+/** Id de categoria do item: category_id escalar ou category_ids array. */
+private fun JsonObject.categoryId(): String? =
+    string("category_id") ?: string("category_ids") ?: string("categoryId")
+
+/**
+ * Parse do JSON de painel que não quebra por catálogo gigante: a leitura
+ * HTTP tem teto de 16 MiB e marca o corte com "...[truncated]" — lista
+ * Xtream de filmes/séries passa disso fácil (erro do Davi: offset
+ * 16746806, bem no teto) e o JSON truncado derrubava o Sob demanda
+ * inteiro. Se o parse completo falhar e a raiz for um array, salva os
+ * elementos completos até o corte e fecha o array: catálogo parcial
+ * tocável vale mais que erro. Sem elemento completo, o erro original
+ * sobe como antes.
+ */
+internal fun parsePortalJson(text: String): JsonElement {
+    val body = text.trim().trimStart('\uFEFF')
+    return try {
+        portalJson.parseToJsonElement(body)
+    } catch (failure: Exception) {
+        val salvaged = salvageTruncatedJsonArray(body)
+            ?: throw failure
+        portalJson.parseToJsonElement(salvaged)
+    }
+}
+
+private fun salvageTruncatedJsonArray(text: String): String? {
+    val body = text.substringBefore("\n...[truncated]").trim()
+    if (!body.startsWith('[')) return null
+    var depth = 0
+    var inString = false
+    var escaped = false
+    var lastCompleteEnd = -1
+    for (index in body.indices) {
+        val char = body[index]
+        if (inString) {
+            when {
+                escaped -> escaped = false
+                char == '\\' -> escaped = true
+                char == '"' -> inString = false
+            }
+            continue
+        }
+        when (char) {
+            '"' -> inString = true
+            '[', '{' -> depth++
+            ']', '}' -> {
+                depth--
+                // Fechou um elemento objeto da raiz: até aqui é JSON válido
+                // se fechar o array logo depois.
+                if (depth == 1 && char == '}') lastCompleteEnd = index
+                if (depth == 0) return null
+            }
+        }
+    }
+    if (lastCompleteEnd < 0) return null
+    return body.substring(0, lastCompleteEnd + 1) + "]"
+}
 private fun JsonObject.array(key: String) = (this[key] as? JsonArray)?.toList().orEmpty()
 private fun JsonElement.arrayOrEmpty() = (this as? JsonArray)?.toList() ?: (this as? JsonObject)?.array("data").orEmpty()
 
@@ -326,8 +400,8 @@ internal suspend fun fetchXtreamVodCatalog(
     checkXtreamVodAuth(categoriesElement, sourceName)
     val categories = categoriesElement.arrayOrEmpty().mapNotNull { element ->
         val item = element as? JsonObject ?: return@mapNotNull null
-        val id = item.string("category_id") ?: return@mapNotNull null
-        LiveTvVodCategory(id = prefix + id, name = item.string("category_name") ?: id)
+        val id = item.categoryId() ?: item.string("id") ?: return@mapNotNull null
+        LiveTvVodCategory(id = prefix + id, name = item.string("category_name") ?: item.string("name") ?: id)
     }
     val itemsElement = xtreamRequest(normalized, listAction)
     checkXtreamVodAuth(itemsElement, sourceName)
@@ -344,7 +418,7 @@ internal suspend fun fetchXtreamVodCatalog(
             kind = kind,
             name = name,
             posterUrl = item.string("stream_icon") ?: item.string("cover"),
-            categoryId = item.string("category_id")?.let { categoryId -> prefix + categoryId },
+            categoryId = item.categoryId()?.let { categoryId -> prefix + categoryId },
             rating = item.string("rating")?.toDoubleOrNull()?.takeIf { it > 0.0 },
             plot = item.string("plot"),
             year = (item.string("year") ?: item.string("releaseDate") ?: item.string("release_date"))
