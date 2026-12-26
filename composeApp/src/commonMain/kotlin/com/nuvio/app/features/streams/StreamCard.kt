@@ -52,6 +52,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import com.nuvio.app.features.usenet.isLabelBadge
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.streams_dual_audio
+import nuvio.composeapp.generated.resources.streams_dual_audio_language
 import nuvio.composeapp.generated.resources.streams_last_used
 import nuvio.composeapp.generated.resources.streams_real_quality
 import nuvio.composeapp.generated.resources.streams_transport_debrid
@@ -98,6 +100,17 @@ internal fun StreamCard(
     val verifiedLines = stream.playableDirectUrl?.let { probeResults[it] }
     val showRealQuality = verifiedLines != null
     val lastUsed = (!isCurrent || showLastUsedWhenCurrent) && LocalLastUsedStream.current(stream)
+    // KE #9: separate audio declared by the addon = dual audio on the card.
+    // The language only appears when the addon declared it; no PT is assumed.
+    val externalAudioLanguage = stream.externalAudioLanguage
+    val dualAudioLabel = when {
+        stream.externalAudioUrl == null -> null
+        externalAudioLanguage != null -> stringResource(
+            Res.string.streams_dual_audio_language,
+            externalAudioLanguage.uppercase(),
+        )
+        else -> stringResource(Res.string.streams_dual_audio)
+    }
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
     val labelBadges = stream.badges.filter { it.isLabelBadge() }
@@ -180,6 +193,10 @@ internal fun StreamCard(
                             verifiedLinesLabel(verifiedLines),
                         ),
                     )
+                }
+                if (dualAudioLabel != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CurrentStreamBadge(label = dualAudioLabel)
                 }
                 if (partyLabel != null) {
                     Spacer(modifier = Modifier.width(8.dp))

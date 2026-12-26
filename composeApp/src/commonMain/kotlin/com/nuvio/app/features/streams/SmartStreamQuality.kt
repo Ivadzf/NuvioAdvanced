@@ -56,6 +56,8 @@ internal data class SmartStreamInfo(
     val isLowQuality: Boolean,
     val languages: SmartStreamLanguages = SmartStreamLanguages(emptySet(), multiAudio = false),
     val audioKind: SmartAudioKind = SmartAudioKind.UNKNOWN,
+    /** Declared language of a separate `behaviorHints.audioUrl` track; null = none/not declared. */
+    val externalAudioLanguage: String? = null,
     /** Linhas reais provadas pela sondagem (StreamQualityProbe); null = sem prova. */
     val verifiedLines: Int? = null,
     /**
@@ -165,7 +167,9 @@ internal object SmartStreamQuality {
         append(stream.title.orEmpty()).append('|')
         append(stream.description.orEmpty()).append('|')
         append(stream.debridCacheStatus?.state?.name.orEmpty()).append('|')
-        append(stream.behaviorHints.videoSize ?: -1L)
+        append(stream.behaviorHints.videoSize ?: -1L).append('|')
+        append(stream.behaviorHints.audioUrl.orEmpty()).append('|')
+        append(stream.behaviorHints.audioLanguage.orEmpty())
         stream.badges.forEach { append('|').append(it.name) }
     }
 
@@ -179,6 +183,20 @@ internal object SmartStreamQuality {
         }.joinToString(" ").lowercase()
         val text = raw.replace(separators, " ")
         val parsed = stream.clientResolve?.stream?.raw?.parsed
+        // KE #9: video + separate audio file is dual audio by construction,
+        // whatever the card text says. The declared audio language joins
+        // the language set; without a declaration no language is invented.
+        val externalAudioUrl = stream.externalAudioUrl
+        val externalAudioLanguage = stream.externalAudioLanguage
+        val readLanguages = SmartLanguageReader.read(raw, text, parsed?.languages.orEmpty())
+        val languages = if (externalAudioUrl == null) {
+            readLanguages
+        } else {
+            SmartStreamLanguages(
+                codes = readLanguages.codes + listOfNotNull(externalAudioLanguage),
+                multiAudio = true,
+            )
+        }
 
         return SmartStreamInfo(
             resolution = readResolution(text, parsed?.resolution),
@@ -189,8 +207,9 @@ internal object SmartStreamQuality {
             sizeBytes = stream.behaviorHints.videoSize?.takeIf { it > 0 } ?: readSize(raw),
             instant = readInstant(stream, raw),
             isLowQuality = lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text),
-            languages = SmartLanguageReader.read(raw, text, parsed?.languages.orEmpty()),
-            audioKind = readAudioKind(text),
+            languages = languages,
+            audioKind = if (externalAudioUrl != null) SmartAudioKind.DUAL else readAudioKind(text),
+            externalAudioLanguage = externalAudioLanguage,
         )
     }
 

@@ -67,6 +67,10 @@ object StreamParser {
                     filename = hintsObj?.string("filename"),
                     proxyHeaders = proxyHeaders,
                     clearKeys = hintsObj?.get("clearKeys").toStreamClearKeys(),
+                    // KE #9: optional separate audio; absent/invalid = current behaviour.
+                    audioUrl = hintsObj?.string("audioUrl")?.trim()?.takeIf { it.isNotEmpty() },
+                    audioLanguage = hintsObj?.string("audioLanguage")?.trim()?.takeIf { it.isNotEmpty() },
+                    audioTitle = hintsObj?.string("audioTitle")?.trim()?.takeIf { it.isNotEmpty() }?.take(120),
                 ),
             )
         }

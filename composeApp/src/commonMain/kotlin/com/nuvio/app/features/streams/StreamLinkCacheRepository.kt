@@ -35,6 +35,10 @@ data class CachedStreamLink(
     /** The season and episode the kept release was searched by, when the episode's own numbering differs. */
     val usenetSeason: Int? = null,
     val usenetEpisode: Int? = null,
+    /** KE #9: separate audio declared by the addon, kept so reuse-last-link stays dual. */
+    val audioUrl: String? = null,
+    val audioLanguage: String? = null,
+    val audioTitle: String? = null,
 )
 
 internal expect fun epochMs(): Long
@@ -89,6 +93,9 @@ object StreamLinkCacheRepository {
         publishedAt: Long? = null,
         usenetSeason: Int? = null,
         usenetEpisode: Int? = null,
+        audioUrl: String? = null,
+        audioLanguage: String? = null,
+        audioTitle: String? = null,
     ) {
         val entry = CachedStreamLink(
             url = url,
@@ -115,6 +122,9 @@ object StreamLinkCacheRepository {
             publishedAt = publishedAt,
             usenetSeason = usenetSeason,
             usenetEpisode = usenetEpisode,
+            audioUrl = audioUrl,
+            audioLanguage = audioLanguage,
+            audioTitle = audioTitle,
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
         StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload)

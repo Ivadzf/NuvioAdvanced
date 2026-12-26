@@ -71,7 +71,11 @@ internal fun PlayerScreenRuntime.playReplacementSource(
     activeTorrentFilename = null
     activeTorrentTrackers = emptyList()
     p2pResolvedSourceUrl = null
-    if (!keepExternalAudio) {
+    // KE #9: a substituta com áudio separado próprio usa o dela; sem ele,
+    // mantém o áudio externo anterior quando quem chamou pediu pra manter.
+    if (stream.externalAudioUrl != null) {
+        applyStreamExternalAudio(stream)
+    } else if (!keepExternalAudio) {
         activeSourceAudioUrl = null
         activeAudioStreamLabel = null
         sourceFallbackKeptExternalAudioForUrl = null
@@ -374,7 +378,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(
                         "error=${redactFallbackError(message)}",
                 )
                 playReplacementSource(playable, url, videoId, keepExternalAudio = keepAudio)
-                if (keepAudio) sourceFallbackKeptExternalAudioForUrl = url
+                if (activeSourceAudioUrl != null) sourceFallbackKeptExternalAudioForUrl = url
                 swapped = true
                 val toastRes = if (kind == SourceFallbackErrorKind.DEVICE_CODEC) {
                     Res.string.player_source_fallback_switched_codec

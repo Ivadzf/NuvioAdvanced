@@ -319,4 +319,78 @@ class StreamParserTest {
         assertEquals(null, stream.youTubeIdToResolve)
         assertEquals("https://example.com/video.mp4", stream.playableDirectUrl)
     }
+
+    @Test
+    fun `parse keeps separate audio hints and reads as dual with declared language`() {
+        val stream = StreamParser.parse(
+            payload =
+                """
+                {
+                  "streams": [
+                    {
+                      "url": "https://example.com/video-1080p.mp4",
+                      "name": "1080p Original",
+                      "behaviorHints": {
+                        "audioUrl": "https://example.com/audio-pt.m4a",
+                        "audioLanguage": "pt-BR",
+                        "audioTitle": "Portuguese (Brazil)"
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            addonName = "Addon",
+            addonId = "addon.id",
+        ).single()
+
+        assertEquals("https://example.com/audio-pt.m4a", stream.externalAudioUrl)
+        assertEquals("pt", stream.externalAudioLanguage)
+        assertEquals("Portuguese (Brazil)", stream.externalAudioLabel)
+        val info = SmartStreamQuality.read(stream)
+        assertEquals(SmartAudioKind.DUAL, info.audioKind)
+        assertTrue(info.languages.multiAudio)
+        assertTrue("pt" in info.languages.codes)
+        assertEquals("pt", info.externalAudioLanguage)
+    }
+
+    @Test
+    fun `separate audio without declared language invents no language`() {
+        val stream = StreamParser.parse(
+            payload =
+                """{"streams":[{"url":"https://example.com/v.mp4","name":"1080p","behaviorHints":{"audioUrl":"https://example.com/a.m4a"}}]}""",
+            addonName = "Addon",
+            addonId = "addon.id",
+        ).single()
+
+        assertEquals("https://example.com/a.m4a", stream.externalAudioUrl)
+        assertEquals(null, stream.externalAudioLanguage)
+        val info = SmartStreamQuality.read(stream)
+        assertEquals(SmartAudioKind.DUAL, info.audioKind)
+        assertTrue(info.languages.multiAudio)
+        assertTrue(info.languages.codes.isEmpty())
+    }
+
+    @Test
+    fun `invalid separate audio hints are ignored`() {
+        val streams = StreamParser.parse(
+            payload =
+                """
+                {"streams":[
+                  {"url":"https://example.com/v.mp4","behaviorHints":{"audioUrl":"not a url"}},
+                  {"url":"https://example.com/v.mp4","behaviorHints":{"audioUrl":"https://example.com/v.mp4"}},
+                  {"url":"https://example.com/v.mp4","behaviorHints":{"audioUrl":"ftp://example.com/a.m4a"}},
+                  {"url":"https://example.com/v.mp4"}
+                ]}
+                """.trimIndent(),
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        assertEquals(4, streams.size)
+        streams.forEach { stream ->
+            assertEquals(null, stream.externalAudioUrl)
+            assertEquals(null, stream.externalAudioLanguage)
+            assertEquals(null, stream.externalAudioLabel)
+        }
+    }
 }

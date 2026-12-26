@@ -278,6 +278,9 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
         bingeGroup = stream.behaviorHints.bingeGroup,
         addonLogo = stream.addonLogo,
         streamDescription = stream.streamSubtitle,
+        audioUrl = stream.behaviorHints.audioUrl,
+        audioLanguage = stream.behaviorHints.audioLanguage,
+        audioTitle = stream.behaviorHints.audioTitle,
     )
 }
 
@@ -306,8 +309,7 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     )
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
-    activeSourceAudioUrl = null
-    activeAudioStreamLabel = null
+    applyStreamExternalAudio(stream)
     activeSourceHeaders = emptyMap()
     activeSourceResponseHeaders = emptyMap()
     activeStreamType = null
@@ -372,8 +374,7 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     activeSourceUrl = p2pSentinelUrl(infoHash, stream.p2pFileIdx)
     // A torrent is never an auto-selected source here, so the episode has nothing to fall back from.
     restartSourceFallback(activeSourceUrl, autoSelection = null)
-    activeSourceAudioUrl = null
-    activeAudioStreamLabel = null
+    applyStreamExternalAudio(stream)
     activeSourceHeaders = emptyMap()
     activeSourceResponseHeaders = emptyMap()
     activeStreamType = null
@@ -577,8 +578,7 @@ internal fun PlayerScreenRuntime.switchToSource(
     }
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
-    activeSourceAudioUrl = null
-    activeAudioStreamLabel = null
+    applyStreamExternalAudio(stream)
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
@@ -606,6 +606,16 @@ internal fun PlayerScreenRuntime.switchToSource(
             "requestHeaders=${InAppLogger.headerKeys(activeSourceHeaders)} " +
             "responseOverrides=${InAppLogger.headerKeys(activeSourceResponseHeaders)}",
     )
+}
+
+/**
+ * KE #9: áudio separado declarado pela própria fonte (`behaviorHints.audioUrl`)
+ * entra sozinho ao trocar pra ela, pelo mesmo motor do áudio de outra fonte.
+ * Sem declaração válida, limpa o áudio externo anterior (comportamento atual).
+ */
+internal fun PlayerScreenRuntime.applyStreamExternalAudio(stream: StreamItem) {
+    activeSourceAudioUrl = stream.externalAudioUrl
+    activeAudioStreamLabel = stream.externalAudioLabel
 }
 
 /**
@@ -735,8 +745,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     externalSubtitles = stream.externalSubtitles
     activeSourceUrl = url
     restartSourceFallback(url, autoSelection)
-    activeSourceAudioUrl = null
-    activeAudioStreamLabel = null
+    applyStreamExternalAudio(stream)
     activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
     activeSourceResponseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response)
     activeStreamType = stream.streamType
@@ -1024,6 +1033,9 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
         addonLogo = stream.addonLogo,
         streamDescription = stream.streamSubtitle,
         clearKeys = stream.behaviorHints.clearKeys,
+        audioUrl = stream.behaviorHints.audioUrl,
+        audioLanguage = stream.behaviorHints.audioLanguage,
+        audioTitle = stream.behaviorHints.audioTitle,
     )
 }
 

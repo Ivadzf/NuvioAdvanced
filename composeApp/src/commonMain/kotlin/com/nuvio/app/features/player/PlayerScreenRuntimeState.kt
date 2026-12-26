@@ -153,7 +153,10 @@ internal class PlayerScreenRuntime(
     var selectedPlayerQualityId by mutableStateOf<String?>(null)
     var activeSourceAudioUrl by mutableStateOf(sourceAudioUrl)
     // Lote 4: nome da fonte que fornece o áudio externo (só exibido com activeSourceAudioUrl).
-    var activeAudioStreamLabel by mutableStateOf<String?>(null)
+    // KE #9: na abertura, o rótulo vem do áudio declarado pela própria fonte.
+    var activeAudioStreamLabel by mutableStateOf(
+        if (sourceAudioUrl == null) null else args.stream?.externalAudioLabel,
+    )
     // Frente 2 JOTV: sincronia automática do som de outra fonte. Job em
     // andamento + geração p/ cancelar quando troca fonte/episódio/áudio.
     var externalAudioAutoSyncJob: Job? = null

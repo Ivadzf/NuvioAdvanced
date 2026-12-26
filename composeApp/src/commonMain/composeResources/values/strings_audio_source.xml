@@ -11,4 +11,6 @@
     <string name="player_audio_source_sync_done">Audio sync fixed on its own (%1$s)</string>
     <string name="player_audio_source_sync_already">Audio was already in sync</string>
     <string name="player_audio_source_sync_failed">Could not sync the audio on its own</string>
+    <string name="streams_dual_audio">Dual audio</string>
+    <string name="streams_dual_audio_language">Dual audio · %1$s</string>
 </resources>

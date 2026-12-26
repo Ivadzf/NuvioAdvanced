@@ -73,6 +73,31 @@ data class StreamItem(
     val playableDirectUrl: String?
         get() = directPlaybackUrl?.takeIf { !it.isMagnetLink() && !it.isTorrentSchemeUrl() }
 
+    /**
+     * KE #9: separate audio track the addon declared in
+     * `behaviorHints.audioUrl`, validated for direct playback. Null when
+     * absent/invalid (or the same as the video URL): the stream then plays
+     * exactly as before, with its own embedded audio.
+     */
+    val externalAudioUrl: String?
+        get() = validatedExternalAudioUrl(behaviorHints.audioUrl, playableDirectUrl ?: url)
+
+    /** Declared language of [externalAudioUrl] as a short code (`pt`, `en`); null = not declared. */
+    val externalAudioLanguage: String?
+        get() = if (externalAudioUrl == null) {
+            null
+        } else {
+            SmartLanguageReader.normalizeCode(behaviorHints.audioLanguage)
+        }
+
+    /** Name shown for the separate audio in the player; null when there is none. */
+    val externalAudioLabel: String?
+        get() = if (externalAudioUrl == null) {
+            null
+        } else {
+            behaviorHints.audioTitle?.trim()?.takeIf { it.isNotEmpty() } ?: addonName
+        }
+
     val externalOpenUrl: String?
         get() = externalUrl
             ?.trim()
@@ -243,7 +268,43 @@ data class StreamBehaviorHints(
     val proxyHeaders: StreamProxyHeaders? = null,
     // ClearKey DRM pairs as `kid:key,kid:key` (hex), see [toStreamClearKeys].
     val clearKeys: String? = null,
+    /**
+     * KE #9: URL of a separate audio track for this stream's video (dual
+     * audio split across two files). Optional and additive: clients that
+     * do not know it ignore it and play the video as-is. When present and
+     * valid, the player merges it automatically (ExoPlayer merging source,
+     * mpv `audio-add`) and the card/ordering treat the stream as dual.
+     * The stream's [proxyHeaders] apply to the audio request too.
+     */
+    val audioUrl: String? = null,
+    /**
+     * Language of [audioUrl] as declared by the addon (`pt`, `pt-BR`,
+     * `por`, `en`, ...). Optional: without it the card says only "Dual
+     * audio" and no Portuguese audio is assumed.
+     */
+    val audioLanguage: String? = null,
+    /** Display name for the separate audio track, e.g. "Portuguese (Brazil)". Optional. */
+    val audioTitle: String? = null,
 )
+
+/**
+ * Validates a declared separate-audio URL for direct playback: only
+ * http(s) URLs with a host, never the video URL itself. Anything else is
+ * treated as "no separate audio" so a bad hint cannot break playback.
+ */
+fun validatedExternalAudioUrl(rawAudioUrl: String?, videoUrl: String?): String? {
+    val audioUrl = rawAudioUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (audioUrl.any { it.isWhitespace() }) return null
+    val scheme = when {
+        audioUrl.startsWith("https://", ignoreCase = true) -> "https://"
+        audioUrl.startsWith("http://", ignoreCase = true) -> "http://"
+        else -> return null
+    }
+    val host = audioUrl.substring(scheme.length).substringBefore('/').substringBefore('?')
+    if (host.isBlank()) return null
+    if (audioUrl == videoUrl?.trim()) return null
+    return audioUrl
+}
 
 data class StreamProxyHeaders(
     val request: Map<String, String>? = null,

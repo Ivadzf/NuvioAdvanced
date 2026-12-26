@@ -11,4 +11,6 @@
     <string name="player_audio_source_sync_done">Sincronia do som acertada sozinha (%1$s)</string>
     <string name="player_audio_source_sync_already">Os dois já estavam juntos</string>
     <string name="player_audio_source_sync_failed">Não consegui acertar a sincronia do som sozinho</string>
+    <string name="streams_dual_audio">Dual Áudio</string>
+    <string name="streams_dual_audio_language">Dual Áudio · %1$s</string>
 </resources>

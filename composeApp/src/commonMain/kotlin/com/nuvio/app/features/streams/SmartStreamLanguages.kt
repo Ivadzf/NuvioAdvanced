@@ -17,7 +17,7 @@ internal object SmartLanguageReader {
         add("es", "spa", "spanish", "espanol", "español", "castellano", "latino")
         add("fr", "fre", "fra", "french", "francais", "français", "vff", "vfq", "truefrench")
         add("de", "ger", "deu", "german", "deutsch")
-        add("pt", "por", "portuguese", "portugues", "português", "dublado")
+        add("pt", "por", "pob", "portuguese", "portugues", "português", "dublado")
         add("id", "ind", "indonesian", "indonesia")
         add("ja", "jpn", "japanese")
         add("ko", "kor", "korean")
@@ -68,6 +68,20 @@ internal object SmartLanguageReader {
         tokens.forEach { token -> tokenCodes[token]?.let(codes::add) }
         val multi = tokens.any { it in multiTokens }
         return SmartStreamLanguages(codes = codes, multiAudio = multi)
+    }
+
+    /**
+     * Normalizes a declared language (`pt-BR`, `por`, `pob`, `English`) to
+     * the short code used everywhere else (`pt`, `en`). Null when the
+     * declaration is missing or not a recognizable language: callers must
+     * not invent a language from it.
+     */
+    fun normalizeCode(raw: String?): String? {
+        val key = raw?.trim()?.lowercase()?.replace('_', '-')?.substringBefore('-')
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        return tokenCodes[key] ?: key.takeIf { code ->
+            code.length == 2 && code.all { it in 'a'..'z' }
+        }
     }
 
     fun preferredLanguages(): List<String> {
