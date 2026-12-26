@@ -30,4 +30,5 @@
     <string name="smart_streams_wait_first_good_description">Reproduz assim que aparece uma fonte boa o suficiente para este aparelho</string>
     <string name="smart_streams_custom_reset">Repor ordenação e espera</string>
     <string name="smart_streams_drag_handle">Arrastar para reordenar %1$s</string>
+    <string name="smart_streams_precise_probe_cancel">Parar medição</string>
 </resources>

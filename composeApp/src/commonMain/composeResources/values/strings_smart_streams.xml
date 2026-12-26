@@ -121,4 +121,5 @@
     <string name="smart_streams_wait_first_good_description">Play as soon as a stream that is good enough for this device appears</string>
     <string name="smart_streams_custom_reset">Reset sorting and wait</string>
     <string name="smart_streams_drag_handle">Drag to reorder %1$s</string>
+    <string name="smart_streams_precise_probe_cancel">Stop measuring</string>
 </resources>

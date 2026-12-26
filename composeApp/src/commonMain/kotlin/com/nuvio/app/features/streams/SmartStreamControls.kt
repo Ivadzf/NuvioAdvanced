@@ -91,6 +91,10 @@ internal data class SmartStreamsState(
     val device: SmartDeviceProfile,
     /** Addons com fonte neste titulo, pros chips de ocultar manual. */
     val addonNames: List<String> = emptyList(),
+    /** Sondagem precisa em andamento na lista (respondidas de total). */
+    val preciseProbeProgress: PreciseProbeProgress? = null,
+    /** Para de esperar a sondagem precisa; a lista fica como está. */
+    val onCancelPreciseProbe: () -> Unit = {},
 )
 
 private const val SmartStreamsLoadingDebounceMs = 150L
@@ -111,9 +115,12 @@ internal fun rememberSmartStreams(
     // Qualidade real (Lote 3): conforme as sondagens voltam, recomputa com
     // debounce curto pra lista não pular a cada resposta.
     val probeResults by StreamQualityProbe.results.collectAsStateWithLifecycle()
+    // Bitrate medido chegando sem mudar linhas também reordena (sondagem
+    // precisa: 1080p de bitrate péssimo cai).
+    val probeBitrates by StreamQualityProbe.bitrates.collectAsStateWithLifecycle()
     val computed by produceState<Pair<String?, SmartStreamsResult>?>(
         initialValue = null,
-        listState, allState, settings, device, debridEnabled, isEpisode, probeResults,
+        listState, allState, settings, device, debridEnabled, isEpisode, probeResults, probeBitrates,
     ) {
         if (allState.isAnyLoading) delay(SmartStreamsLoadingDebounceMs)
         if (probeResults.isNotEmpty()) delay(200)
@@ -144,6 +151,47 @@ internal fun rememberSmartStreams(
         }
         StreamQualityProbe.enqueue(ordered)
     }
+    // Sondagem precisa também na lista (pedido do Davi, 2026-12-26):
+    // mesmo interruptor do autoplay, sem conceito duplicado. Mede as
+    // primeiras candidatas (teto de fontes/tempo da sondagem precisa)
+    // com progresso cancelável; a lista não trava — reordena conforme
+    // as medições voltam, pelo cache da sondagem.
+    var preciseProgress by remember { mutableStateOf<PreciseProbeProgress?>(null) }
+    var preciseCancelled by remember { mutableStateOf(false) }
+    val currentResult by rememberUpdatedState(result)
+    val preciseCancelledNow by rememberUpdatedState(preciseCancelled)
+    LaunchedEffect(settings.preciseProbeBeforeAutoPlay, allState.groups) {
+        if (!settings.preciseProbeBeforeAutoPlay) {
+            preciseProgress = null
+            return@LaunchedEffect
+        }
+        // Espera a primeira ordenação pra sondar o topo de verdade.
+        var waitedMs = 0L
+        while (currentResult == null && waitedMs < 3_000L) {
+            delay(100L)
+            waitedMs += 100L
+        }
+        val ordered = buildList {
+            currentResult?.best?.stream?.let { add(it) }
+            addAll(currentResult?.sortedStreams.orEmpty())
+            addAll(allState.groups.flatMap { it.streams })
+        }
+        val candidates = preciseProbeCandidates(ordered, StreamQualityProbe::isProbeable)
+        if (candidates.isEmpty()) {
+            preciseProgress = null
+            return@LaunchedEffect
+        }
+        preciseCancelled = false
+        StreamQualityProbe.probePrecisely(
+            streams = candidates,
+            timeoutMs = PRECISE_PROBE_TIMEOUT_MS,
+            onProgress = { done, total ->
+                preciseProgress = if (done >= total) null else PreciseProbeProgress(done, total)
+            },
+            isCancelled = { preciseCancelledNow },
+        )
+        preciseProgress = null
+    }
     val addonNames = remember(allState.groups) {
         allState.groups
             .filter { it.streams.isNotEmpty() }
@@ -151,7 +199,14 @@ internal fun rememberSmartStreams(
             .filter { it.isNotEmpty() }
             .distinct()
     }
-    return SmartStreamsState(result, settings, device, addonNames)
+    return SmartStreamsState(
+        result = result,
+        settings = settings,
+        device = device,
+        addonNames = addonNames,
+        preciseProbeProgress = preciseProgress,
+        onCancelPreciseProbe = { preciseCancelled = true },
+    )
 }
 
 private fun updateFilters(transform: (SmartStreamFilters) -> SmartStreamFilters) {
@@ -354,6 +409,34 @@ internal fun SmartStreamControls(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { clearAllStreamFilters() }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        state.preciseProbeProgress?.let { progress ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        Res.string.precise_probe_progress,
+                        progress.doneSources,
+                        progress.totalSources,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(Res.string.smart_streams_precise_probe_cancel),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { state.onCancelPreciseProbe() }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                 )
             }
@@ -815,6 +898,18 @@ private fun SmartSortSheet(state: SmartStreamsState, onDismiss: () -> Unit) {
                 subtitle = stringResource(Res.string.smart_streams_verify_quality_description),
                 checked = state.settings.verifyRealQuality,
                 onCheckedChange = { checked -> SmartStreamSettingsRepository.update { it.copy(verifyRealQuality = checked) } },
+            )
+            GroupDivider()
+            // Mesmo interruptor da sondagem precisa do autoplay
+            // (Configurações → Reprodução): ligado, mede as primeiras
+            // fontes aqui na lista também e reordena pelo bitrate real.
+            SwitchRow(
+                title = stringResource(Res.string.precise_probe_title),
+                subtitle = stringResource(Res.string.precise_probe_description),
+                checked = state.settings.preciseProbeBeforeAutoPlay,
+                onCheckedChange = { checked ->
+                    SmartStreamSettingsRepository.update { it.copy(preciseProbeBeforeAutoPlay = checked) }
+                },
             )
             GroupDivider()
             SwitchRow(
