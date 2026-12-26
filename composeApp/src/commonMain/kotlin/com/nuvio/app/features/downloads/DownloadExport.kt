@@ -85,9 +85,7 @@ internal fun DownloadItem.exportFileName(): String {
     return "$cleanBase.${exportExtension()}"
 }
 
-private fun StringBuilder.appendEpisodeCode(seasonNumber, episodeNumber) {
-    val season = seasonNumber
-    val episode = episodeNumber
+private fun StringBuilder.appendEpisodeCode(season: Int?, episode: Int?) {
     if (season != null && episode != null) {
         append(" S")
         append(season.toString().padStart(2, '0'))
