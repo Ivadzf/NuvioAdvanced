@@ -38,6 +38,15 @@ internal expect object LiveTvStorage {
     fun saveSportsFollowedTeamsBlob(blob: String)
     fun loadVodSourcesBlob(): String?
     fun saveVodSourcesBlob(blob: String)
+    // Organizador de canais, som por canal e regras de gravacao:
+    // do perfil (chave com perfil, como favoritos), nao copiam na
+    // copia de configuracao entre perfis.
+    fun loadChannelOrganizerBlob(): String?
+    fun saveChannelOrganizerBlob(blob: String)
+    fun loadChannelSoundBlob(): String?
+    fun saveChannelSoundBlob(blob: String)
+    fun loadRecordingRulesBlob(): String?
+    fun saveRecordingRulesBlob(blob: String)
 
     // Frente 4: copiar a configuracao de TV ao vivo de outro perfil para
     // o perfil ativo. So fontes/guia/interruptores (listas abaixo);

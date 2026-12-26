@@ -27,6 +27,15 @@ internal data class AppliedAudioPreferences(
 internal fun PlayerScreenRuntime.applyPreferredAudioTrack(targets: List<String>) {
     if (isUserExplicitAudioSelection) return
     val controller = playerController ?: return
+    // Som por canal: faixa guardada p/ este canal vence o idioma geral.
+    val channelAudioIndex = preferredLiveChannelAudioIndex(audioTracks)
+    if (channelAudioIndex != null) {
+        controller.selectAudioTrack(channelAudioIndex)
+        selectedAudioIndex = channelAudioIndex
+        isUserExplicitAudioSelection = true
+        preferredAudioSelectionApplied = true
+        return
+    }
     val preferences = AppliedAudioPreferences(
         controller = controller,
         languages = targets,

@@ -24,6 +24,9 @@ actual object LiveTvStorage {
     private const val programRemindersBlobKey = "program_reminders_blob"
     private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
     private const val vodSourcesBlobKey = "vod_sources_blob"
+    private const val channelOrganizerBlobKey = "channel_organizer_blob"
+    private const val channelSoundBlobKey = "channel_sound_blob"
+    private const val recordingRulesBlobKey = "recording_rules_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -225,6 +228,36 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(vodSourcesBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelOrganizerBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelOrganizerBlobKey), null)
+
+    actual fun saveChannelOrganizerBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelOrganizerBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadChannelSoundBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(channelSoundBlobKey), null)
+
+    actual fun saveChannelSoundBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(channelSoundBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadRecordingRulesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(recordingRulesBlobKey), null)
+
+    actual fun saveRecordingRulesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(recordingRulesBlobKey), blob)
             ?.apply()
     }
 

@@ -64,7 +64,9 @@ import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvEpgProgram
 import com.nuvio.app.features.livetv.LiveTvEpgProgressBar
+import com.nuvio.app.features.livetv.LiveTvChannelOrganizerState
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.sortLiveTvChannelsByNumber
 import com.nuvio.app.features.livetv.currentProgram
 import com.nuvio.app.features.livetv.formatLiveTvEpgTime
 import com.nuvio.app.features.livetv.nextProgram
@@ -139,6 +141,7 @@ fun PlayerLiveChannelsPanel(
         selectedCategoryName,
         searchQuery,
         uncategorizedLabel,
+        liveTvUiState.channelOrganizer,
     ) {
         filterPlayerLiveChannels(
             channels = channels,
@@ -147,6 +150,7 @@ fun PlayerLiveChannelsPanel(
             selectedCategoryName = selectedCategoryName,
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
+            organizer = liveTvUiState.channelOrganizer,
         )
     }
 
@@ -706,9 +710,10 @@ private fun filterPlayerLiveChannels(
     selectedCategoryName: String?,
     searchQuery: String,
     uncategorizedGroupName: String,
+    organizer: LiveTvChannelOrganizerState = LiveTvChannelOrganizerState(),
 ): List<LiveTvChannel> {
     val normalizedQuery = searchQuery.trim().lowercase()
-    return channels
+    val filtered = channels
         .asSequence()
         .filter { channel ->
             when (filterMode) {
@@ -724,8 +729,12 @@ private fun filterPlayerLiveChannels(
                 playerLiveChannelCategoryName(channel, uncategorizedGroupName).lowercase().contains(normalizedQuery) ||
                 channel.playlistName.orEmpty().lowercase().contains(normalizedQuery)
         }
-        .sortedBy { it.name.lowercase() }
         .toList()
+    return sortLiveTvChannelsByNumber(
+        channels = filtered,
+        organizer = organizer,
+        fallback = compareBy<LiveTvChannel> { it.name.lowercase() },
+    )
 }
 
 private fun playerLiveChannelCategoryName(

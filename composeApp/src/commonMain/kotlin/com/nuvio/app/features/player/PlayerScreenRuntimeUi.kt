@@ -70,6 +70,7 @@ import com.nuvio.app.features.ratings.rememberUserRating
 import com.nuvio.app.features.ratings.toUserRatingTarget
 import com.nuvio.app.features.tracking.TrackingRatingTarget
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.applyLiveTvChannelOrganization
 import com.nuvio.app.features.livetv.currentProgram
 import com.nuvio.app.features.livetv.rememberLiveTvEpgNowMillis
 import nuvio.composeapp.generated.resources.*
@@ -802,6 +803,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     LaunchedEffect(isLiveTvPlayback) {
         if (isLiveTvPlayback) LiveTvRepository.ensureChannelsLoaded()
     }
+    LiveChannelSoundEffects()
     val liveTvEpgState by LiveTvRepository.uiState.collectAsStateWithLifecycle()
     val liveTvNowProgramTitle = if (isLiveTvPlayback) {
         activeVideoId?.let { channelId -> liveTvEpgState.epgPrograms[channelId] }
@@ -1617,7 +1619,11 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             controlsVisible = true
         },
         showLiveChannelsPanel = showLiveChannelsPanel,
-        liveTvChannels = liveTvUiState.channels,
+        liveTvChannels = applyLiveTvChannelOrganization(
+            channels = liveTvUiState.channels,
+            organizer = liveTvUiState.channelOrganizer,
+            showHidden = false,
+        ),
         activeLiveChannelId = activeVideoId,
         onLiveChannelSelected = { channel -> onLiveChannelSelectedFromPanel(channel) },
         onLiveChannelsPanelDismissed = {

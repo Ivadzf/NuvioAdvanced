@@ -80,6 +80,12 @@ object LiveTvRepository {
             isAddonChannelsEnabled = LiveTvStorage.loadAddonChannelsEnabled() ?: true,
             isGroupDuplicatesEnabled = LiveTvStorage.loadGroupDuplicatesEnabled() ?: true,
             vodSources = decodeLiveTvVodSources(LiveTvStorage.loadVodSourcesBlob().orEmpty()),
+            channelOrganizer = decodeLiveTvChannelOrganizer(
+                LiveTvStorage.loadChannelOrganizerBlob().orEmpty(),
+            ),
+            channelSound = decodeLiveTvChannelSound(
+                LiveTvStorage.loadChannelSoundBlob().orEmpty(),
+            ),
         )
         publishNavigationVisibility()
     }
@@ -404,6 +410,31 @@ object LiveTvRepository {
         ensureLoaded()
         ensureChannelsLoaded()
         return true
+    }
+
+    /**
+     * Troca de perfil: fontes, favoritos, organizador e som sao do
+     * perfil (chave com perfil); recarrega do zero p/ nada do perfil
+     * anterior vazar p/ o novo.
+     */
+    fun onProfileChanged() {
+        val channelsWereRequested = channelsRequested
+        refreshJob?.cancel()
+        epgJob?.cancel()
+        addonChannelsJob?.cancel()
+        hasLoaded = false
+        channelsRequested = false
+        channelsSignature = null
+        playlistChannelsRaw = emptyList()
+        addonChannels = emptyList()
+        addonChannelsLoadedAtMs = 0L
+        addonCatalogSignatureLoaded = null
+        detectedEpgUrls = emptyList()
+        restoredEpg = null
+        epgGuideCache.clear()
+        LiveTvOnDemandRepository.resetAll()
+        ensureLoaded()
+        if (channelsWereRequested) ensureChannelsLoaded()
     }
 
     fun setAddonChannelsEnabled(enabled: Boolean) {
@@ -1014,6 +1045,105 @@ object LiveTvRepository {
         ensureLoaded()
         LiveTvStorage.saveRecentChannelIdsBlob("")
         _uiState.value = _uiState.value.copy(recentChannelIds = emptyList())
+    }
+
+    // Organizador de canais (Frente 4) --------------------------------
+    // Ocultar/numero/categoria propria por perfil. Favorito, recente
+    // e lembrete nao sao tocados: canal oculto so sai do guia/lista/
+    // busca e volta como estava ao mostrar de novo.
+
+    fun setChannelHidden(channel: LiveTvChannel, hidden: Boolean) {
+        updateChannelOrganization(channel) { entry -> entry.copy(isHidden = hidden) }
+    }
+
+    fun setChannelNumber(channel: LiveTvChannel, number: Int?) {
+        updateChannelOrganization(channel) { entry ->
+            entry.copy(number = number?.takeIf { it > 0 })
+        }
+    }
+
+    fun setChannelCustomCategory(channel: LiveTvChannel, categoryId: String?) {
+        updateChannelOrganization(channel) { entry -> entry.copy(categoryId = categoryId) }
+    }
+
+    fun createCustomCategory(name: String): LiveTvCustomCategory? {
+        ensureLoaded()
+        val before = _uiState.value.channelOrganizer
+        val after = before.withCategory(
+            name = name,
+            nowMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        if (after == before) {
+            return before.categories.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+        }
+        persistChannelOrganizer(after)
+        return after.categories.lastOrNull()
+    }
+
+    fun renameCustomCategory(categoryId: String, name: String) {
+        ensureLoaded()
+        persistChannelOrganizer(
+            _uiState.value.channelOrganizer.withRenamedCategory(categoryId, name),
+        )
+    }
+
+    fun deleteCustomCategory(categoryId: String) {
+        ensureLoaded()
+        persistChannelOrganizer(
+            _uiState.value.channelOrganizer.withoutCategory(categoryId),
+        )
+    }
+
+    private fun updateChannelOrganization(
+        channel: LiveTvChannel,
+        update: (LiveTvChannelOrganization) -> LiveTvChannelOrganization,
+    ) {
+        ensureLoaded()
+        persistChannelOrganizer(_uiState.value.channelOrganizer.withEntry(channel, update))
+    }
+
+    private fun persistChannelOrganizer(state: LiveTvChannelOrganizerState) {
+        LiveTvStorage.saveChannelOrganizerBlob(encodeLiveTvChannelOrganizer(state))
+        _uiState.value = _uiState.value.copy(channelOrganizer = state)
+    }
+
+    // Som por canal (Frente 6) ----------------------------------------
+    // Volume inicial e faixa de audio preferida por perfil; sem
+    // ajuste, o som e o atual (volume do aparelho + idioma geral).
+
+    fun setChannelVolumePercent(channel: LiveTvChannel, volumePercent: Int?) {
+        updateChannelSound(channel) { entry ->
+            entry.copy(volumePercent = volumePercent?.coerceIn(0, 200))
+        }
+    }
+
+    fun setChannelAudioPreference(
+        channel: LiveTvChannel,
+        audioLanguage: String?,
+        audioLabel: String?,
+        audioTrackId: String?,
+    ) {
+        updateChannelSound(channel) { entry ->
+            entry.copy(
+                audioLanguage = audioLanguage?.trim()?.takeIf(String::isNotBlank),
+                audioLabel = audioLabel?.trim()?.takeIf(String::isNotBlank),
+                audioTrackId = audioTrackId?.trim()?.takeIf(String::isNotBlank),
+            )
+        }
+    }
+
+    fun clearChannelAudioPreference(channel: LiveTvChannel) {
+        setChannelAudioPreference(channel, null, null, null)
+    }
+
+    private fun updateChannelSound(
+        channel: LiveTvChannel,
+        update: (LiveTvChannelSound) -> LiveTvChannelSound,
+    ) {
+        ensureLoaded()
+        val state = _uiState.value.channelSound.withEntry(channel, update)
+        LiveTvStorage.saveChannelSoundBlob(encodeLiveTvChannelSound(state))
+        _uiState.value = _uiState.value.copy(channelSound = state)
     }
 
     private fun loadRecentChannelIds(): List<String> =

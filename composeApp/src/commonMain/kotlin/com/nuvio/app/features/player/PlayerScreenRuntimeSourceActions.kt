@@ -13,6 +13,7 @@ import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.livetv.LiveTvChannel
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.applyLiveTvChannelOrganization
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.servers.ServerPlayback
@@ -415,7 +416,13 @@ internal fun PlayerScreenRuntime.switchToLiveChannel(
 /** Sobe ([delta] > 0) ou desce de canal na ordem da lista/grupo atual. */
 internal fun PlayerScreenRuntime.zapLiveChannel(delta: Int) {
     if (!isLiveTvPlayback) return
-    val channels = liveTvUiState.channels
+    // Organizador vale no zap: oculto nao entra, categoria propria
+    // e o grupo; a ordem capturada ja vem numerada da lista/guia.
+    val channels = applyLiveTvChannelOrganization(
+        channels = liveTvUiState.channels,
+        organizer = liveTvUiState.channelOrganizer,
+        showHidden = false,
+    )
     if (channels.size < 2) return
     val order = liveZapOrder(channels, activeVideoId, liveZapChannelIds)
     val target = liveZapTarget(order, activeVideoId, delta) ?: return

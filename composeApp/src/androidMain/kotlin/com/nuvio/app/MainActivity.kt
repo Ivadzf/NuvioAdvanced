@@ -45,6 +45,7 @@ import com.nuvio.app.features.membership.MemberAssetStorage
 import com.nuvio.app.features.calendar.CalendarStorage
 import com.nuvio.app.features.library.LibraryStorage
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.livetv.LiveTvRecordingRulePlatform
 import com.nuvio.app.features.livetv.LiveTvReminderPlatform
 import com.nuvio.app.features.livetv.LiveTvStorage
 import com.nuvio.app.features.details.MetaScreenSettingsStorage
@@ -232,6 +233,7 @@ open class MainActivity : AppCompatActivity() {
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.bindActivity(this)
         LiveTvReminderPlatform.initialize(applicationContext)
+        LiveTvRecordingRulePlatform.initialize(applicationContext)
         LiveTvReminderPlatform.bindActivity(this)
         splashScreen.setKeepOnScreenCondition { !contentReady }
         splashScreen.setOnExitAnimationListener {

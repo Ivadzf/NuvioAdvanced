@@ -2,7 +2,9 @@ package com.nuvio.app.features.livetv
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +121,9 @@ internal fun LazyListScope.liveTvGuideRows(
     nowMillis: Long,
     onChannelClick: (LiveTvChannel) -> Unit,
     onProgramClick: (LiveTvChannel, LiveTvEpgProgram) -> Unit,
+    channelNumbers: Map<String, Int> = emptyMap(),
+    hiddenChannelIds: Set<String> = emptySet(),
+    onChannelLongClick: (LiveTvChannel) -> Unit = {},
 ) {
     items(channels, key = { "guide:${it.id}" }) { channel ->
         LiveTvGuideRow(
@@ -127,12 +132,16 @@ internal fun LazyListScope.liveTvGuideRows(
             scrollState = scrollState,
             windowStart = windowStart,
             nowMillis = nowMillis,
+            channelNumber = channelNumbers[channel.id],
+            isHidden = channel.id in hiddenChannelIds,
             onChannelClick = { onChannelClick(channel) },
+            onChannelLongClick = { onChannelLongClick(channel) },
             onProgramClick = { program -> onProgramClick(channel, program) },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveTvGuideRow(
     channel: LiveTvChannel,
@@ -140,7 +149,10 @@ private fun LiveTvGuideRow(
     scrollState: ScrollState,
     windowStart: Long,
     nowMillis: Long,
+    channelNumber: Int? = null,
+    isHidden: Boolean = false,
     onChannelClick: () -> Unit,
+    onChannelLongClick: () -> Unit = {},
     onProgramClick: (LiveTvEpgProgram) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -156,7 +168,10 @@ private fun LiveTvGuideRow(
                 .width(LiveTvGuideChannelColumnWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(onClick = onChannelClick)
+                .combinedClickable(
+                    onClick = onChannelClick,
+                    onLongClick = onChannelLongClick,
+                )
                 .padding(end = 6.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -187,9 +202,12 @@ private fun LiveTvGuideRow(
                 }
             }
             Text(
-                text = channel.name,
+                text = listOfNotNull(
+                    channelNumber?.toString(),
+                    channel.name,
+                ).joinToString(separator = " · "),
                 style = MaterialTheme.typography.labelSmall,
-                color = tokens.colors.textSecondary,
+                color = if (isHidden) tokens.colors.textMuted else tokens.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 3.dp),

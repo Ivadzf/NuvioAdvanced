@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -68,6 +69,7 @@ import nuvio.composeapp.generated.resources.live_tv_epg_no_programs
 import nuvio.composeapp.generated.resources.live_tv_epg_now
 import nuvio.composeapp.generated.resources.live_tv_epg_on_now
 import nuvio.composeapp.generated.resources.live_tv_epg_time_range
+import nuvio.composeapp.generated.resources.live_tv_record_rules_from_program
 import nuvio.composeapp.generated.resources.live_tv_reminder_action
 import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
 import org.jetbrains.compose.resources.stringResource
@@ -207,6 +209,7 @@ fun LiveTvEpgGuideSheet(
     hasReminder: (LiveTvEpgProgram) -> Boolean = { false },
     onReminderClick: (LiveTvEpgProgram) -> Unit = {},
     onCatchupClick: (LiveTvEpgProgram) -> Unit = {},
+    onRecordRuleClick: (LiveTvEpgProgram) -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -355,6 +358,7 @@ fun LiveTvEpgGuideSheet(
                         nowMillis = nowMillis,
                         hasReminder = hasReminder(program),
                         onReminderClick = { onReminderClick(program) },
+                        onRecordRuleClick = { onRecordRuleClick(program) },
                         // No ar com arquivo: assistir do início.
                         catchupLabel = if (
                             program.isAiringAt(nowMillis) &&
@@ -378,6 +382,7 @@ private fun LiveTvEpgProgramRow(
     nowMillis: Long,
     hasReminder: Boolean = false,
     onReminderClick: () -> Unit = {},
+    onRecordRuleClick: () -> Unit = {},
     catchupLabel: String? = null,
     onCatchupClick: () -> Unit = {},
 ) {
@@ -454,6 +459,25 @@ private fun LiveTvEpgProgramRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (program.endMillis > nowMillis) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(tokens.colors.surfaceCard)
+                            .clickable(onClick = onRecordRuleClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FiberManualRecord,
+                            contentDescription = stringResource(
+                                Res.string.live_tv_record_rules_from_program,
+                            ),
+                            tint = tokens.colors.textMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 if (!isLive && program.startMillis > nowMillis) {
                     Box(
                         modifier = Modifier

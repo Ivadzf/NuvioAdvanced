@@ -53,6 +53,7 @@ internal fun PlayerScreenRuntime.updateTrackPreference(
 internal fun PlayerScreenRuntime.persistAudioPreference(track: AudioTrack?) {
     isUserExplicitAudioSelection = true
     preferredAudioSelectionApplied = true
+    rememberLiveChannelAudioPreference(track)
     updateTrackPreference { current ->
         current.copy(
             audioLanguage = track?.language,

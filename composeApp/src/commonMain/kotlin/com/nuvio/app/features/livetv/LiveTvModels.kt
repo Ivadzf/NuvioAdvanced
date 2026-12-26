@@ -176,6 +176,10 @@ data class LiveTvUiState(
     val isAddonChannelsLoading: Boolean = false,
     val isGroupDuplicatesEnabled: Boolean = true,
     val vodSources: List<LiveTvVodSource> = emptyList(),
+    // Organizador de canais e som por canal, do perfil. Vazios =
+    // guia e som atuais, sem nenhuma mudanca.
+    val channelOrganizer: LiveTvChannelOrganizerState = LiveTvChannelOrganizerState(),
+    val channelSound: LiveTvChannelSoundState = LiveTvChannelSoundState(),
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||
