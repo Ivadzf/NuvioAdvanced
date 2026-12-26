@@ -70,6 +70,7 @@ import com.nuvio.app.features.profiles.ProfileBiometricAuth
 import com.nuvio.app.features.profiles.ProfilePinCacheStorage
 import com.nuvio.app.features.profiles.ProfileStorage
 import com.nuvio.app.features.search.AddonSearchSettingsStorage
+import com.nuvio.app.features.trailer.CardPreviewSettingsStorage
 import com.nuvio.app.features.search.DiscoverSelectionStorage
 import com.nuvio.app.features.search.SearchHistoryStorage
 import com.nuvio.app.features.servers.ServerStorage
@@ -179,6 +180,7 @@ open class MainActivity : AppCompatActivity() {
         MemberAssetStorage.initialize(applicationContext)
         DiscoverSelectionStorage.initialize(applicationContext)
         AddonSearchSettingsStorage.initialize(applicationContext)
+        CardPreviewSettingsStorage.initialize(applicationContext)
         SearchHistoryStorage.initialize(applicationContext)
         SeasonViewModeStorage.initialize(applicationContext)
         PosterCardStyleStorage.initialize(applicationContext)

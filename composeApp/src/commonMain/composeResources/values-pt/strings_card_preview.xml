@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_preview_label">Pré-visualização</string>
+    <string name="card_preview_loading">A carregar pré-visualização…</string>
+    <string name="card_preview_actions">Ações</string>
+    <string name="card_preview_close">Fechar pré-visualização</string>
+    <string name="settings_card_preview">Manter premido o cartão para pré-visualizar o trailer</string>
+    <string name="settings_card_preview_description">Mantenha premido um poster para ver uma pré-visualização do trailer sem som dentro do cartão. Só em Wi-Fi: em dados móveis, manter premido abre o menu habitual e a pré-visualização para se o Wi-Fi cair.</string>
+</resources>

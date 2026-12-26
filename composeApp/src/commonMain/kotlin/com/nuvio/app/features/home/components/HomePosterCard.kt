@@ -11,6 +11,9 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.trailer.CardTrailerPreviewEffect
+import com.nuvio.app.features.trailer.CardTrailerPreviewOverlay
+import com.nuvio.app.features.trailer.rememberCardTrailerPreview
 
 @Composable
 fun HomePosterCard(
@@ -27,6 +30,12 @@ fun HomePosterCard(
     val isLandscapeMode = useLandscapeBackdropMode || posterCardStyle.catalogLandscapeModeEnabled
     val effectiveLandscapePoster = if (posterCardStyle.alwaysShowLandscapeClearlogo) null else item.landscapePoster
     val images = item.homePosterImages(posterCardStyle, useLandscapeBackdropMode)
+    val cardPreview = rememberCardTrailerPreview(item)
+    CardTrailerPreviewEffect(
+        controller = cardPreview,
+        item = item,
+        fallbackOnLongClick = onLongClick,
+    )
 
     NuvioPosterCard(
         title = item.name,
@@ -41,7 +50,13 @@ fun HomePosterCard(
         isWatched = isWatched,
         isInLibrary = isInLibrary ?: LocalLibraryMembershipLookup.current.contains(item.id, item.type),
         onClick = onClick,
-        onLongClick = onLongClick,
+        onLongClick = { cardPreview.startOrFallback(onLongClick) },
+        previewOverlay = {
+            CardTrailerPreviewOverlay(
+                controller = cardPreview,
+                onOpenActions = onLongClick,
+            )
+        },
     )
 }
 

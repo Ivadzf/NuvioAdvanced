@@ -67,6 +67,9 @@ import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.trailer.CardTrailerPreviewEffect
+import com.nuvio.app.features.trailer.CardTrailerPreviewOverlay
+import com.nuvio.app.features.trailer.rememberCardTrailerPreview
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -325,6 +328,12 @@ private fun CatalogPosterTile(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val cardPreview = rememberCardTrailerPreview(item)
+    CardTrailerPreviewEffect(
+        controller = cardPreview,
+        item = item,
+        fallbackOnLongClick = onLongClick,
+    )
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -340,7 +349,7 @@ private fun CatalogPosterTile(
                 )
                 .posterCardClickable(
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = { cardPreview.startOrFallback(onLongClick) },
                     zoomImageUrl = item.poster,
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
@@ -370,6 +379,10 @@ private fun CatalogPosterTile(
             NuvioPosterWatchedOverlay(
                 isWatched = isWatched,
                 isInLibrary = isInLibrary,
+            )
+            CardTrailerPreviewOverlay(
+                controller = cardPreview,
+                onOpenActions = onLongClick,
             )
         }
         if (!hideLabels) {

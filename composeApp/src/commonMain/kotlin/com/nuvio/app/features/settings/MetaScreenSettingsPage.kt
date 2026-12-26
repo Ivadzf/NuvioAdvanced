@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
+import com.nuvio.app.features.trailer.CardPreviewSettingsRepository
 import com.nuvio.app.core.ui.NuvioToastController
 import nuvio.composeapp.generated.resources.random_episode_title
 import nuvio.composeapp.generated.resources.layout_random_episode_sub
@@ -85,6 +86,8 @@ import nuvio.composeapp.generated.resources.settings_hero_trailer_start_unmuted_
 import nuvio.composeapp.generated.resources.settings_hero_trailer_start_delay_description
 import nuvio.composeapp.generated.resources.settings_hero_trailer_start_delay_instant
 import nuvio.composeapp.generated.resources.settings_hero_trailer_start_delay_value
+import nuvio.composeapp.generated.resources.settings_card_preview
+import nuvio.composeapp.generated.resources.settings_card_preview_description
 import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback
 import nuvio.composeapp.generated.resources.settings_meta_icon_action_row
 import nuvio.composeapp.generated.resources.settings_meta_icon_action_row_description
@@ -218,6 +221,20 @@ internal fun LazyListScope.metaScreenSettingsContent(
                             onValueChange = { MetaScreenSettingsRepository.setHeroTrailerStartDelaySeconds(it) },
                         )
                     }
+                }
+                if (showHeroTrailerPlaybackSetting) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    val cardPreviewEnabled by remember {
+                        CardPreviewSettingsRepository.ensureLoaded()
+                        CardPreviewSettingsRepository.enabled
+                    }.collectAsStateWithLifecycle()
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_card_preview),
+                        description = stringResource(Res.string.settings_card_preview_description),
+                        checked = cardPreviewEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = { CardPreviewSettingsRepository.setEnabled(it) },
+                    )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(

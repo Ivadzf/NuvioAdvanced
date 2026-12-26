@@ -37,6 +37,9 @@ import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.trailer.CardTrailerPreviewEffect
+import com.nuvio.app.features.trailer.CardTrailerPreviewOverlay
+import com.nuvio.app.features.trailer.rememberCardTrailerPreview
 import com.nuvio.app.features.watching.application.WatchingState
 
 @Composable
@@ -138,6 +141,12 @@ private fun PosterGridTile(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val cardPreview = rememberCardTrailerPreview(item)
+    CardTrailerPreviewEffect(
+        controller = cardPreview,
+        item = item,
+        fallbackOnLongClick = onLongClick,
+    )
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -154,7 +163,7 @@ private fun PosterGridTile(
                 )
                 .posterCardClickable(
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = { cardPreview.startOrFallback(onLongClick) },
                     zoomImageUrl = item.poster,
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
@@ -184,6 +193,10 @@ private fun PosterGridTile(
             NuvioPosterWatchedOverlay(
                 isWatched = isWatched,
                 isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),
+            )
+            CardTrailerPreviewOverlay(
+                controller = cardPreview,
+                onOpenActions = onLongClick,
             )
         }
         if (!hideLabels) {
