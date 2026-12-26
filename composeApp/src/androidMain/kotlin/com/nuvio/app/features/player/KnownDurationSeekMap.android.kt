@@ -1,3 +1,54 @@
+
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
+ "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html>
+  <head>
+    <title>503 Backend.max_conn reached</title>
+  </head>
+  <body>
+    <h1>Error 503 Backend.max_conn reached</h1>
+    <p>Backend.max_conn reached</p>
+    <h3>Error 54113</h3>
+    <p>Details: cache-bur-kbur8200044-BUR 1798302124 4214823252</p>
+    <hr>
+    <p>Varnish cache server</p>
+  </body>
+</html>
+
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
+ "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html>
+  <head>
+    <title>503 Backend.max_conn reached</title>
+  </head>
+  <body>
+    <h1>Error 503 Backend.max_conn reached</h1>
+    <p>Backend.max_conn reached</p>
+    <h3>Error 54113</h3>
+    <p>Details: cache-bur-kbur8200044-BUR 1798302126 4214843028</p>
+    <hr>
+    <p>Varnish cache server</p>
+  </body>
+</html>
+
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
+ "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html>
+  <head>
+    <title>503 Backend.max_conn reached</title>
+  </head>
+  <body>
+    <h1>Error 503 Backend.max_conn reached</h1>
+    <p>Backend.max_conn reached</p>
+    <h3>Error 54113</h3>
+    <p>Details: cache-bur-kbur8200044-BUR 1798302129 4214874205</p>
+    <hr>
+    <p>Varnish cache server</p>
+  </body>
+</html>
 @file:OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.nuvio.app.features.player
@@ -66,7 +117,7 @@ private class KnownDurationExtractor(
 
     // Comprimento total do arquivo, lido na primeira leitura (posicao 0);
     // leituras pos-seek trazem so o restante.
-    private var inputLength: Long = C.LENGTH_UNSET
+    private var inputLength: Long = C.LENGTH_UNSET.toLong()
 
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
@@ -77,7 +128,7 @@ private class KnownDurationExtractor(
     }
 
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
-        if (inputLength == C.LENGTH_UNSET && input.length != C.LENGTH_UNSET) {
+        if (inputLength == C.LENGTH_UNSET.toLong() && input.length != C.LENGTH_UNSET.toLong()) {
             inputLength = input.position + input.length
         }
         return delegate.read(input, seekPosition)

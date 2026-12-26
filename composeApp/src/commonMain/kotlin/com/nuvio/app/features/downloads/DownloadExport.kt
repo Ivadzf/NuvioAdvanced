@@ -66,7 +66,7 @@ internal fun DownloadItem.exportFileName(): String {
         }
         isClip -> buildString {
             append(title.ifBlank { "clip" })
-            appendEpisodeCode()
+            appendEpisodeCode(seasonNumber, episodeNumber)
             append(" clip ")
             append(clipTimeForFileName(clipActualStartMs ?: clipStartMs ?: 0L))
             append('_')
@@ -74,7 +74,7 @@ internal fun DownloadItem.exportFileName(): String {
         }
         else -> buildString {
             append(title.ifBlank { streamTitle.ifBlank { "download" } })
-            appendEpisodeCode()
+            appendEpisodeCode(seasonNumber, episodeNumber)
             episodeTitle?.trim()?.takeIf { it.isNotBlank() }?.let { episode ->
                 append(' ')
                 append(episode)
@@ -85,7 +85,7 @@ internal fun DownloadItem.exportFileName(): String {
     return "$cleanBase.${exportExtension()}"
 }
 
-private fun StringBuilder.appendEpisodeCode() {
+private fun StringBuilder.appendEpisodeCode(seasonNumber, episodeNumber) {
     val season = seasonNumber
     val episode = episodeNumber
     if (season != null && episode != null) {
