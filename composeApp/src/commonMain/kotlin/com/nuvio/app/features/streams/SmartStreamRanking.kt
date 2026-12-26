@@ -133,6 +133,7 @@ internal object SmartStreamRanking {
         device: SmartDeviceProfile,
         target: SmartTarget,
         runtimeSeconds: Int,
+        bitrateAware: Boolean = false,
     ): Double {
         var score = 0.0
 
@@ -142,7 +143,7 @@ internal object SmartStreamRanking {
             SmartInstant.NO -> 0.0
         }
 
-        val lines = info.effectiveLines
+        val lines = if (bitrateAware) perceivedLines(info) else info.effectiveLines
         score += if (lines == null) {
             15.0
         } else {
@@ -271,12 +272,45 @@ internal object SmartStreamRanking {
      * 4K provado e 1080 provado empatarem num aparelho 1080 e o score
      * decidir. Desconhecido vale 0.
      */
-    internal fun proofAdjustedLines(info: SmartStreamInfo, target: SmartTarget): Int {
+    internal fun proofAdjustedLines(
+        info: SmartStreamInfo,
+        target: SmartTarget,
+        bitrateAware: Boolean = false,
+    ): Int {
         val cap = target.lines.coerceAtLeast(1)
         val verified = info.verifiedLines
-        if (verified != null) return minOf(verified, cap) * 2
+        if (verified != null) {
+            val lines = if (bitrateAware) perceivedLines(info) ?: verified else verified
+            return minOf(lines, cap) * 2
+        }
         val declared = info.resolution?.lines ?: return 0
         return minOf(declared, cap) * 2 - 1
+    }
+
+    /**
+     * Linhas percebidas com bitrate medido (sondagem precisa, correção do
+     * Davi 2026-12-26): 1080p provado com bitrate péssimo parece 480p e
+     * tem que cair atrás de candidato melhor provado — resolução sozinha
+     * segurava ele no topo. O bitrate medido sustenta uma faixa de
+     * linhas (HEVC/AV1 rendem mais por bit, limiar menor); percebido é o
+     * menor entre linhas efetivas e faixa sustentada. Sem bitrate
+     * medido, nada muda: percebido = efetivo.
+     */
+    internal fun perceivedLines(info: SmartStreamInfo): Int? {
+        val lines = info.effectiveLines ?: return null
+        val mbps = info.measuredMbps?.takeIf { it > 0.0 && it.isFinite() } ?: return lines
+        val factor = when (info.codec) {
+            SmartCodec.HEVC, SmartCodec.AV1 -> 0.6
+            else -> 1.0
+        }
+        val supported = when {
+            mbps >= 14.0 * factor -> 2160
+            mbps >= 5.0 * factor -> 1080
+            mbps >= 2.4 * factor -> 720
+            mbps >= 1.1 * factor -> 480
+            else -> 360
+        }
+        return minOf(lines, supported)
     }
 
     /**
@@ -311,8 +345,11 @@ internal object SmartStreamRanking {
         aCompatibility: StreamCompatibility,
         bInfo: SmartStreamInfo,
         bCompatibility: StreamCompatibility,
+        bitrateAware: Boolean = false,
     ): Int {
-        val byLines = (bInfo.effectiveLines ?: 0).compareTo(aInfo.effectiveLines ?: 0)
+        val aLines = if (bitrateAware) perceivedLines(aInfo) else aInfo.effectiveLines
+        val bLines = if (bitrateAware) perceivedLines(bInfo) else bInfo.effectiveLines
+        val byLines = (bLines ?: 0).compareTo(aLines ?: 0)
         if (byLines != 0) return byLines
         val byProof = (bInfo.verifiedLines != null).compareTo(aInfo.verifiedLines != null)
         if (byProof != 0) return byProof
@@ -377,6 +414,7 @@ internal object SmartStreamRanking {
         target: SmartTarget,
         mode: SmartSortMode,
         criteria: List<SmartSortCriterion> = settings.criteriaOrder.normalizedCriteriaOrder(),
+        bitrateAware: Boolean = settings.preciseProbeBeforeAutoPlay,
     ): Int {
         for (criterion in criteria) {
             val result = when (criterion) {
@@ -388,9 +426,10 @@ internal object SmartStreamRanking {
                 SmartSortCriterion.COMPATIBILITY ->
                     compatibilityTier(b.compatibility).compareTo(compatibilityTier(a.compatibility))
                 SmartSortCriterion.QUALITY -> if (mode == SmartSortMode.HIGHEST_QUALITY) {
-                    compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
+                    compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility, bitrateAware)
                 } else {
-                    proofAdjustedLines(b.info, target).compareTo(proofAdjustedLines(a.info, target))
+                    proofAdjustedLines(b.info, target, bitrateAware)
+                        .compareTo(proofAdjustedLines(a.info, target, bitrateAware))
                 }
                 SmartSortCriterion.SMART_SCORE -> b.score.compareTo(a.score)
                 SmartSortCriterion.INSTANT -> instantTier(b.info).compareTo(instantTier(a.info))
@@ -441,13 +480,16 @@ internal object SmartStreamRanking {
             SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
                     .thenByDescending { compatibilityTier(it.compatibility) }
-                    .thenByDescending { proofAdjustedLines(it.info, target) }
+                    .thenByDescending { proofAdjustedLines(it.info, target, settings.preciseProbeBeforeAutoPlay) }
                     .thenByDescending { it.score }
                     .thenBy { it.index }
             SmartSortMode.HIGHEST_QUALITY ->
                 compareByDescending<SmartRankedStream> { audioTier(it.info, target.languages) }
                     .thenComparator { a, b ->
-                        compareHighestQuality(a.info, a.compatibility, b.info, b.compatibility)
+                        compareHighestQuality(
+                            a.info, a.compatibility, b.info, b.compatibility,
+                            settings.preciseProbeBeforeAutoPlay,
+                        )
                     }
                     .thenBy { it.index }
             SmartSortMode.SMALLEST_FILE ->
@@ -608,7 +650,7 @@ internal object SmartStreamRanking {
                     )
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
                 SmartRankedStream(
-                    stream, info, score(info, device, target, runtime) + bingeBonus, index,
+                    stream, info, score(info, device, target, runtime, settings.preciseProbeBeforeAutoPlay) + bingeBonus, index,
                     stream.compatibility(info),
                     transport = if (settings.hasCustomOrder) stream.transport() else null,
                     probeFailed = settings.preciseProbeBeforeAutoPlay &&
@@ -639,10 +681,11 @@ internal object SmartStreamRanking {
             !capExceeded &&
             best.compatibility != StreamCompatibility.WONT_PLAY &&
             best.info.instant == SmartInstant.YES &&
-            (best.info.effectiveLines ?: 0) >= minOf(target.lines, device.maxComfortableLines)
+            ((if (settings.preciseProbeBeforeAutoPlay) perceivedLines(best.info) else best.info.effectiveLines) ?: 0) >=
+            minOf(target.lines, device.maxComfortableLines)
         val weakFallback = settings.preciseProbeBeforeAutoPlay && best != null &&
             (best.probeFailed ||
-                ((best.info.effectiveLines ?: Int.MAX_VALUE) <= 480 &&
+                ((perceivedLines(best.info) ?: Int.MAX_VALUE) <= 480 &&
                     pool.any { candidate ->
                         candidate.probeFailed &&
                             (candidate.info.effectiveLines ?: 0) > 480
@@ -678,7 +721,7 @@ internal object SmartStreamRanking {
             .mapIndexed { index, stream ->
                 val info = infoOf(stream)
                 SmartRankedStream(
-                    stream, info, score(info, device, target, runtime), index,
+                    stream, info, score(info, device, target, runtime, settings.preciseProbeBeforeAutoPlay), index,
                     stream.compatibility(info),
                     transport = if (settings.hasCustomOrder) stream.transport() else null,
                 )
@@ -696,7 +739,7 @@ internal object SmartStreamRanking {
             decent.maxWithOrNull(
                 compareBy<SmartRankedStream> { audioTier(it.info, target.languages) }
                     .thenBy { compatibilityTier(it.compatibility) }
-                    .thenBy { proofAdjustedLines(it.info, target) }
+                    .thenBy { proofAdjustedLines(it.info, target, settings.preciseProbeBeforeAutoPlay) }
                     .thenBy { it.score }
                     .thenByDescending { it.index },
             )
@@ -718,7 +761,7 @@ internal object SmartStreamRanking {
             val ranked = filteredState.filteredGroups.flatMap { it.streams }.mapIndexed { index, stream ->
                 val info = infoOf(stream)
                 SmartRankedStream(
-                    stream, info, score(info, device, target, runtime), index,
+                    stream, info, score(info, device, target, runtime, settings.preciseProbeBeforeAutoPlay), index,
                     stream.compatibility(info),
                     transport = if (settings.hasCustomOrder) stream.transport() else null,
                 )
