@@ -80,6 +80,8 @@ internal data class HlsVariant(
     val uri: String,
     val bandwidth: Long,
     val audioGroupId: String?,
+    /** Declared RESOLUTION height in lines (1080 for 1920x1080); null when undeclared. */
+    val height: Int? = null,
 )
 
 internal data class HlsSegment(
@@ -134,6 +136,11 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
                     uri = "",
                     bandwidth = attrs["BANDWIDTH"]?.toLongOrNull() ?: 0L,
                     audioGroupId = attrs["AUDIO"]?.takeIf { it.isNotBlank() },
+                    height = attrs["RESOLUTION"]
+                        ?.substringAfter('x', "")
+                        ?.trim()
+                        ?.toIntOrNull()
+                        ?.takeIf { it > 0 },
                 )
             }
             line.startsWith("#EXT-X-MAP:") -> {
@@ -236,6 +243,47 @@ internal fun parseHlsPlaylist(text: String): HlsPlaylist? {
  */
 internal fun pickHlsVariantForClip(variants: List<HlsVariant>): HlsVariant? =
     variants.filter { it.audioGroupId == null }.maxByOrNull { it.bandwidth }
+
+/**
+ * The variant a full-title HLS download takes. Same muxed-audio rule as
+ * the clip (separate audio cannot be concatenated into a playable file
+ * without muxing; null means every variant keeps audio separate and the
+ * caller must refuse). By default the largest variant wins — the person
+ * tapped that exact source. When [preferredHeight] is set (batch and
+ * Smart Downloads, which already chose the source by the person's
+ * preferred resolution), the smallest variant at or above it wins, else
+ * the largest below it, mirroring how the batch selector picks a source;
+ * variants without a declared height cannot be ranked by height, so a
+ * master that declares none falls back to the largest by bandwidth.
+ */
+internal fun pickHlsVariantForDownload(
+    variants: List<HlsVariant>,
+    preferredHeight: Int?,
+): HlsVariant? {
+    val muxed = variants.filter { it.audioGroupId == null }
+    if (muxed.isEmpty()) return null
+    val preferred = preferredHeight?.takeIf { it > 0 } ?: return muxed.maxByOrNull { it.bandwidth }
+    val withHeight = muxed.filter { it.height != null }
+    if (withHeight.isEmpty()) return muxed.maxByOrNull { it.bandwidth }
+    val atOrAbove = withHeight.filter { (it.height ?: 0) >= preferred }
+    return if (atOrAbove.isNotEmpty()) {
+        // Smallest height that meets the preference; bandwidth breaks ties
+        // toward the better encode of that height.
+        atOrAbove.minWithOrNull(
+            compareBy<HlsVariant> { it.height ?: Int.MAX_VALUE }
+                .thenByDescending { it.bandwidth },
+        )
+    } else {
+        withHeight.maxWithOrNull(
+            compareBy<HlsVariant> { it.height ?: 0 }
+                .thenBy { it.bandwidth },
+        )
+    }
+}
+
+/** Total declared duration of a media playlist, for the saved item. */
+internal val HlsPlaylist.Media.totalDurationMs: Long
+    get() = segments.maxOfOrNull { it.endMs } ?: 0L
 
 /** Segments overlapping [startMs, endMs), in playlist order. */
 internal fun selectHlsSegmentsForClip(

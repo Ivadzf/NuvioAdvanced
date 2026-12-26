@@ -723,6 +723,9 @@ object SmartDownloadsManager {
                                 stream = resolvedStream,
                                 episodeOverview = nextVideo.overview,
                                 showMeta = realMeta,
+                                // Same preferred resolution that ranked
+                                // the candidates picks the HLS variant.
+                                hlsPreferredHeight = preferredResolution.resolution,
                             )
                             if (result.isSuccess) {
                                 SmartNextAttemptOutcome.QUEUED

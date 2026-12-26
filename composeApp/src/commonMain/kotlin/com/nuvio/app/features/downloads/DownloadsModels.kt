@@ -146,14 +146,29 @@ data class DownloadItem(
     /** RecordingNotice code when the recording changed course or ended early. */
     val recordingNotice: String? = null,
     /**
-     * Real media duration of a clip/recording file, probed when it
-     * completed. The concatenated TS/fMP4 these transfers write carries
+     * Real media duration of a clip/recording/full-HLS file, probed when
+     * it completed. The concatenated TS/fMP4 these transfers write carries
      * no duration the player can read (the bar sat at 00:00), so the
      * item itself remembers how long it is. Null elsewhere and on items
      * recorded before this field existed; [knownDurationMs] derives a
      * fallback for those.
      */
     val mediaDurationMs: Long? = null,
+    /**
+     * Full-title HLS download: the source URL declared itself a playlist
+     * (.m3u8) at enqueue time, so the transfer concatenates segments
+     * instead of copying the playlist text as if it were the file. A
+     * token URL without the extension is sniffed in the transfer instead
+     * and this stays false; the item still counts as the normal
+     * movie/episode download either way (unlike a clip/recording).
+     */
+    val isHlsDownload: Boolean = false,
+    /**
+     * Preferred variant height for a full HLS download, set by batch and
+     * Smart Downloads from the person's preferred resolution. Null (a
+     * manual download of a tapped source) takes the largest variant.
+     */
+    val hlsPreferredHeight: Int? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {
@@ -184,17 +199,19 @@ data class DownloadItem(
         get() = status == DownloadStatus.Completed && !localFileUri.isNullOrBlank()
 
     /**
-     * How long a clip/recording file plays, for the player bar and seek:
-     * the probed duration when completion stored one, else what the item
-     * already knows (a recording's wall clock, a clip's actual or marked
-     * range) so recordings made before [mediaDurationMs] existed still
-     * show a total instead of 00:00. Null for a full download, whose
-     * container carries its own duration.
+     * How long a clip/recording/HLS file plays, for the player bar and
+     * seek: the probed duration when completion stored one, else what
+     * the item already knows (a recording's wall clock, a clip's actual
+     * or marked range) so recordings made before [mediaDurationMs]
+     * existed still show a total instead of 00:00. A full HLS download
+     * is concatenated segments like a clip, so its container declares
+     * no duration either and the probed value is the total. Null for a
+     * direct-file full download, whose container carries its own.
      */
     val knownDurationMs: Long?
         get() {
-            if (!isClip && !isRecording) return null
             mediaDurationMs?.takeIf { it > 0L }?.let { return it }
+            if (!isClip && !isRecording) return null
             if (isRecording) {
                 val startedAt = recordingStartedAtEpochMs ?: return null
                 val endedAt = recordingEndedAtEpochMs ?: return null

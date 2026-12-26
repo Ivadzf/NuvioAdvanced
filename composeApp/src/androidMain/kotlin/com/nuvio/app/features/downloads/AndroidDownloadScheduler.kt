@@ -311,8 +311,17 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 }
             }
             val torrentSource = transfer.item.torrentSource
+            if (!isActive(transfer)) return@withLock false
+            // Full-title HLS: declared .m3u8 at enqueue, or a token URL
+            // whose first bytes are a playlist (sniffed like a clip).
+            // It stages in app storage and exports at the end, like a
+            // clip/recording — never the direct SAF partial, which
+            // would write the playlist text as if it were the file.
+            val fullHlsDownload = !destination.isFile && torrentSource == null &&
+                !transfer.item.isClip && !transfer.item.isRecording &&
+                (transfer.item.isHlsDownload || looksLikeHlsPlaylist(transfer.item, client))
             val partialDocument = if (exportFolder != null && !destination.isFile && torrentSource == null &&
-                !transfer.item.isClip && !transfer.item.isRecording
+                !transfer.item.isClip && !transfer.item.isRecording && !fullHlsDownload
             ) {
                 directPartial(transfer, exportFolder)
             } else null
@@ -351,6 +360,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             val partialFile = File(directory, "$fileName.part")
             var clipResult: ClipTransferResult? = null
             var recordingResult: RecordingTransferResult? = null
+            var hlsPlaylistDurationMs: Long? = null
             if (!destination.isFile && transfer.item.isRecording) {
                 recordingResult = transferLiveRecording(
                     item = transfer.item,
@@ -388,6 +398,13 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     onHeaders = onHeaders,
                     onProgress = reportProgress,
                 )
+            } else if (!destination.isFile && fullHlsDownload) {
+                hlsPlaylistDurationMs = transferFullHlsDownload(
+                    item = transfer.item,
+                    partialFile = partialFile,
+                    client = client,
+                    onProgress = reportProgress,
+                )
             } else if (!destination.isFile) {
                 transferAndroidDownload(
                     item = transfer.item,
@@ -405,27 +422,32 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 throw IOException("Could not finalize the downloaded file")
             }
             val bytes = destination.length()
-            // Trecho/gravacao: sonda a duracao real do arquivo antes da
-            // exportacao apagar a copia local. O container concatenado
-            // nao declara duracao; sem isto a barra do player fica 00:00.
+            // Trecho/gravacao/HLS completo: sonda a duracao real do
+            // arquivo antes da exportacao apagar a copia local. O
+            // container concatenado nao declara duracao; sem isto a
+            // barra do player fica 00:00 e o seek nao tem total.
             // Sonda fora da faixa esperada (PCR resetado no failover)
-            // perde p/ a duracao que o item ja conhece.
-            val probedDurationMs = if (transfer.item.isClip || transfer.item.isRecording) {
+            // perde p/ a duracao que o item ja conhece; no HLS completo
+            // a duracao declarada da playlist e a reserva honesta.
+            val probedDurationMs = if (transfer.item.isClip || transfer.item.isRecording ||
+                fullHlsDownload
+            ) {
                 probeRecordedMediaDurationMs(destination)
             } else {
                 null
             }
             val mediaDurationMs = saneProbedDurationMs(
                 probedMs = probedDurationMs,
-                expectedMs = transfer.item.copy(
-                    clipActualStartMs = clipResult?.actualStartMs
-                        ?: transfer.item.clipActualStartMs,
-                    clipActualEndMs = clipResult?.actualEndMs
-                        ?: transfer.item.clipActualEndMs,
-                    recordingEndedAtEpochMs = recordingResult?.endedAtEpochMs
-                        ?: transfer.item.recordingEndedAtEpochMs,
-                ).knownDurationMs,
-            )
+                expectedMs = hlsPlaylistDurationMs?.takeIf { it > 0L }
+                    ?: transfer.item.copy(
+                        clipActualStartMs = clipResult?.actualStartMs
+                            ?: transfer.item.clipActualStartMs,
+                        clipActualEndMs = clipResult?.actualEndMs
+                            ?: transfer.item.clipActualEndMs,
+                        recordingEndedAtEpochMs = recordingResult?.endedAtEpochMs
+                            ?: transfer.item.recordingEndedAtEpochMs,
+                    ).knownDurationMs,
+            ) ?: hlsPlaylistDurationMs?.takeIf { it > 0L }
             val exportedUri = exportFolder?.let { AndroidDownloadExport.copyInto(it, destination).toString() }
             val completed = updateActive(transfer) { current ->
                 if (exportedUri != null) {
@@ -555,6 +577,9 @@ internal fun saneProbedDurationMs(probedMs: Long?, expectedMs: Long?): Long? {
 internal fun shouldRetryAndroidDownload(error: Exception, retries: Int): Boolean =
     retries < 4 && when (error) {
         is DownloadHttpException -> error.statusCode == 408 || error.statusCode == 429 || error.statusCode in 500..599
+        // Encrypted/separate-audio/live playlist: retrying the same
+        // playlist cannot succeed, fail with the clear message now.
+        is HlsDownloadFailureException -> false
         is IOException -> true
         else -> false
     }

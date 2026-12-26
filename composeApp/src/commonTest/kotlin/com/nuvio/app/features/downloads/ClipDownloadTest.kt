@@ -61,6 +61,94 @@ class ClipDownloadTest {
     }
 
     @Test
+    fun fullDownloadVariantLargestByDefaultAndPreferredWhenSet() {
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+                low/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720
+                mid/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
+                hi/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=16000000,RESOLUTION=3840x2160,AUDIO="aud"
+                uhd/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        // Manual download of a tapped source: largest muxed variant,
+        // never the separate-audio 2160p one.
+        assertEquals(
+            "hi/index.m3u8",
+            pickHlsVariantForDownload(master.variants, preferredHeight = null)?.uri,
+        )
+        // Batch/Smart preference: smallest variant at or above it.
+        assertEquals(
+            "mid/index.m3u8",
+            pickHlsVariantForDownload(master.variants, preferredHeight = 720)?.uri,
+        )
+        assertEquals(
+            "hi/index.m3u8",
+            pickHlsVariantForDownload(master.variants, preferredHeight = 1080)?.uri,
+        )
+        // Preference above every muxed variant: largest below it.
+        assertEquals(
+            "hi/index.m3u8",
+            pickHlsVariantForDownload(master.variants, preferredHeight = 2160)?.uri,
+        )
+        // Declared heights are parsed from RESOLUTION.
+        assertEquals(1080, master.variants[2].height)
+    }
+
+    @Test
+    fun fullDownloadVariantWithoutDeclaredHeightsUsesBandwidth() {
+        val master = assertIs<HlsPlaylist.Master>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=800000
+                low/index.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=5000000
+                hi/index.m3u8
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(
+            "hi/index.m3u8",
+            pickHlsVariantForDownload(master.variants, preferredHeight = 720)?.uri,
+        )
+    }
+
+    @Test
+    fun fullDownloadUrlSupport() {
+        // HLS is a full download now; DASH and torrent stay out.
+        assertTrue("https://cdn.example/v/master.m3u8?token=<redacted>".isSupportedDownloadUrl())
+        assertTrue("https://cdn.example/movie.mp4".isSupportedDownloadUrl())
+        assertTrue("https://cdn.example/watch?id=1".isSupportedDownloadUrl())
+        assertFalse("https://cdn.example/manifest.mpd".isSupportedDownloadUrl())
+        assertFalse("magnet:?xt=urn:btih:abc".isSupportedDownloadUrl())
+        assertFalse("https://cdn.example/movie.torrent".isSupportedDownloadUrl())
+    }
+
+    @Test
+    fun mediaPlaylistTotalDuration() {
+        val media = assertIs<HlsPlaylist.Media>(
+            parseHlsPlaylist(
+                """
+                #EXTM3U
+                #EXTINF:6.0,
+                seg0.ts
+                #EXTINF:4.5,
+                seg1.ts
+                #EXT-X-ENDLIST
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(10_500L, media.totalDurationMs)
+    }
+
+    @Test
     fun masterWithOnlySeparateAudioHasNoClipVariant() {
         val playlist = parseHlsPlaylist(
             """
@@ -172,6 +260,26 @@ class ClipDownloadTest {
             full.id,
             EpisodeDownloadIndex.build(listOf(clip, full), "tt1").find(1, 2, "tt1:1:2")?.id,
         )
+    }
+
+    @Test
+    fun fullHlsItemCountsAsTheEpisodeDownload() {
+        // Unlike a clip, a full HLS download is the episode download:
+        // Smart coverage, the episode index and the logical key all
+        // treat it as the normal full item, and its probed duration
+        // is the player total (the concatenated file declares none).
+        val full = downloadItem(clipStartMs = null, clipEndMs = null).copy(
+            isHlsDownload = true,
+            mediaDurationMs = 2_700_000L,
+        )
+        assertFalse(full.isClip)
+        assertEquals(buildLogicalKey("tt1", 1, 2), full.logicalContentKey)
+        assertEquals(setOf(1 to 2), coveredEpisodeKeys(listOf(full), "tt1"))
+        assertEquals(
+            full.id,
+            EpisodeDownloadIndex.build(listOf(full), "tt1").find(1, 2, "tt1:1:2")?.id,
+        )
+        assertEquals(2_700_000L, full.knownDurationMs)
     }
 
     private fun downloadItem(clipStartMs: Long?, clipEndMs: Long?): DownloadItem = DownloadItem(

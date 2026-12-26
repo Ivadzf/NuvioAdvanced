@@ -21,6 +21,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.downloads_hls_failed_codec
+import nuvio.composeapp.generated.resources.downloads_hls_failed_empty
+import nuvio.composeapp.generated.resources.downloads_hls_failed_encrypted
+import nuvio.composeapp.generated.resources.downloads_hls_failed_live
+import nuvio.composeapp.generated.resources.downloads_hls_failed_separate_audio
 import nuvio.composeapp.generated.resources.player_clip_download_failed_codec
 import nuvio.composeapp.generated.resources.player_clip_download_failed_empty
 import nuvio.composeapp.generated.resources.player_clip_download_failed_encrypted
@@ -52,8 +57,38 @@ private const val CLIP_TAG = "NuvioClipDownload"
 /** How far past the marked end sample copying may run (B-frame reorder margin). */
 private const val CLIP_END_MARGIN_US = 2_000_000L
 
+/**
+ * A playlist that cannot be saved as a file (encrypted, separate
+ * audio, live, empty, unplayable codec). Retrying cannot change the
+ * playlist, so the scheduler fails the item at once with this message
+ * instead of burning its network retries.
+ */
+internal class HlsDownloadFailureException(message: String) : IOException(message)
+
 private fun clipFailure(resource: org.jetbrains.compose.resources.StringResource): IOException =
-    IOException(runBlocking { getString(resource) })
+    HlsDownloadFailureException(runBlocking { getString(resource) })
+
+/** Localized refusal for each way an HLS playlist cannot be saved as a file. */
+private data class HlsFailureMessages(
+    val encrypted: org.jetbrains.compose.resources.StringResource,
+    val separateAudio: org.jetbrains.compose.resources.StringResource,
+    val live: org.jetbrains.compose.resources.StringResource,
+    val empty: org.jetbrains.compose.resources.StringResource,
+)
+
+private val CLIP_HLS_FAILURES = HlsFailureMessages(
+    encrypted = Res.string.player_clip_download_failed_encrypted,
+    separateAudio = Res.string.player_clip_download_failed_separate_audio,
+    live = Res.string.player_clip_download_failed_live,
+    empty = Res.string.player_clip_download_failed_empty,
+)
+
+private val FULL_HLS_FAILURES = HlsFailureMessages(
+    encrypted = Res.string.downloads_hls_failed_encrypted,
+    separateAudio = Res.string.downloads_hls_failed_separate_audio,
+    live = Res.string.downloads_hls_failed_live,
+    empty = Res.string.downloads_hls_failed_empty,
+)
 
 internal suspend fun transferClipDownload(
     item: DownloadItem,
@@ -86,11 +121,80 @@ internal suspend fun transferClipDownload(
 }
 
 /**
+ * Full-title HLS download: every segment of the chosen variant,
+ * concatenated without re-encoding — the same engine as the clip and
+ * the live recording, over the whole playlist. The largest muxed
+ * variant wins unless the item carries a preferred height (batch /
+ * Smart Downloads). Returns the playlist's declared duration so the
+ * caller can store a total even when probing the file fails.
+ *
+ * Pausing/resuming restarts from zero, like a clip: a partial
+ * concatenation cannot be resumed safely without knowing exactly
+ * which segments landed. Encrypted playlists, separate-audio masters
+ * and live playlists fail clearly instead of saving a broken file.
+ */
+internal suspend fun transferFullHlsDownload(
+    item: DownloadItem,
+    partialFile: File,
+    client: OkHttpClient = downloadHttpClient,
+    onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+): Long {
+    require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
+    partialFile.parentFile?.mkdirs()
+    if (partialFile.exists()) partialFile.delete()
+
+    val outcome = transferHlsPlaylist(
+        item = item,
+        partialFile = partialFile,
+        client = client,
+        failures = FULL_HLS_FAILURES,
+        pickVariant = { variants ->
+            pickHlsVariantForDownload(variants, item.hlsPreferredHeight)
+        },
+        selectSegments = { media -> media.segments },
+        onProgress = onProgress,
+    )
+    if (!hasPlayableTrack(partialFile)) {
+        // Segments concatenated into something with no audio/video
+        // track at all (error pages served as segments, a codec the
+        // container cannot carry): fail clearly instead of completing
+        // a file nothing can play. An extractor that cannot parse the
+        // file at all is not proof — that passes, the bytes are the
+        // source's own.
+        partialFile.delete()
+        throw clipFailure(Res.string.downloads_hls_failed_codec)
+    }
+    Log.i(
+        CLIP_TAG,
+        "hls full done segments=${outcome.segmentCount} " +
+            "durationMs=${outcome.playlistDurationMs} bytes=${partialFile.length()}",
+    )
+    return outcome.playlistDurationMs
+}
+
+/** False only when the file parses and declares no audio/video track. */
+private fun hasPlayableTrack(file: File): Boolean {
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(file.absolutePath)
+        (0 until extractor.trackCount).any { index ->
+            val mime = extractor.getTrackFormat(index)
+                .getString(MediaFormat.KEY_MIME).orEmpty()
+            mime.startsWith("video/") || mime.startsWith("audio/")
+        }
+    } catch (error: Exception) {
+        true
+    } finally {
+        runCatching { extractor.release() }
+    }
+}
+
+/**
  * Token URLs often have no .m3u8 in the path. When the extension says
  * nothing, peek at the first bytes (Range request, headers respected)
  * instead of handing a playlist to MediaExtractor.
  */
-private suspend fun looksLikeHlsPlaylist(item: DownloadItem, client: OkHttpClient): Boolean {
+internal suspend fun looksLikeHlsPlaylist(item: DownloadItem, client: OkHttpClient): Boolean {
     val url = item.sourceUrl.trim()
     val path = url.substringBefore('?').substringBefore('#').lowercase()
     val knownDirect = listOf(".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".ts", ".mpg", ".mpeg")
@@ -134,25 +238,70 @@ private suspend fun transferHlsClip(
     endMs: Long,
     client: OkHttpClient,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
-): ClipTransferResult = coroutineScope {
+): ClipTransferResult {
+    val outcome = transferHlsPlaylist(
+        item = item,
+        partialFile = partialFile,
+        client = client,
+        failures = CLIP_HLS_FAILURES,
+        pickVariant = { variants -> pickHlsVariantForClip(variants) },
+        selectSegments = { media ->
+            selectHlsSegmentsForClip(media.segments, startMs, endMs)
+        },
+        onProgress = onProgress,
+    )
+    Log.i(
+        CLIP_TAG,
+        "hls clip segments=${outcome.segmentCount} marked=${startMs}..${endMs}",
+    )
+    return ClipTransferResult(
+        actualStartMs = outcome.firstStartMs,
+        actualEndMs = outcome.lastEndMs,
+    )
+}
+
+private data class HlsTransferOutcome(
+    val segmentCount: Int,
+    val firstStartMs: Long,
+    val lastEndMs: Long,
+    /** Declared duration of the whole media playlist. */
+    val playlistDurationMs: Long,
+)
+
+/**
+ * Shared HLS concatenation for clip and full download: resolve the
+ * master to one muxed variant, refuse encrypted/live playlists, then
+ * write the selected segments (init segment and byte ranges included)
+ * in playlist order with the source headers on every request.
+ * Progress is estimated from segment durations until the file closes.
+ */
+private suspend fun transferHlsPlaylist(
+    item: DownloadItem,
+    partialFile: File,
+    client: OkHttpClient,
+    failures: HlsFailureMessages,
+    pickVariant: (List<HlsVariant>) -> HlsVariant?,
+    selectSegments: (HlsPlaylist.Media) -> List<HlsSegment>,
+    onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+): HlsTransferOutcome = coroutineScope {
     val activeCall = AtomicReference<Call?>()
     val transfer = async(Dispatchers.IO) {
         try {
-            val media = fetchHlsMediaPlaylist(item, client, activeCall)
+            val media = fetchHlsMediaPlaylist(item, client, activeCall, failures, pickVariant)
             if (media.playlist.isEncrypted) {
-                throw clipFailure(Res.string.player_clip_download_failed_encrypted)
+                throw clipFailure(failures.encrypted)
             }
             if (media.playlist.isLive) {
-                throw clipFailure(Res.string.player_clip_download_failed_live)
+                throw clipFailure(failures.live)
             }
-            val selected = selectHlsSegmentsForClip(media.playlist.segments, startMs, endMs)
+            val selected = selectSegments(media.playlist)
             if (selected.isEmpty()) {
-                throw clipFailure(Res.string.player_clip_download_failed_empty)
+                throw clipFailure(failures.empty)
             }
-            Log.i(CLIP_TAG, "hls clip segments=${selected.size} marked=${startMs}..${endMs}")
+            val selectedDurationMs = selected.sumOf { it.durationMs }
 
             var writtenBytes = 0L
-            var segmentsDone = 0
+            var doneDurationMs = 0L
             var writtenInitUri: String? = null
             FileOutputStream(partialFile).use { output ->
                 for (segment in selected) {
@@ -177,9 +326,11 @@ private suspend fun transferHlsClip(
                         byteRange = segment.byteRange,
                         output = output,
                     )
-                    segmentsDone += 1
-                    val estimatedTotal = if (segmentsDone > 0) {
-                        writtenBytes * selected.size / segmentsDone
+                    doneDurationMs += segment.durationMs
+                    val estimatedTotal = if (doneDurationMs > 0L && selectedDurationMs > 0L) {
+                        (writtenBytes.toDouble() * selectedDurationMs.toDouble() /
+                            doneDurationMs.toDouble()).toLong()
+                            .coerceAtLeast(writtenBytes)
                     } else {
                         null
                     }
@@ -189,12 +340,14 @@ private suspend fun transferHlsClip(
             }
             ensureActive()
             if (writtenBytes <= 0L) {
-                throw clipFailure(Res.string.player_clip_download_failed_empty)
+                throw clipFailure(failures.empty)
             }
             onProgress(writtenBytes, writtenBytes)
-            ClipTransferResult(
-                actualStartMs = selected.first().startMs,
-                actualEndMs = selected.last().endMs,
+            HlsTransferOutcome(
+                segmentCount = selected.size,
+                firstStartMs = selected.first().startMs,
+                lastEndMs = selected.last().endMs,
+                playlistDurationMs = media.playlist.totalDurationMs,
             )
         } catch (error: Exception) {
             // Closing a cancelled HTTP call throws IOException from its blocking read.
@@ -219,25 +372,27 @@ private suspend fun fetchHlsMediaPlaylist(
     item: DownloadItem,
     client: OkHttpClient,
     activeCall: AtomicReference<Call?>,
+    failures: HlsFailureMessages,
+    pickVariant: (List<HlsVariant>) -> HlsVariant?,
 ): FetchedHlsMedia {
     var url = item.sourceUrl.trim()
     // Master -> variant -> media. One hop only; a second master is not a
-    // playable VOD playlist for clipping purposes.
+    // playable VOD playlist for saving purposes.
     repeat(2) { hop ->
         currentCoroutineContext().ensureActive()
-        val (text, finalUrl) = fetchHlsText(item, client, activeCall, url)
+        val (text, finalUrl) = fetchHlsText(item, client, activeCall, url, failures)
         when (val playlist = parseHlsPlaylist(text)) {
             is HlsPlaylist.Media -> return FetchedHlsMedia(playlist, finalUrl)
             is HlsPlaylist.Master -> {
-                if (hop == 1) throw clipFailure(Res.string.player_clip_download_failed_empty)
-                val variant = pickHlsVariantForClip(playlist.variants)
-                    ?: throw clipFailure(Res.string.player_clip_download_failed_separate_audio)
+                if (hop == 1) throw clipFailure(failures.empty)
+                val variant = pickVariant(playlist.variants)
+                    ?: throw clipFailure(failures.separateAudio)
                 url = resolveHlsUri(finalUrl, variant.uri)
             }
-            null -> throw clipFailure(Res.string.player_clip_download_failed_empty)
+            null -> throw clipFailure(failures.empty)
         }
     }
-    throw clipFailure(Res.string.player_clip_download_failed_empty)
+    throw clipFailure(failures.empty)
 }
 
 private suspend fun fetchHlsText(
@@ -245,6 +400,7 @@ private suspend fun fetchHlsText(
     client: OkHttpClient,
     activeCall: AtomicReference<Call?>,
     url: String,
+    failures: HlsFailureMessages,
 ): Pair<String, String> {
     currentCoroutineContext().ensureActive()
     val call = client.newCall(clipRequestBuilder(item, url).build())
@@ -252,7 +408,7 @@ private suspend fun fetchHlsText(
     return call.execute().use { response ->
         if (!response.isSuccessful) throw DownloadHttpException(response.code)
         val text = response.body?.string()
-            ?: throw clipFailure(Res.string.player_clip_download_failed_empty)
+            ?: throw clipFailure(failures.empty)
         text to response.request.url.toString()
     }
 }

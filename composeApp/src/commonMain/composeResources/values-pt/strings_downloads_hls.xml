@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_hls_failed_encrypted">Esta fonte está cifrada, por isso não pode ser transferida.</string>
+    <string name="downloads_hls_failed_separate_audio">Esta fonte mantém o áudio numa faixa separada que não pode ser transferida sem recodificar.</string>
+    <string name="downloads_hls_failed_live">Esta playlist é ao vivo, não um título terminado, por isso não há ficheiro completo para transferir.</string>
+    <string name="downloads_hls_failed_empty">Esta playlist não tem segmentos para transferir.</string>
+    <string name="downloads_hls_failed_codec">Esta fonte usa um codec que não pode ser guardado como ficheiro transferido sem recodificar.</string>
+    <string name="downloads_hls_failed_ios">As transferências HLS ainda não estão disponíveis no iOS. Os ficheiros diretos (MP4 e semelhantes) continuam a funcionar.</string>
+</resources>

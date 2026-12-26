@@ -35,5 +35,10 @@
 // theme tokens instead of a small black card. MARKETING_VERSION stays
 // 1.0.1 until Davi decides the next public version name; the code only
 // rises so the build installs over 10009 without losing data.
-CURRENT_PROJECT_VERSION=10010
+// 10011 is Lote 1 unificado frente 1 (2026-12-26): full-title HLS/m3u8
+// download reusing the clip/recording segment engine (largest muxed
+// variant, preferred resolution in batch/Smart, headers respected,
+// probed duration saved for seek, counts as the normal episode/movie
+// download). MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10011
 MARKETING_VERSION=1.0.1

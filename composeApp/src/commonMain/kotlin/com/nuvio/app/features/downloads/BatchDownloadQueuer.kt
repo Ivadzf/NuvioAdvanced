@@ -101,6 +101,12 @@ internal object BatchDownloadQueuer {
             episodeThumbnail = episodeDetails?.thumbnail,
             stream = stream,
             showMeta = meta,
+            // The batch source was chosen by the preferred resolution;
+            // an HLS master follows the same preference for its variant.
+            hlsPreferredHeight = DownloadsSettingsRepository.run {
+                ensureLoaded()
+                preferredResolution.value.resolution
+            },
         )
         val succeeded = result.isSuccess
         if (!succeeded) InAppLogger.warn("Downloads/Batch", "Enqueue returned ${result.name} for S${target.season}E${target.episode}")

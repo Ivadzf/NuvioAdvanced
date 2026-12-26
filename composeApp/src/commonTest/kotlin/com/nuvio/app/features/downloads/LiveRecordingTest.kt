@@ -237,10 +237,21 @@ class LiveRecordingTest {
                 mediaDurationMs = 65_500L,
             ).knownDurationMs,
         )
-        // A full download carries its own container duration: no hint.
+        // A full HLS download is concatenated segments too: the probed
+        // duration is the player total. Without one, a full download
+        // carries its own container duration: no hint.
+        assertEquals(
+            65_500L,
+            clip.copy(
+                clipStartMs = null,
+                clipEndMs = null,
+                isHlsDownload = true,
+                mediaDurationMs = 65_500L,
+            ).knownDurationMs,
+        )
         assertEquals(
             null,
-            clip.copy(clipStartMs = null, clipEndMs = null, mediaDurationMs = 65_500L)
+            clip.copy(clipStartMs = null, clipEndMs = null, mediaDurationMs = null)
                 .knownDurationMs,
         )
     }

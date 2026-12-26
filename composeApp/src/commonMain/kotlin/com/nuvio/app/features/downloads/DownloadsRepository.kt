@@ -196,6 +196,12 @@ object DownloadsRepository {
         stream: StreamItem,
         episodeOverview: String? = null,
         showMeta: MetaDetails? = null,
+        /**
+         * Preferred HLS variant height from batch/Smart Downloads (the
+         * person's preferred resolution). Null for a manual download,
+         * which takes the largest variant of the tapped source.
+         */
+        hlsPreferredHeight: Int? = null,
     ): DownloadEnqueueResult {
         ensureLoaded()
 
@@ -306,6 +312,12 @@ object DownloadsRepository {
             downloadedBytes = 0L,
             totalBytes = null,
             errorMessage = null,
+            // An .m3u8 source is a playlist, not the file: the transfer
+            // concatenates its segments (same engine as clip/recording)
+            // and the item counts as the normal title download.
+            isHlsDownload = torrentSource == null &&
+                clipSourceKind(sourceUrl) == ClipSourceKind.Hls,
+            hlsPreferredHeight = hlsPreferredHeight?.takeIf { it > 0 },
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
@@ -1273,9 +1285,15 @@ private fun buildFileName(
         title.ifBlank { fallbackTitle }
     }
 
-    val extension = sourceUrl.fileExtensionFromUrl()
-        ?: sourceFileName?.fileExtensionFromUrl()
-        ?: "mp4"
+    // An HLS source saves as concatenated segments (.ts), never as the
+    // playlist itself: the name must not end in .m3u8 or carry a token.
+    val extension = if (clipSourceKind(sourceUrl) == ClipSourceKind.Hls) {
+        "ts"
+    } else {
+        sourceUrl.fileExtensionFromUrl()
+            ?: sourceFileName?.fileExtensionFromUrl()
+            ?: "mp4"
+    }
     return buildString {
         append(baseTitle.sanitizeFileName().ifBlank { "download" }.take(92))
         append('_')
@@ -1297,10 +1315,17 @@ private fun String.fileExtensionFromUrl(): String? {
     return suffix.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) }
 }
 
+/**
+ * Whether a full download can take this URL. HLS (.m3u8) is supported:
+ * the transfer concatenates the playlist's segments without
+ * re-encoding, like a clip/recording. DASH (.mpd) stays out — its
+ * segments cannot be concatenated into a playable file the same way —
+ * and torrent/magnet keeps its own P2P path. A token URL without an
+ * extension is accepted here and sniffed in the transfer.
+ */
 internal fun String.isSupportedDownloadUrl(): Boolean {
     val normalized = trim().lowercase()
     if (normalized.startsWith("magnet:")) return false
-    if (normalized.endsWith(".m3u8") || normalized.contains(".m3u8?")) return false
     if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
     if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
     return normalized.startsWith("http://") || normalized.startsWith("https://")

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_hls_failed_encrypted">This stream is encrypted, so it cannot be downloaded.</string>
+    <string name="downloads_hls_failed_separate_audio">This stream keeps audio in a separate track that cannot be downloaded without re-encoding.</string>
+    <string name="downloads_hls_failed_live">This playlist is live, not a finished title, so there is no complete file to download.</string>
+    <string name="downloads_hls_failed_empty">This playlist has no segments to download.</string>
+    <string name="downloads_hls_failed_codec">This stream uses a codec that cannot be saved as a downloaded file without re-encoding.</string>
+    <string name="downloads_hls_failed_ios">HLS downloads are not available on iOS yet. Direct files (MP4 and similar) still work.</string>
+</resources>

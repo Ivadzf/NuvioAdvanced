@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.download_failed
+import nuvio.composeapp.generated.resources.downloads_hls_failed_ios
 import nuvio.composeapp.generated.resources.player_clip_download_failed_ios
 import nuvio.composeapp.generated.resources.player_live_record_failed_ios
 import nuvio.composeapp.generated.resources.downloads_error_finalize_file_failed
@@ -246,6 +247,15 @@ internal actual object DownloadsPlatformDownloader {
             // Clip cutting is Android-only for now; fail clearly instead of
             // silently downloading the whole title.
             onFailure(runBlocking { getString(Res.string.player_clip_download_failed_ios) })
+            return object : DownloadsTaskHandle {
+                override fun cancel() = Unit
+            }
+        }
+        if (request.item.isHlsDownload) {
+            // Full HLS segment concatenation is Android-only for now;
+            // fail clearly instead of saving the playlist text as if
+            // it were the movie/episode file.
+            onFailure(runBlocking { getString(Res.string.downloads_hls_failed_ios) })
             return object : DownloadsTaskHandle {
                 override fun cancel() = Unit
             }

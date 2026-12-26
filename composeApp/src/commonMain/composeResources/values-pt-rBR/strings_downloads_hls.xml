@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_hls_failed_encrypted">Esta fonte é cifrada, então não dá para baixar.</string>
+    <string name="downloads_hls_failed_separate_audio">Esta fonte mantém o áudio em faixa separada, que não dá para baixar sem recodificar.</string>
+    <string name="downloads_hls_failed_live">Esta playlist é ao vivo, não um título terminado, então não há arquivo completo para baixar.</string>
+    <string name="downloads_hls_failed_empty">Esta playlist não tem segmentos para baixar.</string>
+    <string name="downloads_hls_failed_codec">Esta fonte usa um codec que não dá para salvar como arquivo baixado sem recodificar.</string>
+    <string name="downloads_hls_failed_ios">Download HLS ainda não está disponível no iOS. Arquivo direto (MP4 e parecidos) continua funcionando.</string>
+</resources>
