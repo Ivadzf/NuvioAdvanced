@@ -121,5 +121,10 @@
 // curta pedida com o JWT do Supabase, fallback STUN-only em qualquer
 // falha, testar/status no painel da voz, credencial/token/URL fora
 // de log. Worker em si e frente separada. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10034
+// 10035: crash ao ligar a voz (2026-12-27, Xiaomi Android 15, relay
+// pronto): faltava keep org.webrtc no R8 (JNI chama classe/metodo pelo
+// nome; release renomeava e initialize morria) e o catch era so
+// Exception, entao o Error escapava e crashava. Keep + catch Throwable
+// virando aviso JoinFailed com stack redigido no log. 1.0.1 mantido.
+CURRENT_PROJECT_VERSION=10035
 MARKETING_VERSION=1.0.1

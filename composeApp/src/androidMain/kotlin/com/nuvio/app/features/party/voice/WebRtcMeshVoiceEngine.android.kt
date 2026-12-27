@@ -127,7 +127,9 @@ internal class WebRtcMeshVoiceEngine(
                 if (!listenOnly) {
                     ensureLocalTrack()
                 }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                // Error de JNI/lib nativa tambem libera e sobe p/ o
+                // controller virar aviso visivel, nunca crash.
                 releaseMedia()
                 throw error
             }

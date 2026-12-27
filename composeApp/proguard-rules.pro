@@ -68,6 +68,14 @@
 -keep class com.nuvio.app.features.player.aiostreams.AssSurface { *; }
 -keep interface com.nuvio.app.features.player.aiostreams.Thumbnails$Listener { *; }
 
+# Party voice WebRTC: native libjingle_peerconnection calls org.webrtc
+# classes/methods by name from JNI; without keep, R8 renames them in
+# release and PeerConnectionFactory.initialize dies with
+# UnsatisfiedLinkError/NoSuchMethodError on Ligar voz (10034 crash).
+-keep class org.webrtc.** { *; }
+-keep interface org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }

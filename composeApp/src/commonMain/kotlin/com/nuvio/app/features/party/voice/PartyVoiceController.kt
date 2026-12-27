@@ -106,7 +106,12 @@ internal object PartyVoiceController {
                         muted = true,
                     )
                 }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                // Throwable, nao Exception: falha de lib nativa/WebRTC
+                // (UnsatisfiedLinkError, NoClassDefFoundError) e Error e
+                // escapava do catch, crashando o app ao ligar a voz.
+                // Stack vai pro log do app ja redigido pelo InAppLogger;
+                // na tela fica o aviso JoinFailed, sessao intacta.
                 log.w(error) { "Party voice join failed" }
                 runCatching { engine?.leave() }
                 partyVoiceForegroundStop()
