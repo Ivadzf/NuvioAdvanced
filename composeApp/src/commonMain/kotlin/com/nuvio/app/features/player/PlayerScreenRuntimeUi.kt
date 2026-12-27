@@ -1085,6 +1085,11 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     openSourcesPanel()
                 }
             } else null,
+            onNextSourceClick = if (!isLiveTvPlayback && activeVideoId != null) {
+                {
+                    switchToNextSourceManually()
+                }
+            } else null,
             onEpisodesClick = if (isSeries) {
                 {
                     openEpisodesPanel()

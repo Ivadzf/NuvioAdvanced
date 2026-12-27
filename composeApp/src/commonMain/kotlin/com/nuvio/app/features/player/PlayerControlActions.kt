@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Groups
@@ -189,6 +190,7 @@ internal fun PlayerControlActions(
     onSubtitleLongClick: (() -> Unit)? = null,
     onAudioClick: () -> Unit,
     onSourcesClick: (() -> Unit)?,
+    onNextSourceClick: (() -> Unit)? = null,
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)?,
@@ -265,6 +267,12 @@ internal fun PlayerControlActions(
             this[PlayerToolbarButton.SOURCES] = PlayerControlAction(
                 stringResource(Res.string.compose_player_sources), it,
                 painter = appIconPainter(AppIconResource.PlayerSource),
+            )
+        }
+        onNextSourceClick?.let {
+            this[PlayerToolbarButton.NEXT_SOURCE] = PlayerControlAction(
+                stringResource(Res.string.player_next_source), it,
+                icon = Icons.Rounded.FastForward,
             )
         }
         onEpisodesClick?.let {

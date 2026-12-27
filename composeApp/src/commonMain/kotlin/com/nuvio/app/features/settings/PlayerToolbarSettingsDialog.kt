@@ -58,6 +58,7 @@ internal val PlayerToolbarButton.labelRes: StringResource
         PlayerToolbarButton.AUDIO -> Res.string.compose_player_audio
         PlayerToolbarButton.QUALITY -> Res.string.player_toolbar_button_quality
         PlayerToolbarButton.SOURCES -> Res.string.compose_player_sources
+        PlayerToolbarButton.NEXT_SOURCE -> Res.string.player_next_source
         PlayerToolbarButton.EPISODES -> Res.string.compose_player_episodes
         PlayerToolbarButton.RATE -> Res.string.user_rating_action_rate
         PlayerToolbarButton.EXTERNAL_PLAYER -> Res.string.streams_open_external_player

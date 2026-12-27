@@ -4,4 +4,7 @@
     <string name="player_source_fallback_switched_codec">Seu aparelho não roda o formato de %1$s, troquei pra uma fonte compatível: %2$s</string>
     <string name="player_source_fallback_audio_dropped">Falhou de novo, tirei o áudio de outra fonte e tentei outra vez</string>
     <string name="player_source_fallback_exhausted">Tentei as outras fontes e nenhuma funcionou</string>
+    <string name="player_next_source">Próxima fonte</string>
+    <string name="player_next_source_switched">Troquei pra %1$s</string>
+    <string name="player_next_source_none">Sem outra fonte pra esse título</string>
 </resources>

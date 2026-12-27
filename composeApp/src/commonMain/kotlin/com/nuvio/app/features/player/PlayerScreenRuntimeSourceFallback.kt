@@ -31,6 +31,8 @@ import nuvio.composeapp.generated.resources.live_tv_failover_switched
 import nuvio.composeapp.generated.resources.player_source_fallback_audio_dropped
 import nuvio.composeapp.generated.resources.player_source_fallback_exhausted
 import nuvio.composeapp.generated.resources.player_source_fallback_switched
+import nuvio.composeapp.generated.resources.player_next_source_none
+import nuvio.composeapp.generated.resources.player_next_source_switched
 import nuvio.composeapp.generated.resources.player_source_fallback_switched_codec
 import nuvio.composeapp.generated.resources.smart_streams_only_hidden_playing
 import org.jetbrains.compose.resources.getString
@@ -217,6 +219,141 @@ private fun redactFallbackError(message: String?): String =
 private fun StreamItem.fallbackLabel(): String =
     listOf(addonName, streamLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
         .ifBlank { "Stream" }
+
+/**
+ * Miudezas do Origin (lote 5): botao "Proxima fonte" — pula pra proxima
+ * fonte da lista sem abrir a lista, na mesma ordenacao/filtros do
+ * fallback (Smart Source, grupo de audio da atual na frente, escondidas
+ * so sem visivel). Nao depende do fallback automatico estar ligado nem
+ * queima o teto dele; a fonte pulada entra nas tentadas da sessao, entao
+ * apertar de novo anda pra seguinte e o fallback nao volta pra pulada.
+ * Acabando as candidatas, o ciclo recomeca (menos a atual). Aviso em
+ * toast nomeia a fonte que entrou; sem nenhuma outra, avisa e fica.
+ */
+internal fun PlayerScreenRuntime.switchToNextSourceManually() {
+    if (sourceFallbackJob?.isActive == true) return
+    if (isLiveTvPlayback || parentMetaType.equals("live", ignoreCase = true)) return
+    if (isPartyControlLocked) return
+    val currentUrl = activeSourceUrl
+    if (currentUrl.isBlank()) return
+    val videoId = activeVideoId ?: return
+    val currentStream = activeStream
+    val currentKey = currentStream?.playerSourceIdentityKey()
+    val season = activeSeasonNumber
+    val episode = activeEpisodeNumber
+
+    sourceFallbackJob = scope.launch {
+        var swapped = false
+        var cycleReset = false
+        try {
+            var polls = 0
+            var loadingStarted = false
+            while (true) {
+                if (activeSourceUrl != currentUrl || activeVideoId != videoId) return@launch
+                val known = sourceStreamsState.groups.flatMap { it.streams }
+                var next = nextDeadSourceFallbackCandidate(
+                    streams = known,
+                    triedKeys = sourceFallbackTriedKeys + listOfNotNull(currentKey),
+                    failedUrls = setOf(currentUrl),
+                    failedAddonId = activeProviderAddonId,
+                    failedInfoHash = currentStream?.p2pInfoHash ?: currentStreamInfoHash,
+                    failedStream = currentStream,
+                    isEpisode = season != null,
+                )
+                if (next == null) {
+                    if (!loadingStarted) {
+                        loadingStarted = true
+                        PlayerStreamsRepository.loadSources(
+                            type = contentType ?: parentMetaType,
+                            parentMetaId = parentMetaId,
+                            videoId = videoId,
+                            season = season,
+                            episode = episode,
+                        )
+                    }
+                    val state = PlayerStreamsRepository.sourceState.value
+                    next = nextDeadSourceFallbackCandidate(
+                        streams = state.groups.flatMap { it.streams },
+                        triedKeys = sourceFallbackTriedKeys + listOfNotNull(currentKey),
+                        failedUrls = setOf(currentUrl),
+                        failedAddonId = activeProviderAddonId,
+                        failedInfoHash = currentStream?.p2pInfoHash ?: currentStreamInfoHash,
+                        failedStream = currentStream,
+                        isEpisode = season != null,
+                    )
+                    if (next == null) {
+                        val searchDone = state.emptyStateReason != null ||
+                            (!state.isAnyLoading && state.groups.isNotEmpty())
+                        if (!searchDone && polls < SOURCE_FALLBACK_POLL_COUNT) {
+                            delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
+                            polls++
+                            continue
+                        }
+                        // Ciclo completo: recomeca das ja puladas, menos a atual.
+                        if (!cycleReset && sourceFallbackTriedKeys.isNotEmpty()) {
+                            cycleReset = true
+                            sourceFallbackTriedKeys.clear()
+                            polls = 0
+                            continue
+                        }
+                        break
+                    }
+                }
+                next.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
+                val playable = if (next.needsUsenetPreparation) {
+                    try {
+                        UsenetPlayback.prepare(next, season, episode)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    when (val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(next, season, episode)) {
+                        is DirectDebridPlayableResult.Success -> resolved.stream
+                        else -> null
+                    }
+                }
+                val url = playable?.playableDirectUrl
+                if (playable == null || url.isNullOrBlank() || url == currentUrl) {
+                    InAppLogger.warn(
+                        "Player/NextSource",
+                        "candidate has no playable link addon=${next.addonName}",
+                    )
+                    continue
+                }
+                if (activeSourceUrl != currentUrl || activeVideoId != videoId) return@launch
+                currentKey?.let(sourceFallbackTriedKeys::add)
+                val keepAudio = activeSourceAudioUrl != null
+                InAppLogger.info(
+                    "Player/NextSource",
+                    "manual next source to=${playable.fallbackLabel()} keepExternalAudio=$keepAudio",
+                )
+                playReplacementSource(playable, url, videoId, keepExternalAudio = keepAudio)
+                if (activeSourceAudioUrl != null) sourceFallbackKeptExternalAudioForUrl = url
+                swapped = true
+                val switchedMessage = getString(
+                    Res.string.player_next_source_switched,
+                    playable.fallbackLabel(),
+                )
+                val toastMessage = if (
+                    StreamVisibility.isHidden(next, SmartStreamSettingsRepository.state.value)
+                ) {
+                    switchedMessage + " " + getString(Res.string.smart_streams_only_hidden_playing)
+                } else {
+                    switchedMessage
+                }
+                NuvioToastController.show(toastMessage)
+                return@launch
+            }
+        } finally {
+            PlayerStreamsRepository.stopSourcesLoading()
+        }
+        if (!swapped && activeSourceUrl == currentUrl && activeVideoId == videoId) {
+            NuvioToastController.show(getString(Res.string.player_next_source_none))
+        }
+    }
+}
 
 /**
  * Frente 1 (2026-12-24, go do Davi): fonte VOD que falha com erro duro —
