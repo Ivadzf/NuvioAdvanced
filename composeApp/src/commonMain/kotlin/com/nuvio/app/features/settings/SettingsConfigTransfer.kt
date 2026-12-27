@@ -132,7 +132,41 @@ internal object SettingsConfigTransfer {
 
     fun exportFileName(): String {
         val date = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        return "nuvio-settings-$date.json"
+        return "nuvio-backup-$date.json"
+    }
+
+    /**
+     * Complete config export sealed with the user password. Credentials
+     * (Xtream/Stalker/debrid/API keys) only ever leave the app inside this
+     * encrypted envelope; the password is used once and never stored.
+     */
+    fun exportSealed(includeCredentials: Boolean, password: ByteArray): String =
+        sealExport(export(includeCredentials), includeCredentials, password)
+
+    /** Seals an already-built export; safe to call off the main thread. */
+    fun sealExport(plaintext: String, includeCredentials: Boolean, password: ByteArray): String =
+        SealedBackup.seal(
+            plaintext = plaintext,
+            password = password,
+            includesSensitiveData = includeCredentials,
+            appVersion = AppVersionConfig.VERSION_NAME,
+            exportedAt = Clock.System.now().toString(),
+        )
+
+    /** Counts shown in the import confirmation so the user sees what enters. */
+    fun summarize(settings: JsonObject): SettingsConfigImportSummary {
+        val liveTv = settings["live_tv"] as? JsonObject
+        val plugins = settings["plugins"] as? JsonObject
+        return SettingsConfigImportSummary(
+            sections = settings.size,
+            addons = (settings["addons"] as? JsonArray)?.size ?: 0,
+            playlists = liveTv?.objects("playlists")?.size ?: 0,
+            epgSources = liveTv?.objects("epg_sources")?.size ?: 0,
+            vodSources = liveTv?.objects("vod_sources")?.size ?: 0,
+            hasXtream = liveTv?.get("xtream") is JsonObject,
+            hasStalker = liveTv?.get("stalker") is JsonObject,
+            pluginRepositories = plugins?.strings("repositories")?.size ?: 0,
+        )
     }
 
     fun export(includeCredentials: Boolean): String {
@@ -1176,4 +1210,15 @@ internal object SettingsConfigTransfer {
 internal class SettingsConfigImport(
     val settings: JsonObject,
     val includesSensitiveData: Boolean,
+)
+
+internal class SettingsConfigImportSummary(
+    val sections: Int,
+    val addons: Int,
+    val playlists: Int,
+    val epgSources: Int,
+    val vodSources: Int,
+    val hasXtream: Boolean,
+    val hasStalker: Boolean,
+    val pluginRepositories: Int,
 )

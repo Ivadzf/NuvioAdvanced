@@ -2,9 +2,9 @@
 <resources>
     <string name="settings_backup_section">BACKUP</string>
     <string name="settings_backup_include_sensitive">Incluir informações sensíveis</string>
-    <string name="settings_backup_include_sensitive_description">Adiciona chaves de API, chaves de debrid, addons, TV ao vivo e o ID do aplicativo do Discord ao arquivo exportado. Mantenha esse arquivo privado</string>
+    <string name="settings_backup_include_sensitive_description">Adiciona chaves de API, chaves de debrid, addons, TV ao vivo (com as credenciais das listas) e o ID do aplicativo do Discord dentro do arquivo selado. Eles nunca saem do app sem cifra</string>
     <string name="settings_backup_export">Exportar configurações</string>
-    <string name="settings_backup_export_description">Salva as configurações e os plugins em um arquivo. Coleções, trackers e sua conta Nuvio nunca são incluídos</string>
+    <string name="settings_backup_export_description">Salva as configurações e os plugins em um arquivo selado com a sua senha. Coleções, trackers e sua conta Nuvio nunca são incluídos</string>
     <string name="settings_backup_export_done">Configurações exportadas</string>
     <string name="settings_backup_export_failed">Não foi possível exportar as configurações</string>
     <string name="settings_backup_import">Importar configurações</string>
@@ -18,4 +18,16 @@
     <string name="settings_backup_import_partial">Configurações importadas, mas algumas seções não puderam ser aplicadas</string>
     <string name="settings_backup_import_failed">Não foi possível importar as configurações</string>
     <string name="settings_backup_import_invalid">Este arquivo não é uma exportação de configurações do Nuvio</string>
+    <string name="settings_backup_password">Senha do backup</string>
+    <string name="settings_backup_password_confirm">Repita a senha</string>
+    <string name="settings_backup_password_export_title">Selar backup com senha</string>
+    <string name="settings_backup_password_export_message">O arquivo de backup é cifrado com essa senha. Sem ela, ninguém abre o arquivo, nem o app, e a senha nunca é salva. Se esquecer, o backup não pode ser restaurado.</string>
+    <string name="settings_backup_password_import_title">Abrir backup selado</string>
+    <string name="settings_backup_password_import_message">Este backup está cifrado. Digite a senha usada na exportação. Nada é importado até a senha conferir.</string>
+    <string name="settings_backup_password_too_short">Use pelo menos %1$d caracteres</string>
+    <string name="settings_backup_password_mismatch">As senhas não conferem</string>
+    <string name="settings_backup_password_wrong">Senha errada, ou o arquivo foi alterado. Nada foi importado.</string>
+    <string name="settings_backup_working">Selando backup…</string>
+    <string name="settings_backup_import_summary">Neste arquivo: %1$d addons, %2$d listas de TV ao vivo, %3$d fontes de EPG, %4$d fontes de VOD, %5$d repositórios de plugins.</string>
+    <string name="settings_backup_import_nothing_removed">Nada é apagado: addons, listas e plugins que já estão neste perfil e não estão no arquivo ficam como estão.</string>
 </resources>
