@@ -32,10 +32,12 @@ import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 
 /**
- * Mesh WebRTC de áudio só, opt-in, STUN-only na fase 1
- * (`stun:stun.cloudflare.com:3478`, sem TURN e sem servidor novo:
- * par atrás de NAT simétrico/CGNAT pode não conectar e aparece como
- * erro nomeado daquele par, sem derrubar sessão/chat/controle).
+ * Mesh WebRTC de áudio só, opt-in. STUN público sempre
+ * (`stun:stun.cloudflare.com:3478`); TURN só quando o Worker
+ * configurado pelo usuário entrega credencial curta na entrada
+ * (nada embutido). Sem TURN, par atrás de NAT simétrico/CGNAT pode
+ * não conectar e aparece como erro nomeado daquele par, sem
+ * derrubar sessão/chat/controle.
  * Sem trickle ICE: espera a coleta e manda o SDP completo, já sem
  * candidatos host de LAN. Mídia é DTLS-SRTP ponto a ponto; o Supabase
  * só vê a sinalização transitando.
@@ -61,6 +63,9 @@ internal class WebRtcMeshVoiceEngine(
 
     private var joined = false
     private var listenOnly = false
+
+    /** Servidores do Worker de TURN da entrada atual; vazio = STUN-only. */
+    private var iceServers: List<VoiceIceServer> = emptyList()
     private var baseMuted = true
     private var pushToTalkHeld = false
     private var sessionNonce: String = newVoiceSessionNonce()
@@ -109,10 +114,11 @@ internal class WebRtcMeshVoiceEngine(
         )
     }
 
-    override suspend fun join(listenOnly: Boolean) {
+    override suspend fun join(listenOnly: Boolean, iceServers: List<VoiceIceServer>) {
         withContext(dispatcher) {
             if (joined) return@withContext
             this@WebRtcMeshVoiceEngine.listenOnly = listenOnly
+            this@WebRtcMeshVoiceEngine.iceServers = iceServers
             baseMuted = true
             pushToTalkHeld = false
             sessionNonce = newVoiceSessionNonce()
@@ -187,9 +193,14 @@ internal class WebRtcMeshVoiceEngine(
         }
     }
 
-    override fun retryPeer(memberId: String) {
+    override fun retryPeer(memberId: String, iceServers: List<VoiceIceServer>) {
         scope.launch {
             if (!joined) return@launch
+            // Credencial renovada (ou TURN configurado já dentro da
+            // voz) vale p/ a nova tentativa; vazio mantém a da entrada.
+            if (iceServers.isNotEmpty()) {
+                this@WebRtcMeshVoiceEngine.iceServers = iceServers
+            }
             val holder = peerHolders[memberId] ?: return@launch
             resetPeerConnection(holder)
             holder.repliedHelloSession = null
@@ -469,11 +480,7 @@ internal class WebRtcMeshVoiceEngine(
 
     private fun createPeerConnection(holder: PeerHolder): PeerConnection? {
         val currentFactory = factory ?: return null
-        val config = PeerConnection.RTCConfiguration(
-            listOf(
-                PeerConnection.IceServer.builder(STUN_URL).createIceServer(),
-            ),
-        ).apply {
+        val config = PeerConnection.RTCConfiguration(buildIceServers()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             iceTransportsType = PeerConnection.IceTransportsType.ALL
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
@@ -503,6 +510,25 @@ internal class WebRtcMeshVoiceEngine(
             )
         }
         return peerConnection
+    }
+
+    /**
+     * STUN público sempre primeiro; servidores do Worker (TURN com
+     * credencial curta, e STUN extra se vier) entram depois. A
+     * credencial só vive aqui e na configuração do par: nunca em log.
+     */
+    private fun buildIceServers(): List<PeerConnection.IceServer> {
+        val servers = mutableListOf(
+            PeerConnection.IceServer.builder(STUN_URL).createIceServer(),
+        )
+        iceServers.forEach { server ->
+            if (server.urls.isEmpty()) return@forEach
+            val builder = PeerConnection.IceServer.builder(server.urls)
+            server.username?.let { username -> builder.setUsername(username) }
+            server.credential?.let { credential -> builder.setPassword(credential) }
+            servers += builder.createIceServer()
+        }
+        return servers
     }
 
     private inner class PeerObserver(
@@ -674,6 +700,7 @@ internal class WebRtcMeshVoiceEngine(
 
     private suspend fun leaveInternal() {
         if (!joined && peerHolders.isEmpty()) {
+            iceServers = emptyList()
             releaseMedia()
             return
         }
@@ -698,6 +725,7 @@ internal class WebRtcMeshVoiceEngine(
         peerHolders.keys.toList().forEach { memberId -> closePeer(memberId) }
         publishPeers()
         _selfSpeaking.value = false
+        iceServers = emptyList()
         baseMuted = true
         pushToTalkHeld = false
         releaseMedia()

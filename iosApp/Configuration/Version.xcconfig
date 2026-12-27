@@ -116,5 +116,10 @@
 // antigo ignora), STUN-only sem TURN (decisao pendente), ducking do
 // filme, FGS mediaPlayback|microphone, iOS indisponivel honesto.
 // MARKETING_VERSION stays 1.0.1.
-CURRENT_PROJECT_VERSION=10033
+// 10034: relay TURN opcional na voz da sessao (2026-12-27): URL do
+// Worker colada pelo usuario por perfil (nada embutido), credencial
+// curta pedida com o JWT do Supabase, fallback STUN-only em qualquer
+// falha, testar/status no painel da voz, credencial/token/URL fora
+// de log. Worker em si e frente separada. 1.0.1 mantido.
+CURRENT_PROJECT_VERSION=10034
 MARKETING_VERSION=1.0.1

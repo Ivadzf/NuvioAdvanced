@@ -19,9 +19,11 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,8 @@ import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.party.voice.PartyVoiceController
 import com.nuvio.app.features.party.voice.PartyVoiceNotice
+import com.nuvio.app.features.party.voice.TurnFetchStatus
+import com.nuvio.app.features.party.voice.TurnSettingsRepository
 import com.nuvio.app.features.party.voice.VoicePeerConnection
 import com.nuvio.app.features.party.voice.VoicePeerState
 import com.nuvio.app.features.party.voice.rememberPartyVoicePermissionRequester
@@ -79,6 +83,23 @@ import nuvio.composeapp.generated.resources.party_voice_ptt_holding
 import nuvio.composeapp.generated.resources.party_voice_ptt_mode
 import nuvio.composeapp.generated.resources.party_voice_ptt_mode_description
 import nuvio.composeapp.generated.resources.party_voice_title
+import nuvio.composeapp.generated.resources.party_voice_turn_description
+import nuvio.composeapp.generated.resources.party_voice_turn_save
+import nuvio.composeapp.generated.resources.party_voice_turn_status_auth_rejected
+import nuvio.composeapp.generated.resources.party_voice_turn_status_bad_response
+import nuvio.composeapp.generated.resources.party_voice_turn_status_configured
+import nuvio.composeapp.generated.resources.party_voice_turn_status_http_error
+import nuvio.composeapp.generated.resources.party_voice_turn_status_invalid_url
+import nuvio.composeapp.generated.resources.party_voice_turn_status_no_session
+import nuvio.composeapp.generated.resources.party_voice_turn_status_no_turn
+import nuvio.composeapp.generated.resources.party_voice_turn_status_not_configured
+import nuvio.composeapp.generated.resources.party_voice_turn_status_ready
+import nuvio.composeapp.generated.resources.party_voice_turn_status_ready_expires
+import nuvio.composeapp.generated.resources.party_voice_turn_status_unreachable
+import nuvio.composeapp.generated.resources.party_voice_turn_test
+import nuvio.composeapp.generated.resources.party_voice_turn_testing
+import nuvio.composeapp.generated.resources.party_voice_turn_title
+import nuvio.composeapp.generated.resources.party_voice_turn_url_label
 import nuvio.composeapp.generated.resources.party_voice_unavailable
 import nuvio.composeapp.generated.resources.party_voice_unmute
 import nuvio.composeapp.generated.resources.party_voice_warning_listen
@@ -261,6 +282,10 @@ internal fun PartyVoiceSection(party: ActiveParty) {
                     stringResource(Res.string.party_voice_join_failed)
             }
             PartyNote(noticeText)
+        }
+
+        if (voice.available) {
+            PartyVoiceTurnBlock()
         }
     }
 
@@ -453,4 +478,122 @@ private fun SpeakingDot(speaking: Boolean) {
                 if (speaking) tokens.colors.accent else tokens.colors.borderDefault,
             ),
     )
+}
+
+/**
+ * Relay TURN opcional: colar a URL base do Worker (por perfil),
+ * salvar e testar. Sem URL ou com falha, a voz entra só com STUN;
+ * o status diz o motivo, nunca em silêncio.
+ */
+@Composable
+private fun PartyVoiceTurnBlock() {
+    val tokens = MaterialTheme.nuvio
+    val voice by PartyVoiceController.state.collectAsStateWithLifecycle()
+    val savedUrl by remember {
+        TurnSettingsRepository.ensureLoaded()
+        TurnSettingsRepository.endpointUrl
+    }.collectAsStateWithLifecycle()
+    var draft by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var invalidUrl by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { PartyVoiceController.refreshTurnConfiguration() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(Res.string.party_voice_turn_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tokens.colors.textPrimary,
+        )
+        PartyNote(stringResource(Res.string.party_voice_turn_description))
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { value ->
+                draft = value
+                invalidUrl = false
+            },
+            label = { Text(stringResource(Res.string.party_voice_turn_url_label)) },
+            singleLine = true,
+            enabled = !voice.turnTesting,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DialogButton(
+                text = stringResource(Res.string.party_voice_turn_save),
+                onClick = {
+                    invalidUrl = !PartyVoiceController.saveTurnUrl(draft)
+                },
+                enabled = !voice.turnTesting,
+                modifier = Modifier.weight(1f),
+            )
+            DialogButton(
+                text = stringResource(
+                    if (voice.turnTesting) {
+                        Res.string.party_voice_turn_testing
+                    } else {
+                        Res.string.party_voice_turn_test
+                    },
+                ),
+                onClick = {
+                    if (PartyVoiceController.saveTurnUrl(draft)) {
+                        invalidUrl = false
+                        PartyVoiceController.testTurn()
+                    } else {
+                        invalidUrl = true
+                    }
+                },
+                style = DialogButtonStyle.Primary,
+                loading = voice.turnTesting,
+                enabled = !voice.turnTesting,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        PartyNote(
+            if (invalidUrl) {
+                stringResource(Res.string.party_voice_turn_status_invalid_url)
+            } else {
+                turnStatusText(
+                    status = voice.turnStatus,
+                    httpCode = voice.turnHttpCode,
+                    expiresInSeconds = voice.turnExpiresInSeconds,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun turnStatusText(
+    status: TurnFetchStatus,
+    httpCode: Int?,
+    expiresInSeconds: Long?,
+): String = when (status) {
+    TurnFetchStatus.NotConfigured ->
+        stringResource(Res.string.party_voice_turn_status_not_configured)
+    TurnFetchStatus.Configured ->
+        stringResource(Res.string.party_voice_turn_status_configured)
+    TurnFetchStatus.Ready -> {
+        val minutes = expiresInSeconds?.let { seconds -> (seconds / 60L).toInt() }
+        if (minutes != null && minutes > 0) {
+            stringResource(Res.string.party_voice_turn_status_ready_expires, minutes)
+        } else {
+            stringResource(Res.string.party_voice_turn_status_ready)
+        }
+    }
+    TurnFetchStatus.InvalidUrl ->
+        stringResource(Res.string.party_voice_turn_status_invalid_url)
+    TurnFetchStatus.NoSession ->
+        stringResource(Res.string.party_voice_turn_status_no_session)
+    TurnFetchStatus.AuthRejected ->
+        stringResource(Res.string.party_voice_turn_status_auth_rejected)
+    TurnFetchStatus.HttpError -> stringResource(
+        Res.string.party_voice_turn_status_http_error,
+        httpCode ?: 0,
+    )
+    TurnFetchStatus.Unreachable ->
+        stringResource(Res.string.party_voice_turn_status_unreachable)
+    TurnFetchStatus.BadResponse ->
+        stringResource(Res.string.party_voice_turn_status_bad_response)
+    TurnFetchStatus.NoTurnServers ->
+        stringResource(Res.string.party_voice_turn_status_no_turn)
 }

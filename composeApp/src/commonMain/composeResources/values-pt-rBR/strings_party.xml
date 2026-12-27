@@ -107,7 +107,7 @@
     <string name="party_voice_engine_unavailable">A voz ainda não está disponível neste aparelho.</string>
     <string name="party_voice_peer_connecting">Conectando…</string>
     <string name="party_voice_peer_connected">Na voz</string>
-    <string name="party_voice_peer_failed">Sem conexão direta com %1$s. O chat continua; algumas redes precisam de um relay que ainda não existe.</string>
+    <string name="party_voice_peer_failed">Sem conexão direta com %1$s. O chat continua; um relay TURN abaixo pode ajudar em algumas redes.</string>
     <string name="party_voice_peer_retry">Tentar de novo</string>
     <string name="party_voice_peer_muted">Mutado</string>
     <string name="party_voice_peer_speaking">Falando</string>
@@ -117,4 +117,21 @@
     <string name="party_voice_empty">Ninguém mais está na voz ainda. Seus amigos ligam neste mesmo painel.</string>
     <string name="party_voice_headphone_hint">Dica: fone de ouvido evita o filme voltar em eco para a sessão.</string>
     <string name="party_voice_crowded">%1$d pessoas na voz: o uso de dados e bateria sobe.</string>
+    <string name="party_voice_turn_title">Relay TURN (opcional)</string>
+    <string name="party_voice_turn_description">Para redes onde a voz direta falha. Cole a URL do seu Worker: o app pede uma credencial de curta duração usando sua conta logada. Nada vem embutido e, sem isso, a voz fica só direta.</string>
+    <string name="party_voice_turn_url_label">URL do Worker</string>
+    <string name="party_voice_turn_save">Salvar</string>
+    <string name="party_voice_turn_test">Salvar e testar</string>
+    <string name="party_voice_turn_testing">Testando…</string>
+    <string name="party_voice_turn_status_not_configured">Sem relay configurado: a voz usa só conexão direta.</string>
+    <string name="party_voice_turn_status_configured">URL do relay salva neste perfil. Teste ou ligue a voz.</string>
+    <string name="party_voice_turn_status_ready">Relay pronto: credencial de curta duração recebida.</string>
+    <string name="party_voice_turn_status_ready_expires">Relay pronto: credencial válida por cerca de %1$d min.</string>
+    <string name="party_voice_turn_status_invalid_url">URL inválida. Use o endereço https do seu Worker, sem senha, query ou fragmento.</string>
+    <string name="party_voice_turn_status_no_session">Faça login primeiro: o Worker precisa da sua conta para emitir a credencial. A voz fica só direta.</string>
+    <string name="party_voice_turn_status_auth_rejected">O Worker recusou a sessão da sua conta. A voz fica só direta.</string>
+    <string name="party_voice_turn_status_http_error">O Worker respondeu HTTP %1$d. A voz fica só direta.</string>
+    <string name="party_voice_turn_status_unreachable">Não deu para chegar ao Worker (timeout ou rede). A voz fica só direta.</string>
+    <string name="party_voice_turn_status_bad_response">O Worker respondeu em formato inesperado. A voz fica só direta.</string>
+    <string name="party_voice_turn_status_no_turn">O Worker respondeu sem um servidor TURN utilizável. A voz fica só direta.</string>
 </resources>

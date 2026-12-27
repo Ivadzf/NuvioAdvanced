@@ -38,16 +38,34 @@ data class VoicePeerState(
     val volume: Float = 1f,
 )
 
+/**
+ * Servidor ICE (STUN/TURN) entregue pelo Worker de credenciais.
+ * [toString] nunca mostra usuário/senha: credencial curta também não
+ * vai para log.
+ */
+data class VoiceIceServer(
+    val urls: List<String>,
+    val username: String? = null,
+    val credential: String? = null,
+) {
+    override fun toString(): String =
+        "VoiceIceServer(urls=$urls, username=${username?.let { "<redacted>" }}, " +
+            "credential=${credential?.let { "<redacted>" }})"
+}
+
 interface VoiceRoomEngine {
     val peers: StateFlow<List<VoicePeerState>>
     val selfSpeaking: StateFlow<Boolean>
 
     /**
      * Entra na voz sempre mutado. [listenOnly] entra sem microfone
-     * (recvonly, sem RECORD_AUDIO). Lança em falha de inicialização;
-     * quem chama mostra o motivo e a sessão/chat seguem intactos.
+     * (recvonly, sem RECORD_AUDIO). [iceServers] são os servidores
+     * extras do Worker de TURN (credencial curta); vazio = só o STUN
+     * público padrão, como na fase 1. Lança em falha de
+     * inicialização; quem chama mostra o motivo e a sessão/chat
+     * seguem intactos.
      */
-    suspend fun join(listenOnly: Boolean)
+    suspend fun join(listenOnly: Boolean, iceServers: List<VoiceIceServer>)
 
     /** Sai da voz (bye + fecha pares). Idempotente. */
     fun leave()
@@ -65,8 +83,13 @@ interface VoiceRoomEngine {
     fun setPeerVolume(memberId: String, volume: Float)
     fun setPeerMuted(memberId: String, muted: Boolean)
 
-    /** Tenta de novo um par que falhou (sem conexão direta), sem sair da voz. */
-    fun retryPeer(memberId: String)
+    /**
+     * Tenta de novo um par que falhou (sem conexão direta), sem sair
+     * da voz. [iceServers] não-vazio substitui os servidores atuais
+     * (credencial renovada ou TURN configurado já dentro da voz);
+     * vazio mantém os da entrada.
+     */
+    fun retryPeer(memberId: String, iceServers: List<VoiceIceServer>)
 
     /** Membro saiu da sala/presença: derruba o par dele. */
     fun onMemberLeft(memberId: String)

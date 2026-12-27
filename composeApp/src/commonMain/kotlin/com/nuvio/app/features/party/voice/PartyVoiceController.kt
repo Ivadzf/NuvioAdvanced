@@ -36,6 +36,11 @@ internal data class PartyVoiceUiState(
     val selfSpeaking: Boolean = false,
     val peers: List<VoicePeerState> = emptyList(),
     val notice: PartyVoiceNotice? = null,
+    /** Estado do relay TURN opcional (Worker do usuário). */
+    val turnStatus: TurnFetchStatus = TurnFetchStatus.NotConfigured,
+    val turnHttpCode: Int? = null,
+    val turnExpiresInSeconds: Long? = null,
+    val turnTesting: Boolean = false,
 )
 
 /**
@@ -85,7 +90,13 @@ internal object PartyVoiceController {
             try {
                 val current = ensureEngine(party.id, party.memberId)
                     ?: error("voice engine unavailable")
-                current.join(listenOnly)
+                // Relay opcional: pede a credencial curta ao Worker
+                // configurado (timeout curto dentro do cliente).
+                // Qualquer falha entra só com STUN, como na fase 1;
+                // o motivo fica no estado p/ UI mostrar.
+                val turn = TurnCredentialsClient.fetch(party.id, party.memberId)
+                applyTurnResult(turn)
+                current.join(listenOnly, turn.iceServers)
                 partyVoiceForegroundStart(listenOnly)
                 _state.update {
                     it.copy(
@@ -172,7 +183,72 @@ internal object PartyVoiceController {
     }
 
     fun retryPeer(memberId: String) {
-        engine?.retryPeer(memberId)
+        val party = PartyRepository.state.value.party ?: return
+        if (!_state.value.joined) return
+        scope.launch {
+            // Renova a credencial antes de tentar de novo: cobre
+            // vencimento e TURN configurado já dentro da voz. Falha
+            // mantém os servidores da entrada (lista vazia).
+            val turn = TurnCredentialsClient.fetch(party.id, party.memberId)
+            applyTurnResult(turn)
+            engine?.retryPeer(memberId, turn.iceServers)
+        }
+    }
+
+    /** Salva a URL do Worker neste perfil; false se inválida. */
+    fun saveTurnUrl(rawUrl: String): Boolean {
+        val saved = TurnSettingsRepository.update(rawUrl)
+        if (saved) {
+            _state.update {
+                it.copy(
+                    turnStatus = configuredTurnStatus(),
+                    turnHttpCode = null,
+                    turnExpiresInSeconds = null,
+                )
+            }
+        }
+        return saved
+    }
+
+    /** Testa o Worker salvo pedindo uma credencial (sem entrar na voz). */
+    fun testTurn() {
+        if (_state.value.turnTesting) return
+        val party = PartyRepository.state.value.party
+        _state.update { it.copy(turnTesting = true) }
+        scope.launch {
+            val turn = TurnCredentialsClient.fetch(party?.id, party?.memberId)
+            applyTurnResult(turn)
+            _state.update { it.copy(turnTesting = false) }
+        }
+    }
+
+    /** Sincroniza o estado inicial do TURN com o perfil ativo. */
+    fun refreshTurnConfiguration() {
+        if (_state.value.turnTesting) return
+        val current = _state.value.turnStatus
+        if (current != TurnFetchStatus.NotConfigured &&
+            current != TurnFetchStatus.Configured
+        ) {
+            return
+        }
+        _state.update { it.copy(turnStatus = configuredTurnStatus()) }
+    }
+
+    private fun configuredTurnStatus(): TurnFetchStatus =
+        if (TurnSettingsRepository.current().isBlank()) {
+            TurnFetchStatus.NotConfigured
+        } else {
+            TurnFetchStatus.Configured
+        }
+
+    private fun applyTurnResult(turn: TurnFetchResult) {
+        _state.update {
+            it.copy(
+                turnStatus = turn.status,
+                turnHttpCode = turn.httpCode,
+                turnExpiresInSeconds = turn.expiresInSeconds,
+            )
+        }
     }
 
     fun dismissNotice() {
@@ -200,7 +276,10 @@ internal object PartyVoiceController {
         selfSpeakingJob = null
         partyVoiceForegroundStop()
         VoiceAudioSession.setVoiceSpeaking(false)
-        _state.value = PartyVoiceUiState(available = partyVoiceAvailable)
+        _state.value = PartyVoiceUiState(
+            available = partyVoiceAvailable,
+            turnStatus = configuredTurnStatus(),
+        )
     }
 
     private fun ensureEngine(partyId: String, memberId: String): VoiceRoomEngine? {
