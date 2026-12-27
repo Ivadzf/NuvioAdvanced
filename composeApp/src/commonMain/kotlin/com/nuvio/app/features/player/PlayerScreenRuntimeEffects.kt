@@ -352,6 +352,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindAudioDelayEffects()
     BindAudioAmplificationEffects()
     BindNightModeEffects()
+    BindSecondSubtitleEffects()
     BindVideoColorEffects()
 
     LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {

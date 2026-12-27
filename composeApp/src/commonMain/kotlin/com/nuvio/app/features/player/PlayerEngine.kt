@@ -34,6 +34,22 @@ interface PlayerEngineController {
     fun applyAudioLanguagePreferences(languages: List<String>)
     fun selectAudioTrack(index: Int)
     fun selectSubtitleTrack(index: Int)
+    /**
+     * Segunda legenda simultânea. Motores sem suporte ficam nos defaults:
+     * nada é selecionado e o painel avisa em vez de fingir que ligou.
+     */
+    val supportsSecondarySubtitle: Boolean get() = false
+    /**
+     * True quando a segunda embutida só entra se a principal for externa
+     * (ExoPlayer: um renderer de texto só p/ faixas do arquivo). O painel
+     * desabilita as opções embutidas nesse caso; addon continua valendo.
+     */
+    val secondaryEmbeddedNeedsExternalPrimary: Boolean get() = false
+    /** Faixa embutida como segunda legenda; -1 limpa. Nunca mexe na principal. */
+    fun selectSecondarySubtitleTrack(index: Int) {}
+    /** Legenda externa (addon) como segunda; nunca mexe na principal/TTS/autosync. */
+    fun setSecondarySubtitleUri(url: String, title: String?, language: String?) {}
+    fun clearSecondarySubtitle() {}
     fun setSubtitleUri(url: String)
     fun clearExternalSubtitle()
     fun clearExternalSubtitleAndSelect(trackIndex: Int)

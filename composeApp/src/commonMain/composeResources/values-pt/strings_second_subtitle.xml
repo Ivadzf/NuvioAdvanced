@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="second_subtitle_title">Segunda legenda</string>
+    <string name="second_subtitle_toggle">Mostrar uma segunda legenda</string>
+    <string name="second_subtitle_hint">Outro idioma no ecrã ao mesmo tempo, com o mesmo estilo da legenda principal.</string>
+    <string name="second_subtitle_unsupported">Este motor de reprodução ainda não suporta uma segunda legenda.</string>
+    <string name="second_subtitle_embedded_needs_external">Com este motor, uma segunda legenda incorporada exige que a principal seja externa. Escolha uma legenda de addon ou torne a principal externa.</string>
+    <string name="second_subtitle_same_as_main">Já é a legenda principal</string>
+    <string name="second_subtitle_bitmap_unsupported">Legendas de imagem não podem ser a segunda legenda</string>
+</resources>

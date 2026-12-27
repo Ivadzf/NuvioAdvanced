@@ -456,6 +456,16 @@ internal class PlayerScreenRuntime(
     var selectedAudioIndex by mutableStateOf(-1)
     var selectedSubtitleIndex by mutableStateOf(-1)
     var selectedAddonSubtitleId by mutableStateOf<String?>(null)
+    // Segunda legenda simultânea: seleção própria, nunca toca a principal.
+    var secondSubtitleTrackIndex by mutableStateOf(-1)
+    var secondAddonSubtitleId by mutableStateOf<String?>(null)
+    var selectedSecondAddonSubtitle by mutableStateOf<AddonSubtitle?>(null)
+    /** Escolha manual (inclusive "Nenhuma") nesta fonte: o auto-pick não sobrescreve. */
+    var secondSubtitleUserExplicit by mutableStateOf(false)
+    /** Fonte onde o auto-pick foi barrado por conflito com a principal; não tenta de novo nela. */
+    var secondSubtitleAutoPickBlockedKey: String? = null
+    /** Última fonte/episódio visto pelo reset da segunda legenda. */
+    var secondSubtitleSourceKey: String? = null
     var useCustomSubtitles by mutableStateOf(false)
     var preferredAudioSelectionApplied by mutableStateOf(false)
     var appliedAudioPreferences: AppliedAudioPreferences? = null

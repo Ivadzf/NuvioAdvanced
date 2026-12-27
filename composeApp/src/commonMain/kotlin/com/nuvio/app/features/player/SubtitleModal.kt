@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +74,13 @@ import nuvio.composeapp.generated.resources.subtitle_tts_rate
 import nuvio.composeapp.generated.resources.subtitle_tts_hint
 import nuvio.composeapp.generated.resources.subtitle_tts_toggle
 import nuvio.composeapp.generated.resources.subtitle_tts_title
+import nuvio.composeapp.generated.resources.second_subtitle_title
+import nuvio.composeapp.generated.resources.second_subtitle_toggle
+import nuvio.composeapp.generated.resources.second_subtitle_hint
+import nuvio.composeapp.generated.resources.second_subtitle_unsupported
+import nuvio.composeapp.generated.resources.second_subtitle_embedded_needs_external
+import nuvio.composeapp.generated.resources.second_subtitle_same_as_main
+import nuvio.composeapp.generated.resources.second_subtitle_bitmap_unsupported
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -102,6 +110,20 @@ fun SubtitleModal(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     supportsAssStyleCustomization: Boolean = false,
+    // Segunda legenda simultânea (rail próprio, entre Legendas e TTS).
+    secondSubtitleTracks: List<SubtitleTrack> = subtitleTracks,
+    secondSubtitleTrackIndex: Int = -1,
+    secondAddonSubtitleId: String? = null,
+    selectedSecondAddonSubtitle: AddonSubtitle? = null,
+    primarySubtitleIndexForSecond: Int = selectedSubtitleIndex,
+    primaryIsCustomSubtitle: Boolean = false,
+    supportsSecondarySubtitle: Boolean = false,
+    secondaryEmbeddedNeedsExternalPrimary: Boolean = false,
+    onSecondSubtitleEnabledChanged: (Boolean) -> Unit = {},
+    onSecondSubtitleLanguageSelected: (String) -> Unit = {},
+    onSecondBuiltInTrackSelected: (Int) -> Unit = {},
+    onSecondAddonSubtitleSelected: (AddonSubtitle) -> Unit = {},
+    onSecondSubtitleCleared: () -> Unit = {},
 ) {
     val effectiveSelectedAddonSubtitle = selectedAddonSubtitle
         ?: addonSubtitles.findSelectedAddon(selectedAddonSubtitleId)
@@ -313,6 +335,27 @@ fun SubtitleModal(
                         }
                     }
 
+                    SecondSubtitleRail(
+                        subtitleTracks = secondSubtitleTracks,
+                        addonSubtitles = addonSubtitles,
+                        isLoadingAddonSubtitles = isLoadingAddonSubtitles,
+                        secondSubtitleTrackIndex = secondSubtitleTrackIndex,
+                        secondAddonSubtitleId = secondAddonSubtitleId,
+                        selectedSecondAddonSubtitle = selectedSecondAddonSubtitle,
+                        primarySubtitleIndex = primarySubtitleIndexForSecond,
+                        primaryAddonSubtitle = effectiveSelectedAddonSubtitle,
+                        primaryIsCustomSubtitle = primaryIsCustomSubtitle,
+                        supportsSecondarySubtitle = supportsSecondarySubtitle,
+                        secondaryEmbeddedNeedsExternalPrimary =
+                            secondaryEmbeddedNeedsExternalPrimary,
+                        railMaxHeight = railMaxHeight,
+                        onEnabledChanged = onSecondSubtitleEnabledChanged,
+                        onLanguageSelected = onSecondSubtitleLanguageSelected,
+                        onBuiltInTrackSelected = onSecondBuiltInTrackSelected,
+                        onAddonSubtitleSelected = onSecondAddonSubtitleSelected,
+                        onCleared = onSecondSubtitleCleared,
+                    )
+
                     SubtitleTtsRail(
                         hasActiveSubtitle = playbackLanguageKey != SubtitleOffLanguageKey,
                         railMaxHeight = railMaxHeight,
@@ -442,6 +485,8 @@ private fun SubtitleOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    disabledReason: String? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val sourceLabel: String
@@ -476,9 +521,19 @@ private fun SubtitleOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) tokens.colors.accent else Color.Transparent)
-            .clickableIncludingFlingStop(onClick = onClick, onLongClick = onLongClick)
+            .then(
+                if (enabled) {
+                    Modifier.clickableIncludingFlingStop(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -516,7 +571,7 @@ private fun SubtitleOptionRow(
                     SubtitleFormatChip(label = it.label, selected = selected)
                 }
             }
-            metadata?.let {
+            (disabledReason ?: metadata)?.let {
                 Text(
                     text = it,
                     color = if (selected) tokens.colors.onAccent.copy(alpha = 0.72f) else tokens.colors.textMuted,
@@ -727,4 +782,260 @@ private fun SubtitleTtsRail(
             }
         }
     }
+}
+
+/**
+ * Rail da segunda legenda: liga/desliga (por perfil), idioma preferido e
+ * opções embutidas/addon reusando o modelo e as linhas da principal.
+ * Mesma opção da principal e legenda de imagem ficam desabilitadas com o
+ * motivo na linha; no Exo, embutida com principal embutida também.
+ */
+@Composable
+private fun SecondSubtitleRail(
+    subtitleTracks: List<SubtitleTrack>,
+    addonSubtitles: List<AddonSubtitle>,
+    isLoadingAddonSubtitles: Boolean,
+    secondSubtitleTrackIndex: Int,
+    secondAddonSubtitleId: String?,
+    selectedSecondAddonSubtitle: AddonSubtitle?,
+    primarySubtitleIndex: Int,
+    primaryAddonSubtitle: AddonSubtitle?,
+    primaryIsCustomSubtitle: Boolean,
+    supportsSecondarySubtitle: Boolean,
+    secondaryEmbeddedNeedsExternalPrimary: Boolean,
+    railMaxHeight: Dp,
+    onEnabledChanged: (Boolean) -> Unit,
+    onLanguageSelected: (String) -> Unit,
+    onBuiltInTrackSelected: (Int) -> Unit,
+    onAddonSubtitleSelected: (AddonSubtitle) -> Unit,
+    onCleared: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    LaunchedEffect(Unit) { SecondSubtitleRepository.ensureLoaded() }
+    val settings by SecondSubtitleRepository.settings.collectAsState()
+
+    val effectiveSecondAddon = selectedSecondAddonSubtitle
+        ?: addonSubtitles.findSelectedAddon(secondAddonSubtitleId)
+    val secondLanguageKey = selectedSubtitleLanguageKey(
+        subtitleTracks = subtitleTracks,
+        selectedSubtitleIndex = secondSubtitleTrackIndex,
+        selectedAddonSubtitle = effectiveSecondAddon,
+    )
+    val secondOptionId = selectedSubtitleOptionId(
+        subtitleTracks = subtitleTracks,
+        selectedSubtitleIndex = secondSubtitleTrackIndex,
+        selectedAddonSubtitle = effectiveSecondAddon,
+    )
+    val subtitleStructureKey = subtitleTracksStructureKey(subtitleTracks)
+    val addonStructureKey = addonSubtitlesStructureKey(addonSubtitles)
+    val languageItems = remember(subtitleStructureKey, addonStructureKey) {
+        buildSubtitleLanguageItems(
+            subtitleTracks = subtitleTracks,
+            addonSubtitles = addonSubtitles,
+            preferredLanguages = emptyList(),
+            showOnlyPreferredLanguages = false,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+        ).filter { item -> item.key != SubtitleOffLanguageKey }
+    }
+    var activeLanguageKey by remember {
+        mutableStateOf(
+            secondLanguageKey.takeIf { key -> key != SubtitleOffLanguageKey }
+                ?: settings.language
+                ?: languageItems.firstOrNull()?.key
+                ?: SubtitleOffLanguageKey,
+        )
+    }
+    LaunchedEffect(languageItems, settings.language, secondLanguageKey) {
+        val savedKey = settings.language?.takeIf { key ->
+            languageItems.any { it.key == key }
+        }
+        if (secondLanguageKey == SubtitleOffLanguageKey && savedKey != null &&
+            activeLanguageKey != savedKey
+        ) {
+            activeLanguageKey = savedKey
+        } else if (languageItems.none { it.key == activeLanguageKey }) {
+            activeLanguageKey = secondLanguageKey.takeIf { key ->
+                languageItems.any { it.key == key }
+            } ?: settings.language?.takeIf { key ->
+                languageItems.any { it.key == key }
+            } ?: languageItems.firstOrNull()?.key ?: SubtitleOffLanguageKey
+        }
+    }
+    val options = remember(activeLanguageKey, subtitleStructureKey, addonStructureKey) {
+        buildSubtitleSelectionOptions(activeLanguageKey, subtitleTracks, addonSubtitles)
+    }
+    val keyedOptions = remember(options) { options.withDuplicateSafeLazyKeys { it.id } }
+    val embeddedBlocked = secondaryEmbeddedNeedsExternalPrimary &&
+        !primaryIsCustomSubtitle && primarySubtitleIndex >= 0
+    val hasSelection = secondSubtitleTrackIndex >= 0 || secondAddonSubtitleId != null
+
+    SubtitleRail(
+        title = stringResource(Res.string.second_subtitle_title),
+        width = 300.dp,
+    ) {
+        LazyColumn(
+            modifier = Modifier.heightIn(max = railMaxHeight),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            item(key = "second-toggle") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(Res.string.second_subtitle_toggle),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(Res.string.second_subtitle_hint),
+                            color = tokens.colors.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = settings.enabled && supportsSecondarySubtitle,
+                        onCheckedChange = { enabled -> onEnabledChanged(enabled) },
+                        enabled = supportsSecondarySubtitle,
+                    )
+                }
+            }
+            if (!supportsSecondarySubtitle) {
+                item(key = "second-unsupported") {
+                    SubtitleRailEmptyState(
+                        text = stringResource(Res.string.second_subtitle_unsupported),
+                    )
+                }
+            } else if (settings.enabled) {
+                if (embeddedBlocked) {
+                    item(key = "second-embedded-blocked") {
+                        Text(
+                            text = stringResource(
+                                Res.string.second_subtitle_embedded_needs_external,
+                            ),
+                            color = tokens.colors.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                item(key = "second-languages") {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        languageItems.forEach { item ->
+                            SecondSubtitleLanguageChip(
+                                item = item,
+                                selected = item.key == activeLanguageKey,
+                                onClick = {
+                                    val alreadyActive = item.key == activeLanguageKey &&
+                                        item.key == settings.language && hasSelection
+                                    activeLanguageKey = item.key
+                                    if (!alreadyActive) onLanguageSelected(item.key)
+                                },
+                            )
+                        }
+                    }
+                }
+                item(key = "second-none") {
+                    SubtitleLanguageRow(
+                        item = SubtitleLanguageItem(SubtitleOffLanguageKey, 0),
+                        selected = !hasSelection,
+                        onClick = onCleared,
+                    )
+                }
+                if (options.isEmpty()) {
+                    item(key = "second-empty") {
+                        if (isLoadingAddonSubtitles) {
+                            PlayerModalLoading(modifier = Modifier.padding(vertical = 24.dp))
+                        } else {
+                            SubtitleRailEmptyState(
+                                text = stringResource(
+                                    Res.string.compose_player_no_subtitles_found,
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    items(keyedOptions, key = { it.lazyKey }) { keyedOption ->
+                        val option = keyedOption.value
+                        val disabledReason = when (option) {
+                            is SubtitleSelectionOption.BuiltIn -> when {
+                                option.track.isBitmapSubtitle() -> stringResource(
+                                    Res.string.second_subtitle_bitmap_unsupported,
+                                )
+
+                                !primaryIsCustomSubtitle &&
+                                    option.track.index == primarySubtitleIndex ->
+                                    stringResource(Res.string.second_subtitle_same_as_main)
+
+                                embeddedBlocked -> stringResource(
+                                    Res.string.second_subtitle_embedded_needs_external,
+                                )
+
+                                else -> null
+                            }
+
+                            is SubtitleSelectionOption.Addon ->
+                                if (
+                                    secondSubtitleAddonAllowed(
+                                        addon = option.subtitle,
+                                        primaryAddonSubtitle = primaryAddonSubtitle,
+                                        primaryIsCustom = primaryIsCustomSubtitle,
+                                    )
+                                ) {
+                                    null
+                                } else {
+                                    stringResource(Res.string.second_subtitle_same_as_main)
+                                }
+                        }
+                        SubtitleOptionRow(
+                            option = option,
+                            selected = option.id == secondOptionId,
+                            enabled = disabledReason == null,
+                            disabledReason = disabledReason,
+                            onClick = {
+                                when (option) {
+                                    is SubtitleSelectionOption.BuiltIn ->
+                                        onBuiltInTrackSelected(option.track.index)
+
+                                    is SubtitleSelectionOption.Addon ->
+                                        onAddonSubtitleSelected(option.subtitle)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondSubtitleLanguageChip(
+    item: SubtitleLanguageItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val label = when (item.key) {
+        SubtitleUnknownLanguageKey -> stringResource(Res.string.subtitle_language_unknown)
+        else -> languageLabelForCode(item.key)
+    }
+    Text(
+        text = if (item.count > 0) "$label · ${item.count}" else label,
+        color = if (selected) tokens.colors.onAccent else Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) tokens.colors.accent else Color.White.copy(alpha = 0.08f))
+            .clickableIncludingFlingStop(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
 }

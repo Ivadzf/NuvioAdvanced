@@ -34,6 +34,17 @@ private val mainHandler = Handler(Looper.getMainLooper())
 private const val SIDECAR_RENDER_INTERVAL_MS = 100L
 private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 
+/**
+ * Sidecar de legenda externa (download + parse + render por posição).
+ *
+ * Com os defaults é a legenda principal: escreve na [SubtitleView] do
+ * player, derruba a faixa externa do libass, limpa o estado do AutoSync e
+ * avisa o texto das cues (TTS). A segunda legenda passa [cueSink] (nunca
+ * toca a SubtitleView principal) e desliga os takeovers: não para o libass
+ * da principal, não limpa AutoSync, não avisa TTS e pode achatar ASS/SSA
+ * como texto ([allowAssViaSidecar]) em vez de entregar pro libass. Quem
+ * chama a segunda também não desabilita as faixas de texto do player.
+ */
 internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
     private val getPlayer: () -> Player?,
@@ -41,6 +52,11 @@ internal class SidecarSubtitleController(
     private val getAudioDelayUs: () -> Long = { 0L },
     private val presentCues: (List<Cue>) -> List<Cue> = { it },
     private val onCuesText: (List<Cue>) -> Unit = {},
+    private val cueSink: ((List<Cue>) -> Unit)? = null,
+    private val stopLibassOnStart: Boolean = true,
+    private val clearAutoSyncState: Boolean = true,
+    private val notifyCuesText: Boolean = true,
+    private val allowAssViaSidecar: Boolean = false,
 ) {
     private var sidecarSubtitleJob: Job? = null
     @Volatile
@@ -78,7 +94,9 @@ internal class SidecarSubtitleController(
 
     fun canAttachAddonSubtitleViaSidecar(url: String, useLibass: Boolean): Boolean {
         val mime = PlayerSubtitleUtils.mimeTypeFromUrl(url)
-        if (mime == MimeTypes.TEXT_SSA && useLibass) {
+        // Principal: ASS com libass vai pro libass (estilo/posição). Segunda:
+        // achata como texto no topo, então o sidecar aceita mesmo com libass.
+        if (mime == MimeTypes.TEXT_SSA && useLibass && !allowAssViaSidecar) {
             return false
         }
         val format = Format.Builder().setSampleMimeType(mime).build()
@@ -157,6 +175,8 @@ internal class SidecarSubtitleController(
     }
 
     fun bindSubtitleView(subtitleView: SubtitleView?) {
+        // Segunda legenda nunca escreve na SubtitleView principal.
+        if (cueSink != null) return
         exoSubtitleViewRef = subtitleView?.let { WeakReference(it) }
         if (subtitleView == null && activeSidecarSubtitleKey != null) {
             return
@@ -169,18 +189,15 @@ internal class SidecarSubtitleController(
     fun stopSidecarAddonSubtitle(clearView: Boolean = true) {
         sidecarSubtitleJob?.cancel()
         sidecarSubtitleJob = null
-        stopLibassAddonSubtitle()
+        if (stopLibassOnStart) stopLibassAddonSubtitle()
         activeSidecarSubtitleKey = null
         subtitleMimeType = null
         activeSidecarGeneration = 0L
-        AutoSyncSyncedSubtitle.clear() // AutoSync hook
+        if (clearAutoSyncState) AutoSyncSyncedSubtitle.clear() // AutoSync hook
         sidecarTimedCues = emptyList()
         resetSidecarCursor()
         if (clearView) {
-            postToSubtitleView { view ->
-                view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                view.setCues(presentCues(emptyList()))
-            }
+            emitSidecarCues(emptyList(), viewTag = null)
         }
     }
 
@@ -193,7 +210,8 @@ internal class SidecarSubtitleController(
         if (!canAttachAddonSubtitleViaSidecar(url, useLibass)) return false
         // The sidecar takes over the add-on subtitle: an external libass track would stay on
         // screen next to it (libass ignores disabled text tracks while one is set).
-        stopLibassAddonSubtitle()
+        // A segunda legenda não assume nada: o libass da principal fica.
+        if (stopLibassOnStart) stopLibassAddonSubtitle()
 
         val subtitleKey = url
         val urlMimeHint = PlayerSubtitleUtils.mimeTypeFromUrl(url)
@@ -202,14 +220,11 @@ internal class SidecarSubtitleController(
         sidecarSubtitleJob?.cancel()
         val generation = ++sidecarGenerationCounter
         activeSidecarGeneration = generation
-        AutoSyncSyncedSubtitle.clear() // AutoSync hook
+        if (clearAutoSyncState) AutoSyncSyncedSubtitle.clear() // AutoSync hook
         activeSidecarSubtitleKey = subtitleKey
         sidecarTimedCues = emptyList()
         resetSidecarCursor()
-        postToSubtitleView { view ->
-            view.setTag(R.id.player_view_sidecar_generation_tag, generation)
-            view.setCues(presentCues(emptyList()))
-        }
+        emitSidecarCues(emptyList(), viewTag = generation)
         val loadJob = scope.launch(Dispatchers.Main.immediate, start = CoroutineStart.LAZY) {
             val thisJob = coroutineContext[Job]
             fun isCurrent() =
@@ -237,10 +252,7 @@ internal class SidecarSubtitleController(
                     activeSidecarSubtitleKey = null
                     activeSidecarGeneration = 0L
                     sidecarTimedCues = emptyList()
-                    postToSubtitleView { view ->
-                        view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                        view.setCues(presentCues(emptyList()))
-                    }
+                    emitSidecarCues(emptyList(), viewTag = null)
                     return@launch
                 }
 
@@ -266,10 +278,7 @@ internal class SidecarSubtitleController(
                 activeSidecarSubtitleKey = null
                 activeSidecarGeneration = 0L
                 sidecarTimedCues = emptyList()
-                postToSubtitleView { view ->
-                    view.setTag(R.id.player_view_sidecar_generation_tag, null)
-                    view.setCues(presentCues(emptyList()))
-                }
+                emitSidecarCues(emptyList(), viewTag = null)
             }
         }
         sidecarSubtitleJob = loadJob
@@ -286,18 +295,15 @@ internal class SidecarSubtitleController(
             .coerceAtLeast(0L)
         // Null means "the active cue set did not change": nothing to allocate, nothing to post.
         val active = activeSidecarCuesOrNull(cues, positionUs) ?: return
-        onCuesText(active)
+        if (notifyCuesText) onCuesText(active)
         val currentKey = activeSidecarSubtitleKey ?: return
         val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
-        postToSubtitleView { view ->
-            if (
-                activeSidecarSubtitleKey == currentKey &&
-                activeSidecarGeneration == currentGeneration &&
-                view.getTag(R.id.player_view_sidecar_generation_tag) == currentGeneration
-            ) {
-                view.setCues(presentCues(active))
-            }
-        }
+        emitSidecarCues(
+            active,
+            viewTag = currentGeneration,
+            expectedKey = currentKey,
+            expectedGeneration = currentGeneration,
+        )
     }
 
     /**
@@ -408,8 +414,10 @@ internal class SidecarSubtitleController(
         val committedGeneration = activeSidecarGeneration
         sidecarTimedCues = cues
         resetSidecarCursor()
-        postToSubtitleView { view ->
-            view.setTag(R.id.player_view_sidecar_generation_tag, committedGeneration)
+        if (cueSink == null) {
+            postToSubtitleView { view ->
+                view.setTag(R.id.player_view_sidecar_generation_tag, committedGeneration)
+            }
         }
         renderSidecarCuesAtCurrentPosition()
 
@@ -435,7 +443,7 @@ internal class SidecarSubtitleController(
         if (cues.isEmpty()) return false
         // The sidecar takes over the add-on subtitle: an external libass track would stay on
         // screen next to it (libass ignores disabled text tracks while one is set).
-        stopLibassAddonSubtitle()
+        if (stopLibassOnStart) stopLibassAddonSubtitle()
         sidecarSubtitleJob?.cancel()
         val generation = ++sidecarGenerationCounter
         activeSidecarGeneration = generation
@@ -443,8 +451,10 @@ internal class SidecarSubtitleController(
         subtitleMimeType = PlayerSubtitleUtils.mimeTypeFromUrl(newUrl)
         sidecarTimedCues = cues
         resetSidecarCursor()
-        postToSubtitleView { view ->
-            view.setTag(R.id.player_view_sidecar_generation_tag, generation)
+        if (cueSink == null) {
+            postToSubtitleView { view ->
+                view.setTag(R.id.player_view_sidecar_generation_tag, generation)
+            }
         }
         renderSidecarCuesAtCurrentPosition()
         sidecarSubtitleJob = scope.launch(Dispatchers.Main.immediate) {
@@ -458,6 +468,46 @@ internal class SidecarSubtitleController(
             }
         }
         return true
+    }
+
+    /**
+     * Entrega as cues: segunda legenda vai pro [cueSink] e nunca encosta na
+     * SubtitleView principal; principal mantém o caminho de sempre (tag de
+     * geração + [presentCues] + setCues). Com [expectedKey]/
+     * [expectedGeneration], só entrega se esse attachment ainda for o atual
+     * (render atrasado de uma legenda já trocada não repinta a tela).
+     */
+    private fun emitSidecarCues(
+        cues: List<Cue>,
+        viewTag: Long?,
+        expectedKey: String? = null,
+        expectedGeneration: Long? = null,
+    ) {
+        val sink = cueSink
+        if (sink != null) {
+            if (expectedKey != null &&
+                (activeSidecarSubtitleKey != expectedKey ||
+                    activeSidecarGeneration != expectedGeneration)
+            ) {
+                return
+            }
+            sink(cues)
+            return
+        }
+        postToSubtitleView { view ->
+            if (expectedKey != null) {
+                if (
+                    activeSidecarSubtitleKey != expectedKey ||
+                    activeSidecarGeneration != expectedGeneration ||
+                    view.getTag(R.id.player_view_sidecar_generation_tag) != expectedGeneration
+                ) {
+                    return@postToSubtitleView
+                }
+            } else {
+                view.setTag(R.id.player_view_sidecar_generation_tag, viewTag)
+            }
+            view.setCues(presentCues(cues))
+        }
     }
 
     private fun postToSubtitleView(block: (SubtitleView) -> Unit) {

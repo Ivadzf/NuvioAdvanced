@@ -19,7 +19,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.media3.common.text.Cue
 
-internal class SubtitleCuePresenter(private val style: () -> SubtitleStyleState) {
+/**
+ * Converte cues do ExoPlayer em blocos do overlay estilizado, devolvendo o
+ * que sobra pra SubtitleView (bitmap, quando o overlay está em uso).
+ *
+ * A segunda legenda usa [forceTop] + [alwaysStyled]: sempre no topo pelo
+ * overlay (mesmo estilo/fonte da principal), sem depender do estilo pedir
+ * overlay, e bitmap é descartado (retorna vazio — nada vai pra
+ * SubtitleView principal).
+ */
+internal class SubtitleCuePresenter(
+    private val style: () -> SubtitleStyleState,
+    private val forceTop: Boolean = false,
+    private val alwaysStyled: Boolean = false,
+) {
     var cues by mutableStateOf(StyledSubtitleCues())
         private set
     private var lastCues = emptyList<Cue>()
@@ -32,20 +45,24 @@ internal class SubtitleCuePresenter(private val style: () -> SubtitleStyleState)
     }
 
     fun refresh(): List<Cue> {
-        if (!canStyle || !style().usesStyledOverlay) {
+        if (!canStyle || (!alwaysStyled && !style().usesStyledOverlay)) {
             cues = StyledSubtitleCues()
-            return lastCues
+            return if (alwaysStyled) emptyList() else lastCues
         }
         cues = styledSubtitleCues(
             lastCues.filter { !it.text.isNullOrBlank() }.map { cue ->
                 StyledSubtitleBlock(
                     text = cue.text?.toSubtitleAnnotatedString() ?: AnnotatedString(""),
-                    vertical = cue.verticalPosition(),
+                    vertical = if (forceTop) {
+                        SubtitleVerticalPosition.TOP
+                    } else {
+                        cue.verticalPosition()
+                    },
                     horizontal = cue.horizontalPosition(),
                 )
             },
         )
-        return lastCues.filter { it.text == null }
+        return if (alwaysStyled) emptyList() else lastCues.filter { it.text == null }
     }
 }
 

@@ -148,6 +148,21 @@ private class PlaybackDiagnostics {
     var attempt: Int = 0
 }
 
+/**
+ * Segunda legenda desejada no ExoPlayer. Mora na surface (não no player nem
+ * no sidecar, que são recriados a cada rebuild ASS/anime/cor) pra ser
+ * reaplicada no player novo: externa reanexa o sidecar secundário,
+ * embutida volta pelo pendingSecondaryTrackIndex no onTracksChanged.
+ */
+private sealed interface ExoDesiredSecondarySubtitle {
+    data class TrackIndex(val index: Int) : ExoDesiredSecondarySubtitle
+    data class External(
+        val url: String,
+        val title: String?,
+        val language: String?,
+    ) : ExoDesiredSecondarySubtitle
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 actual fun PlatformPlayerSurface(
@@ -450,6 +465,16 @@ private fun ExoPlayerSurface(
     val latestLibassRenderMode = rememberUpdatedState(libassRenderMode)
     val latestTunnelingEnabled = rememberUpdatedState(playerSettings.tunnelingEnabled)
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    // Segunda legenda: estado desejado + flag de roteamento das cues
+    // embutidas. A flag só liga quando a faixa embutida da segunda está de
+    // fato selecionada no ExoPlayer (um renderer de texto só): presentCues
+    // manda essas cues pro presenter do topo e devolve vazio pra
+    // SubtitleView, onCuesText não narra, o delay do renderer é 0 (o da
+    // principal não vaza pra segunda) e o TTS não pega o idioma dela.
+    var desiredSecondarySubtitle by remember(playerSourceKey) {
+        mutableStateOf<ExoDesiredSecondarySubtitle?>(null)
+    }
+    var embeddedCuesGoToSecondary by remember(playerSourceKey) { mutableStateOf(false) }
     // Narração TTS da legenda: ducking pelo volume do ExoPlayer (o
     // boost do usuário fica no processor, intocado).
     val subtitleTtsSpeaker = remember(playerSourceKey) {
@@ -472,9 +497,15 @@ private fun ExoPlayerSurface(
         val text = cues.mapNotNull { it.text?.toString() }
             .joinToString(separator = "\n")
         if (text.isBlank()) return
-        val trackLanguage = playerViewRef?.player?.currentTracks?.groups
-            ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
-            ?.getTrackFormat(0)?.language
+        // Com a segunda embutida selecionada, a faixa de texto selecionada
+        // é ela — o idioma da narração é o da principal (hint), nunca o dela.
+        val trackLanguage = if (embeddedCuesGoToSecondary) {
+            null
+        } else {
+            playerViewRef?.player?.currentTracks?.groups
+                ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+                ?.getTrackFormat(0)?.language
+        }
         subtitleTtsSpeaker.speakCue(
             text,
             trackLanguage ?: SubtitleTtsRepository.languageHint,
@@ -485,6 +516,15 @@ private fun ExoPlayerSurface(
     val latestControlsVisible = rememberUpdatedState(controlsVisible)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
     val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter { currentSubtitleStyle } }
+    // Segunda legenda: mesmo estilo/fonte da principal, sempre no topo pelo
+    // overlay estilizado (bitmap descartado no presenter).
+    val secondarySubtitlePresenter = remember(playerSourceKey) {
+        SubtitleCuePresenter(
+            style = { currentSubtitleStyle },
+            forceTop = true,
+            alwaysStyled = true,
+        )
+    }
     val builtInRtlSession = remember(playerSourceKey) { PlayerSubtitleRtlFix.newSession() }
     var lastSelectedTextTrackKey by remember(playerSourceKey) { mutableStateOf<String?>(null) }
     // Lote 5 fix: com áudio externo o player é recriado e o ABR recomeçava
@@ -753,7 +793,11 @@ private fun ExoPlayerSurface(
         Log.i(TAG, "Audio downmix: ${audioDownmix?.channels?.settingValue ?: "off"} (bluetooth=$bluetoothOutput)")
         val renderersFactory = SubtitleOffsetRenderersFactory(
             context = context,
-            subtitleDelayUsProvider = { latestSubtitleDelayMs.value.toLong() * 1_000L },
+            // Delay é da principal; a segunda embutida toca sem delay (0).
+            subtitleDelayUsProvider = {
+                if (embeddedCuesGoToSecondary) 0L
+                else latestSubtitleDelayMs.value.toLong() * 1_000L
+            },
             audioDelayUsProvider = audioDelayUs::get,
             audioAmplificationDbProvider = audioAmplificationDb::get,
             nightModeProvider = nightMode::get,
@@ -769,17 +813,26 @@ private fun ExoPlayerSurface(
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
             rtlSession = builtInRtlSession,
             presentCues = { cues ->
-                val format = playerViewRef?.player?.currentTracks?.groups
-                    ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
-                    ?.getTrackFormat(0)
-                if (sidecarControllerRef?.isSidecarActive() == true) emptyList()
-                else subtitlePresenter.present(cues, format?.sampleMimeType != MimeTypes.TEXT_SSA && format?.codecs != MimeTypes.TEXT_SSA)
+                if (embeddedCuesGoToSecondary) {
+                    // Cues do renderer são da segunda embutida: topo pelo
+                    // presenter dela, nada na SubtitleView principal (a
+                    // principal externa escreve nela pelo sidecar/libass).
+                    secondarySubtitlePresenter.present(cues)
+                    emptyList()
+                } else {
+                    val format = playerViewRef?.player?.currentTracks?.groups
+                        ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+                        ?.getTrackFormat(0)
+                    if (sidecarControllerRef?.isSidecarActive() == true) emptyList()
+                    else subtitlePresenter.present(cues, format?.sampleMimeType != MimeTypes.TEXT_SSA && format?.codecs != MimeTypes.TEXT_SSA)
+                }
             },
             videoBoundsFractionProvider = {
                 playerViewRef?.videoBoundsFraction(latestVideoAspectRatio.value)
             },
             onTextOutputCreated = cueNormalizingOutputRef::set,
-            onCuesText = { cues -> speakSubtitleCues(cues) },
+            // TTS narra só a principal: cue da segunda embutida não narra.
+            onCuesText = { cues -> if (!embeddedCuesGoToSecondary) speakSubtitleCues(cues) },
         )
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
@@ -1131,6 +1184,9 @@ private fun ExoPlayerSurface(
     }
 
     val pendingSubtitleTrackIndex = remember { mutableListOf<Int>() }
+    // Segunda embutida pra restaurar no player novo (rebuild/reload), ao
+    // lado do pending da principal; consumido no onTracksChanged.
+    val pendingSecondaryTrackIndex = remember { mutableListOf<Int>() }
     val pendingAudioTrackSelection = remember { mutableListOf<TrackSelectionSnapshot>() }
     var subtitleSelectionJob by remember { mutableStateOf<Job?>(null) }
     val isInPip = rememberIsInPictureInPicture()
@@ -1149,6 +1205,272 @@ private fun ExoPlayerSurface(
             presentCues = { cues -> subtitlePresenter.present(cues, sidecarControllerRef?.subtitleMimeType != MimeTypes.TEXT_SSA) },
             onCuesText = { cues -> speakSubtitleCues(cues) },
         ).also { sidecarControllerRef = it }
+    }
+
+    // Sidecar da segunda legenda: mesmo motor do principal, sem takeover —
+    // escreve no presenter do topo, não para o libass, não limpa AutoSync,
+    // não narra (TTS) e achata ASS como texto. Delay próprio 0; o delay de
+    // áudio acompanha o vídeo igual ao sidecar principal.
+    val secondarySidecarController = remember(exoPlayer, coroutineScope) {
+        SidecarSubtitleController(
+            scope = coroutineScope,
+            getPlayer = { exoPlayer },
+            getSubtitleDelayMs = { 0 },
+            getAudioDelayUs = audioDelayUs::get,
+            cueSink = { cues -> secondarySubtitlePresenter.present(cues) },
+            stopLibassOnStart = false,
+            clearAutoSyncState = false,
+            notifyCuesText = false,
+            allowAssViaSidecar = true,
+        )
+    }
+
+    // --- Segunda legenda (ExoPlayer): helpers da surface ---
+    // Um renderer de texto só: a segunda embutida só entra com a principal
+    // externa (sidecar/libass/Aiostreams, texto desabilitado) ou nenhuma.
+    // Principal embutida ou sideload (addon recarregado como faixa) ocupa o
+    // renderer e barra a segunda embutida; addon como segunda sempre vale.
+
+    /** Ordinal (por grupo de texto, igual extract/select) da faixa selecionada, ou -1. */
+    fun selectedTextGroupOrdinal(): Int {
+        var ordinal = 0
+        for (group in exoPlayer.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            if (group.isSelected) return ordinal
+            ordinal++
+        }
+        return -1
+    }
+
+    fun textTrackFormatAt(index: Int): Format? {
+        var ordinal = 0
+        for (group in exoPlayer.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_TEXT) continue
+            if (ordinal == index) return group.getTrackFormat(0)
+            ordinal++
+        }
+        return null
+    }
+
+    fun hasTextTrackGroups(): Boolean =
+        exoPlayer.currentTracks.groups.any { group -> group.type == C.TRACK_TYPE_TEXT }
+
+    /** True quando a principal ocupa o renderer de texto (embutida/sideload). */
+    fun primaryUsesTextRenderer(): Boolean {
+        if (attachedAddonSubtitleConfig != null) return true
+        val selected = selectedTextGroupOrdinal()
+        if (selected < 0) return false
+        // Flag ligada = a faixa selecionada é da segunda (o reconcile
+        // desliga a flag se a principal tomar o renderer), inclusive no
+        // meio de uma troca de segunda embutida pra outra faixa.
+        return !embeddedCuesGoToSecondary
+    }
+
+    fun clearSecondaryPresenter() {
+        secondarySubtitlePresenter.present(emptyList())
+    }
+
+    /**
+     * Desliga o roteamento da segunda embutida sem mexer na seleção do
+     * ExoPlayer (quem chamou está selecionando a principal/desabilitando
+     * texto). Com [clearDesired], esquece também o desejado embutido.
+     */
+    fun deactivateEmbeddedSecondary(clearDesired: Boolean) {
+        if (embeddedCuesGoToSecondary) {
+            embeddedCuesGoToSecondary = false
+            clearSecondaryPresenter()
+        }
+        if (clearDesired &&
+            desiredSecondarySubtitle is ExoDesiredSecondarySubtitle.TrackIndex
+        ) {
+            desiredSecondarySubtitle = null
+            pendingSecondaryTrackIndex.clear()
+        }
+    }
+
+    /** Remove a seleção embutida só se ela for da segunda (flag ligada). */
+    fun removeEmbeddedSecondarySelection() {
+        if (!embeddedCuesGoToSecondary) return
+        embeddedCuesGoToSecondary = false
+        clearSecondaryPresenter()
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .build()
+    }
+
+    fun queuePendingSecondaryTrack() {
+        val desiredTrack = desiredSecondarySubtitle as? ExoDesiredSecondarySubtitle.TrackIndex
+            ?: return
+        pendingSecondaryTrackIndex.clear()
+        pendingSecondaryTrackIndex.add(desiredTrack.index)
+    }
+
+    /**
+     * Seleciona a faixa embutida como segunda (sem reusar selectSubtitleTrack,
+     * que derrubaria sidecar/TTS da principal). Guardas: bitmap não entra;
+     * ASS com libass/Aiostreams ativo desenharia embaixo/reconstruiria, então
+     * é no-op com log (sem ASS engine, achata pelo roteamento); principal
+     * ocupando o renderer também é no-op. O desejado fica guardado e as
+     * rotas da principal reaplicam quando ela virar externa/nenhuma.
+     */
+    fun applyEmbeddedSecondary(index: Int): Boolean {
+        if (!hasTextTrackGroups()) {
+            // Faixas ainda não chegaram (rebuild/reload): restaura no
+            // onTracksChanged pelo pending.
+            pendingSecondaryTrackIndex.clear()
+            pendingSecondaryTrackIndex.add(index)
+            return false
+        }
+        val format = textTrackFormatAt(index)
+        if (format == null) {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle embedded index=$index not in track list, clearing",
+            )
+            removeEmbeddedSecondarySelection()
+            deactivateEmbeddedSecondary(clearDesired = true)
+            return false
+        }
+        val badge = format.subtitleFormatBadge()
+        if (badge == SubtitleFormatBadge.PGS ||
+            badge == SubtitleFormatBadge.VOBSUB ||
+            badge == SubtitleFormatBadge.DVB
+        ) {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle ignored: bitmap track index=$index badge=$badge",
+            )
+            removeEmbeddedSecondarySelection()
+            return false
+        }
+        if (format.isAssSubtitleFormat() &&
+            (exoPlayer.getAssHandlerCompat() != null || aiostreamsAss != null)
+        ) {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle ignored: embedded ASS index=$index with ASS engine active",
+            )
+            removeEmbeddedSecondarySelection()
+            return false
+        }
+        if (primaryUsesTextRenderer()) {
+            InAppLogger.info(
+                "ExoPlayer/Android",
+                "secondary subtitle embedded index=$index waiting: primary uses text renderer",
+            )
+            removeEmbeddedSecondarySelection()
+            return false
+        }
+        val textDisabled = exoPlayer.trackSelectionParameters.disabledTrackTypes
+            .contains(C.TRACK_TYPE_TEXT)
+        if (embeddedCuesGoToSecondary && selectedTextGroupOrdinal() == index && !textDisabled) {
+            return true
+        }
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+        val applied = exoPlayer.selectTrackByIndex(C.TRACK_TYPE_TEXT, index)
+        if (applied) {
+            embeddedCuesGoToSecondary = true
+            InAppLogger.info(
+                "ExoPlayer/Android",
+                "secondary subtitle embedded applied index=$index lang=${format.language}",
+            )
+        } else {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle embedded select failed index=$index",
+            )
+            removeEmbeddedSecondarySelection()
+        }
+        return applied
+    }
+
+    fun reapplyDesiredEmbeddedSecondary() {
+        val desiredTrack = desiredSecondarySubtitle as? ExoDesiredSecondarySubtitle.TrackIndex
+            ?: return
+        applyEmbeddedSecondary(desiredTrack.index)
+    }
+
+    /** Addon como segunda via sidecar secundário; headers iguais aos da principal. */
+    fun startSecondaryExternal(url: String): Boolean {
+        if (secondarySidecarController.activeSidecarSubtitleKey == url) return true
+        if (!secondarySidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle external unsupported url=${InAppLogger.redactUrl(url)}",
+            )
+            return false
+        }
+        val headers = externalSubtitles.firstOrNull { subtitle -> subtitle.url == url }
+            ?.headers.orEmpty()
+        return secondarySidecarController.startSidecarAddonSubtitle(
+            url = url,
+            headers = headers,
+            useLibass = useLibass,
+        )
+    }
+
+    /** Limpa a segunda inteira sem tocar a principal (sidecar/TTS/autosync). */
+    fun clearSecondarySelection() {
+        desiredSecondarySubtitle = null
+        pendingSecondaryTrackIndex.clear()
+        secondarySidecarController.stopSidecarAddonSubtitle(clearView = true)
+        // Só remove a seleção embutida se ela for da segunda; principal
+        // embutida selecionada não é tocada.
+        removeEmbeddedSecondarySelection()
+        clearSecondaryPresenter()
+    }
+
+    /**
+     * Rede de segurança no onTracksChanged: caminho da principal que
+     * desabilitou texto por fora do controller (AutoSync) não pode matar a
+     * segunda embutida, e principal que tomou o renderer (preferência)
+     * desliga o roteamento pra cue dela não ir pro topo nem sumir do TTS.
+     * Escrita só quando a seleção muda — sem loop de tracksChanged.
+     */
+    fun reconcileEmbeddedSecondaryOnTracksChanged() {
+        val desiredTrack = desiredSecondarySubtitle as? ExoDesiredSecondarySubtitle.TrackIndex
+            ?: return
+        if (!hasTextTrackGroups()) return
+        if (textTrackFormatAt(desiredTrack.index) == null) {
+            InAppLogger.warn(
+                "ExoPlayer/Android",
+                "secondary subtitle embedded index=${desiredTrack.index} gone, clearing",
+            )
+            deactivateEmbeddedSecondary(clearDesired = true)
+            return
+        }
+        if (!embeddedCuesGoToSecondary) return
+        val selected = selectedTextGroupOrdinal()
+        when {
+            selected == desiredTrack.index -> Unit
+            selected >= 0 -> {
+                InAppLogger.info(
+                    "ExoPlayer/Android",
+                    "secondary subtitle embedded deactivated: primary selected index=$selected",
+                )
+                deactivateEmbeddedSecondary(clearDesired = false)
+            }
+
+            else -> reapplyDesiredEmbeddedSecondary()
+        }
+    }
+
+    // Rebuild do player (ASS/anime/cor/decoder) recria player e sidecars:
+    // o desejado mora na surface, então reanexa a externa e enfileira a
+    // embutida pro onTracksChanged do player novo. O runtime também
+    // reaplica no controller novo; os guards de mesmo-url/já-selecionada
+    // tornam a reaplicação dupla inofensiva.
+    LaunchedEffect(exoPlayer, secondarySidecarController) {
+        when (val desired = desiredSecondarySubtitle) {
+            is ExoDesiredSecondarySubtitle.External -> startSecondaryExternal(desired.url)
+            is ExoDesiredSecondarySubtitle.TrackIndex -> queuePendingSecondaryTrack()
+            null -> Unit
+        }
     }
 
     val autoSyncCoordinator = rememberAutoSyncCoordinator( // AutoSync hook
@@ -1227,10 +1549,11 @@ private fun ExoPlayerSurface(
         InAppLogger.info("ExoPlayer/Android", "anime effects changed, rebuilding player upscale=$upscale lineSharpen=$sharpen")
         preserveAudioSelectionForReload("animeEffectsRebuild")
         val selectedSubtitle = exoPlayer.currentTracks.selectedTextTrackOrdinal()
-        if (selectedSubtitle >= 0) {
+        if (selectedSubtitle >= 0 && !embeddedCuesGoToSecondary) {
             pendingSubtitleTrackIndex.clear()
             pendingSubtitleTrackIndex.add(selectedSubtitle)
         }
+        queuePendingSecondaryTrack()
         if (useLibass && (upscale || sharpen) && !videoEffectsNeeded &&
             exoPlayer.currentTracks.hasSelectedAssWithoutDolbyVision()
         ) {
@@ -1279,10 +1602,11 @@ private fun ExoPlayerSurface(
         InAppLogger.info("ExoPlayer/Android", "video color enabled, rebuilding player with color effect")
         preserveAudioSelectionForReload("videoColorRebuild")
         val selectedSubtitle = exoPlayer.currentTracks.selectedTextTrackOrdinal()
-        if (selectedSubtitle >= 0) {
+        if (selectedSubtitle >= 0 && !embeddedCuesGoToSecondary) {
             pendingSubtitleTrackIndex.clear()
             pendingSubtitleTrackIndex.add(selectedSubtitle)
         }
+        queuePendingSecondaryTrack()
         if (useLibass && !videoEffectsNeeded &&
             exoPlayer.currentTracks.hasSelectedAssWithoutDolbyVision()
         ) {
@@ -1684,6 +2008,19 @@ private fun ExoPlayerSurface(
                         exoPlayer.selectTrackByIndex(C.TRACK_TYPE_TEXT, idx)
                     }
                 }
+                if (pendingSecondaryTrackIndex.isNotEmpty() && tracks.groups.isNotEmpty()) {
+                    val secondaryIdx = pendingSecondaryTrackIndex.removeAt(0)
+                    val desiredTrack =
+                        desiredSecondarySubtitle as? ExoDesiredSecondarySubtitle.TrackIndex
+                    if (desiredTrack?.index == secondaryIdx) {
+                        Log.d(
+                            TAG,
+                            "onTracksChanged: applying pending secondary subtitle index=$secondaryIdx",
+                        )
+                        applyEmbeddedSecondary(secondaryIdx)
+                    }
+                }
+                reconcileEmbeddedSecondaryOnTracksChanged()
                 // Trigger player rebuild with video effects when ASS track becomes selected
                 // and render mode is VIDEO_EFFECT.
                 if (!videoEffectsNeeded && useLibass && exoVideoEffects.libassRenderMode(libassRenderMode) != "OVERLAY") {
@@ -1699,7 +2036,7 @@ private fun ExoPlayerSurface(
                                 group.getTrackFormat(i).sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
                             }
                     }
-                    if (hasSelectedAss && !hasDvVideo) {
+                    if (hasSelectedAss && !hasDvVideo && !embeddedCuesGoToSecondary) {
                         Log.d(TAG, "onTracksChanged: ASS track selected, triggering video effect rebuild")
                         // Save current subtitle selection to restore after rebuild.
                         // Find the selected text track index in the current tracks.
@@ -1718,6 +2055,7 @@ private fun ExoPlayerSurface(
                             pendingSubtitleTrackIndex.clear()
                             pendingSubtitleTrackIndex.add(selectedSubIdx)
                         }
+                        queuePendingSecondaryTrack()
                         // Mesmo preserve dos rebuilds de anime/cor: sem isto o
                         // player novo volta pro áudio padrão e perde o escolhido
                         // (ex.: dublado). A cor já entra no mesmo rebuild pelo
@@ -1830,6 +2168,7 @@ private fun ExoPlayerSurface(
             playerViewRef?.keepScreenOn = false
             subtitleSelectionJob?.cancel()
             sidecarController.stopSidecarAddonSubtitle(clearView = true)
+            secondarySidecarController.stopSidecarAddonSubtitle(clearView = true)
         }
     }
 
@@ -2025,7 +2364,19 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun getSubtitleTracks(): List<SubtitleTrack> {
-                    val tracks = exoPlayer.extractSubtitleTracks(context)
+                    // isSelected é só da principal: a faixa da segunda
+                    // embutida está selecionada no ExoPlayer, mas não pode
+                    // ler como principal no runtime.
+                    val secondaryEmbeddedIndex = if (embeddedCuesGoToSecondary) {
+                        (desiredSecondarySubtitle as? ExoDesiredSecondarySubtitle.TrackIndex)
+                            ?.index ?: -1
+                    } else {
+                        -1
+                    }
+                    val tracks = exoPlayer.extractSubtitleTracks(
+                        context,
+                        secondaryEmbeddedIndex = secondaryEmbeddedIndex,
+                    )
                     InAppLogger.debug(
                         "ExoPlayer/Android",
                         "getSubtitleTracks count=${tracks.size} selected=${tracks.firstOrNull { it.isSelected }?.index ?: -1}",
@@ -2057,14 +2408,24 @@ private fun ExoPlayerSurface(
                     builtInRtlSession.reset()
                     sidecarController.stopSidecarAddonSubtitle(clearView = true)
                     aiostreamsAss?.clearExternal()
+                    // Principal deixou de ser o addon sideload: sem limpar,
+                    // o config velho voltaria num rebuild e bloquearia a
+                    // segunda embutida pra sempre.
+                    attachedAddonSubtitleConfig = null
                     if (index < 0) {
                         Log.d(TAG, "selectSubtitleTrack: disabling text tracks")
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
+                        // Principal nenhuma: a segunda embutida (se houver)
+                        // continua — desabilitar texto não pode matá-la.
+                        reapplyDesiredEmbeddedSecondary()
                         return
                     }
+                    // Principal embutida ocupa o renderer: a segunda
+                    // embutida sai (a externa da segunda não é tocada).
+                    deactivateEmbeddedSecondary(clearDesired = true)
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                         .buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -2072,6 +2433,58 @@ private fun ExoPlayerSurface(
                     exoPlayer.selectTrackByIndex(C.TRACK_TYPE_TEXT, index)
                     Log.d(TAG, "selectSubtitleTrack: after selection, textDisabled=${exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)}")
                     exoPlayer.logCurrentTracks("after selectSubtitleTrack")
+                }
+
+                // Segunda legenda: um renderer de texto só, então embutida
+                // só com principal externa/nenhuma (o painel desabilita e
+                // o motor guarda); addon como segunda sempre vale pelo
+                // sidecar secundário. Nada aqui toca principal/TTS/autosync
+                // — o wrapper do AutoSync delega estes métodos direto pra
+                // base, sem interceptar.
+                override val supportsSecondarySubtitle = true
+                override val secondaryEmbeddedNeedsExternalPrimary = true
+
+                override fun selectSecondarySubtitleTrack(index: Int) {
+                    InAppLogger.info(
+                        "ExoPlayer/Android",
+                        "select secondary subtitle track index=$index",
+                    )
+                    if (index < 0) {
+                        clearSecondarySelection()
+                        return
+                    }
+                    secondarySidecarController.stopSidecarAddonSubtitle(clearView = true)
+                    desiredSecondarySubtitle = ExoDesiredSecondarySubtitle.TrackIndex(index)
+                    applyEmbeddedSecondary(index)
+                }
+
+                override fun setSecondarySubtitleUri(
+                    url: String,
+                    title: String?,
+                    language: String?,
+                ) {
+                    InAppLogger.info(
+                        "ExoPlayer/Android",
+                        "set secondary external subtitle url=${InAppLogger.redactUrl(url)} " +
+                            "language=$language",
+                    )
+                    val desired = ExoDesiredSecondarySubtitle.External(url, title, language)
+                    if (desired == desiredSecondarySubtitle &&
+                        secondarySidecarController.activeSidecarSubtitleKey == url
+                    ) {
+                        return
+                    }
+                    // Troca de embutida pra externa: a seleção embutida da
+                    // segunda sai, senão as cues dela vazam pra principal.
+                    removeEmbeddedSecondarySelection()
+                    desiredSecondarySubtitle = desired
+                    pendingSecondaryTrackIndex.clear()
+                    startSecondaryExternal(url)
+                }
+
+                override fun clearSecondarySubtitle() {
+                    InAppLogger.info("ExoPlayer/Android", "clear secondary subtitle")
+                    clearSecondarySelection()
                 }
 
                 override fun setSubtitleUri(url: String) {
@@ -2085,10 +2498,12 @@ private fun ExoPlayerSurface(
                         val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
                         subtitleSelectionJob = coroutineScope.launch {
                             if (aiostreamsAss.showExternal(url, headers)) {
+                                attachedAddonSubtitleConfig = null
                                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                     .buildUpon()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                     .build()
+                                reapplyDesiredEmbeddedSecondary()
                             } else {
                                 InAppLogger.warn("ExoPlayer/Android", "libmpv ASS could not load url=${InAppLogger.redactUrl(url)}")
                             }
@@ -2110,6 +2525,7 @@ private fun ExoPlayerSurface(
                                 .buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                 .build()
+                            reapplyDesiredEmbeddedSecondary()
                             return
                         }
                     }
@@ -2127,6 +2543,7 @@ private fun ExoPlayerSurface(
                                 .buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                 .build()
+                            reapplyDesiredEmbeddedSecondary()
                             return
                         }
                     }
@@ -2157,6 +2574,15 @@ private fun ExoPlayerSurface(
                             "setSubtitleUri: subtitleConfig built, uri=${url.redactedForLogs()}, mime=${subtitleConfig.mimeType}, selectionFlags=${subtitleConfig.selectionFlags}"
                         )
                         attachedAddonSubtitleConfig = subtitleConfig
+                        if (desiredSecondarySubtitle is
+                            ExoDesiredSecondarySubtitle.TrackIndex
+                        ) {
+                            InAppLogger.info(
+                                "ExoPlayer/Android",
+                                "secondary subtitle embedded cleared: primary sideloaded",
+                            )
+                            deactivateEmbeddedSecondary(clearDesired = true)
+                        }
                         val newMediaItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(listOf(subtitleConfig))
                             .build()
@@ -2192,6 +2618,7 @@ private fun ExoPlayerSurface(
                         return
                     }
                     if (currentMediaItem.localConfiguration?.subtitleConfigurations?.isNotEmpty() == true) {
+                        queuePendingSecondaryTrack()
                         preserveAudioSelectionForReload("clearExternalSubtitle")
                         val newMediaItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(emptyList())
@@ -2221,9 +2648,13 @@ private fun ExoPlayerSurface(
                         InAppLogger.warn("ExoPlayer/Android", "clear external subtitle/select aborted: currentMediaItem is null")
                         return
                     }
+                    if (trackIndex >= 0) {
+                        deactivateEmbeddedSecondary(clearDesired = true)
+                    }
                     if (currentMediaItem.localConfiguration?.subtitleConfigurations?.isNotEmpty() == true) {
                         pendingSubtitleTrackIndex.clear()
                         pendingSubtitleTrackIndex.add(trackIndex)
+                        if (trackIndex < 0) queuePendingSecondaryTrack()
                         preserveAudioSelectionForReload("clearExternalSubtitleAndSelect")
                         val newMediaItem = currentMediaItem.buildUpon()
                             .setSubtitleConfigurations(emptyList())
@@ -2246,6 +2677,7 @@ private fun ExoPlayerSurface(
                     currentSubtitleStyle = style
                     exoPlayer.getAssHandlerCompat()?.applyAssFontScaleCompat(style.assScale.toFloat())
                     playerViewRef?.subtitleView?.setCues(subtitlePresenter.refresh())
+                    secondarySubtitlePresenter.refresh()
                     playerViewRef?.applySubtitleStyle(style, pipVideoHeightPx, latestControlsVisible.value)
                 }
 
@@ -2257,6 +2689,13 @@ private fun ExoPlayerSurface(
                     hasActiveSubtitle: Boolean,
                     useCustomSubtitles: Boolean,
                 ) {
+                    if (embeddedCuesGoToSecondary || pendingSecondaryTrackIndex.isNotEmpty()) {
+                        InAppLogger.debug(
+                            "ExoPlayer/Android",
+                            "applySubtitlePreferences skipped: secondary embedded active",
+                        )
+                        return
+                    }
                     exoPlayer.applySubtitleTrackPreferences(
                         preferredLanguage = preferredLanguage,
                         useForcedSubtitles = useForcedSubtitles,
@@ -2389,6 +2828,15 @@ private fun ExoPlayerSurface(
         )
         StyledSubtitleOverlay(
             subtitlePresenter.cues,
+            currentSubtitleStyle,
+            videoAspectRatio = videoAspectRatio,
+            videoResizeMode = resizeMode,
+            controlsVisible = controlsVisible,
+        )
+        // Segunda legenda acima do PlayerView, no topo (inset de 8% do
+        // overlay), com o mesmo estilo/fonte da principal.
+        StyledSubtitleOverlay(
+            secondarySubtitlePresenter.cues,
             currentSubtitleStyle,
             videoAspectRatio = videoAspectRatio,
             videoResizeMode = resizeMode,
@@ -3172,6 +3620,34 @@ private class NuvioLibmpvView(
     @Volatile
     private var latestSubtitleTracks: List<LibmpvTrack> = emptyList()
 
+    /**
+     * Segunda legenda simultânea (secondary-sid nativo do mpv, no topo).
+     * O estado desejado mora na view porque a seleção pode chegar antes do
+     * arquivo abrir, a fonte pode recarregar (retry/UA) e o AutoSync pode
+     * remover a faixa externa que era a segunda: reaplicamos em
+     * FILE_LOADED (attachStartupSubtitles) e a cada track-list novo.
+     * Só a thread do mpv mexe aqui (tudo via executeMpv/dispatcher).
+     */
+    private sealed interface DesiredSecondarySubtitle {
+        data class TrackIndex(val index: Int) : DesiredSecondarySubtitle
+        data class External(
+            val url: String,
+            val title: String?,
+            val language: String?,
+        ) : DesiredSecondarySubtitle
+    }
+
+    private var desiredSecondarySubtitle: DesiredSecondarySubtitle? = null
+
+    // Evita re-adicionar em loop uma externa que o mpv não aceitou: uma
+    // tentativa por fonte/arquivo; se a faixa aparecer depois, o caminho
+    // "já anexada" do apply encontra pelo external-filename.
+    private var secondaryExternalAddAttemptedSource: String? = null
+    private var secondarySubtitleStyleApplied = false
+    private var appliedSecondarySubPos: Int? = null
+    private var secondarySubtitleSupportLogged = false
+    private var secondarySubtitleFailureLogged = false
+
     var subtitleCues by mutableStateOf(StyledSubtitleCues())
         private set
     var subtitleStyle by mutableStateOf(SubtitleStyleState.DEFAULT)
@@ -3193,6 +3669,7 @@ private class NuvioLibmpvView(
         controlsOverlayVisible = visible
         executeMpv {
             applyMpvSubPosLocked(appliedAssOverride, visible)
+            applySecondarySubPosLocked()
         }
     }
 
@@ -3426,6 +3903,13 @@ private class NuvioLibmpvView(
         applyDrmNow(sourceUrl)
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
+        // Segunda legenda não atravessa loadfile: zera o slot e deixa o
+        // estado desejado ser reaplicado após o FILE_LOADED (o runtime
+        // limpa/rearma a seleção quando a fonte troca de verdade).
+        mpv.setPropertyString("secondary-sid", "no")
+        secondarySubtitleStyleApplied = false
+        appliedSecondarySubPos = null
+        secondaryExternalAddAttemptedSource = null
         fileLoaded = false
         val useInitial = useInitialStart && resumePositionMs <= 0L
         val startPositionMs = if (useInitial) initialStartPositionMs else resumePositionMs
@@ -3529,6 +4013,228 @@ private class NuvioLibmpvView(
                     val flag = if (index == 0) "auto" else "cached"
                     mpv.command("sub-add", subtitle.url.toMpvSource(), flag, subtitle.name ?: subtitle.language, subtitle.language)
                 }
+            // FILE_LOADED: startup já anexadas, agora a segunda legenda
+            // (embutida/startup pelo id, externa via sub-add se faltar).
+            applyDesiredSecondarySubtitleLocked()
+        }
+    }
+
+    /** Faixa já anexada (embutida ou startup) como segunda legenda; -1 limpa. */
+    fun setSecondarySubtitleTrack(index: Int) {
+        executeMpv {
+            if (index < 0) {
+                desiredSecondarySubtitle = null
+                secondaryExternalAddAttemptedSource = null
+                setSecondarySidLocked(null)
+                return@executeMpv
+            }
+            val track = latestSubtitleTracks.getOrNull(index)
+            if (track != null && track.isBitmapSubtitleBadge()) {
+                // Legenda de imagem não desenha como segunda (runtime já
+                // desabilita; aqui é só a trava do motor).
+                InAppLogger.warn(
+                    "MPV/Android",
+                    "secondary subtitle ignored: bitmap track index=$index badge=${track.formatBadge}",
+                )
+                return@executeMpv
+            }
+            val desired = DesiredSecondarySubtitle.TrackIndex(index)
+            if (desired != desiredSecondarySubtitle) {
+                secondaryExternalAddAttemptedSource = null
+            }
+            desiredSecondarySubtitle = desired
+            applyDesiredSecondarySubtitleLocked()
+        }
+    }
+
+    /** Legenda externa (addon) como segunda; nunca rouba a principal. */
+    fun setSecondarySubtitleExternal(url: String, title: String?, language: String?) {
+        executeMpv {
+            val desired = DesiredSecondarySubtitle.External(url, title, language)
+            if (desired != desiredSecondarySubtitle) {
+                secondaryExternalAddAttemptedSource = null
+            }
+            desiredSecondarySubtitle = desired
+            applyDesiredSecondarySubtitleLocked()
+        }
+    }
+
+    fun clearSecondarySubtitleSelection() {
+        executeMpv {
+            desiredSecondarySubtitle = null
+            secondaryExternalAddAttemptedSource = null
+            setSecondarySidLocked(null)
+        }
+    }
+
+    private fun LibmpvTrack.isBitmapSubtitleBadge(): Boolean = when (formatBadge) {
+        SubtitleFormatBadge.PGS,
+        SubtitleFormatBadge.VOBSUB,
+        SubtitleFormatBadge.DVB,
+        -> true
+
+        SubtitleFormatBadge.ASS,
+        null,
+        -> false
+    }
+
+    private fun applyDesiredSecondarySubtitleLocked() {
+        when (val desired = desiredSecondarySubtitle) {
+            null -> setSecondarySidLocked(null)
+            is DesiredSecondarySubtitle.TrackIndex -> {
+                val track = latestSubtitleTracks.getOrNull(desired.index) ?: return
+                if (track.isBitmapSubtitleBadge()) {
+                    setSecondarySidLocked(null)
+                    return
+                }
+                // Lista pode estar velha (arquivo anterior) entre o
+                // loadfile e o track-list novo: só aplica id que existe
+                // no arquivo atual; o refreshTracks reaplica depois.
+                val trackStillPresent = mpv.getPropertyNode("track-list")
+                    ?.asArray()?.toList().orEmpty()
+                    .any { node ->
+                        node.nodeString("type") == "sub" && node.nodeInt("id") == track.id
+                    }
+                if (!trackStillPresent) return
+                if (track.id == mpv.getPropertyString("sid")?.toIntOrNull()) {
+                    // Mesma faixa nos dois slots não vale (runtime já
+                    // limpa a seleção; aqui só não desenha duplicado).
+                    setSecondarySidLocked(null)
+                    return
+                }
+                applySecondarySubtitleStyleLocked()
+                setSecondarySidLocked(track.id)
+            }
+
+            is DesiredSecondarySubtitle.External -> {
+                val source = desired.url.toMpvSource()
+                val primarySid = mpv.getPropertyString("sid")?.toIntOrNull()
+                val existingId = externalSubtitleTrackIdLocked(source)
+                if (existingId != null) {
+                    if (existingId == primarySid) {
+                        setSecondarySidLocked(null)
+                    } else {
+                        applySecondarySubtitleStyleLocked()
+                        setSecondarySidLocked(existingId)
+                    }
+                    return
+                }
+                // Antes do FILE_LOADED o sub-add cairia no arquivo errado
+                // e sumiria no loadfile: espera o attachStartupSubtitles.
+                if (!fileLoaded) return
+                if (secondaryExternalAddAttemptedSource == source) return
+                secondaryExternalAddAttemptedSource = source
+                val safeTitle = desired.title?.takeIf { title -> title.isNotBlank() }
+                    ?: desired.language?.takeIf { language -> language.isNotBlank() }
+                val safeLanguage = desired.language?.takeIf { language -> language.isNotBlank() }
+                when {
+                    safeTitle != null && safeLanguage != null ->
+                        mpv.command("sub-add", source, "auto", safeTitle, safeLanguage)
+                    safeTitle != null -> mpv.command("sub-add", source, "auto", safeTitle)
+                    else -> mpv.command("sub-add", source, "auto")
+                }
+                // "auto" pode ter roubado o sid (ex.: principal desligada):
+                // a segunda legenda nunca muda a principal/TTS/autosync.
+                if (mpv.getPropertyString("sid")?.toIntOrNull() != primarySid) {
+                    if (primarySid == null) {
+                        mpv.setPropertyString("sid", "no")
+                    } else {
+                        mpv.setPropertyInt("sid", primarySid)
+                    }
+                }
+                val addedId = externalSubtitleTrackIdLocked(source)
+                if (addedId == null) {
+                    InAppLogger.warn(
+                        "MPV/Android",
+                        "secondary subtitle external add not in track-list url=${InAppLogger.redactUrl(desired.url)}",
+                    )
+                    return
+                }
+                if (addedId == primarySid) {
+                    setSecondarySidLocked(null)
+                    return
+                }
+                applySecondarySubtitleStyleLocked()
+                setSecondarySidLocked(addedId)
+            }
+        }
+    }
+
+    private fun externalSubtitleTrackIdLocked(source: String): Int? =
+        mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
+            .filter { node ->
+                node.nodeString("type") == "sub" && node.nodeBoolean("external") == true
+            }
+            .lastOrNull { node -> node.nodeString("external-filename") == source }
+            ?.nodeInt("id")
+
+    /**
+     * Topo da tela, sempre visível e sem o posicionamento do ASS: o strip
+     * garante a segunda no topo mesmo se o arquivo manda a legenda pra
+     * baixo (troca: perde cores/posições do ASS dela; a principal mantém
+     * o ASS dela intacto, é propriedade separada).
+     */
+    private fun applySecondarySubtitleStyleLocked() {
+        if (!secondarySubtitleStyleApplied) {
+            mpv.setPropertyBoolean("secondary-sub-visibility", true)
+            mpv.setPropertyString("secondary-sub-ass-override", "strip")
+            secondarySubtitleStyleApplied = true
+        }
+        applySecondarySubPosLocked()
+    }
+
+    private fun applySecondarySubPosLocked() {
+        // Controles abertos cobrem o topo: desce um pouco pra não ficar
+        // atrás da barra; fechados, volta pro topo.
+        val pos = if (controlsOverlayVisible) 22 else 10
+        if (appliedSecondarySubPos != pos) {
+            mpv.setPropertyInt("secondary-sub-pos", pos)
+            appliedSecondarySubPos = pos
+        }
+    }
+
+    private fun setSecondarySidLocked(id: Int?) {
+        // Só escreve quando muda: reaplicar a cada track-list sem essa
+        // trava viraria loop (escrita -> track-list -> reaplica -> ...).
+        val current = mpv.getPropertyString("secondary-sid")?.toIntOrNull()
+        if (current != id) {
+            if (id == null) {
+                mpv.setPropertyString("secondary-sid", "no")
+            } else {
+                mpv.setPropertyInt("secondary-sid", id)
+            }
+        }
+        verifySecondarySidLocked(id)
+    }
+
+    /**
+     * O wrapper ignora o retorno das escritas no resto do arquivo, então
+     * a prova é ler de volta: loga uma vez a versão do mpv e o valor que
+     * ficou, e avisa uma vez se o slot não aceitou (mpv velho sem
+     * secondary-sid falharia em silêncio sem isso).
+     */
+    private fun verifySecondarySidLocked(requestedId: Int?) {
+        val readback = mpv.getPropertyString("secondary-sid")
+        val applied = if (requestedId == null) {
+            readback == null || readback == "no"
+        } else {
+            readback?.toIntOrNull() == requestedId
+        }
+        if (!secondarySubtitleSupportLogged) {
+            secondarySubtitleSupportLogged = true
+            InAppLogger.info(
+                "MPV/Android",
+                "secondary subtitle mpv-version=${mpv.getPropertyString("mpv-version")} " +
+                    "requested=${requestedId ?: "no"} secondary-sid=$readback",
+            )
+        }
+        if (!applied && !secondarySubtitleFailureLogged) {
+            secondarySubtitleFailureLogged = true
+            InAppLogger.warn(
+                "MPV/Android",
+                "secondary subtitle not applied: requested=${requestedId ?: "no"} " +
+                    "secondary-sid=$readback mpv-version=${mpv.getPropertyString("mpv-version")}",
+            )
         }
     }
 
@@ -4007,7 +4713,8 @@ private class NuvioLibmpvView(
                     )
                 }
                 val tracksLog =
-                    "getSubtitleTracks count=${tracks.size} selected=${tracks.firstOrNull { it.isSelected }?.index ?: -1}"
+                    "getSubtitleTracks count=${tracks.size} selected=${tracks.firstOrNull { it.isSelected }?.index ?: -1} " +
+                        "secondary=${latestSubtitleTracks.indexOfFirst { track -> track.isSecondarySelected }}"
                 if (tracksLog != lastLoggedSubtitleTracks) {
                     lastLoggedSubtitleTracks = tracksLog
                     InAppLogger.debug("MPV/Android", tracksLog)
@@ -4066,6 +4773,28 @@ private class NuvioLibmpvView(
             override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
                 InAppLogger.info("MPV/Android", "clear external subtitle and select builtInIndex=$trackIndex")
                 selectSubtitleTrack(trackIndex)
+            }
+
+            // secondary-sid nativo: embutida e externa convivem com a
+            // principal, sem exigir principal externa.
+            override val supportsSecondarySubtitle = true
+
+            override fun selectSecondarySubtitleTrack(index: Int) {
+                InAppLogger.info("MPV/Android", "select secondary subtitle track index=$index")
+                this@NuvioLibmpvView.setSecondarySubtitleTrack(index)
+            }
+
+            override fun setSecondarySubtitleUri(url: String, title: String?, language: String?) {
+                InAppLogger.info(
+                    "MPV/Android",
+                    "set secondary external subtitle url=${InAppLogger.redactUrl(url)} language=$language",
+                )
+                this@NuvioLibmpvView.setSecondarySubtitleExternal(url, title, language)
+            }
+
+            override fun clearSecondarySubtitle() {
+                InAppLogger.info("MPV/Android", "clear secondary subtitle")
+                this@NuvioLibmpvView.clearSecondarySubtitleSelection()
             }
 
             override fun applySubtitlePreferences(
@@ -4182,14 +4911,27 @@ private class NuvioLibmpvView(
                 title != null -> mpv.command("sub-add", path, "cached", title)
                 else -> mpv.command("sub-add", path, "cached")
             }
-            externalSubtitleTracks()
+            val secondarySidBefore = mpv.getPropertyString("secondary-sid")?.toIntOrNull()
+            val removedIds = externalSubtitleTracks()
                 .filter { node ->
                     val filename = node.nodeString("external-filename") ?: return@filter false
                     filename != path &&
                         (filename == replacedSource || filename.startsWith(earlierCopyPrefix))
                 }
                 .mapNotNull { node -> node.nodeInt("id") }
-                .forEach { id -> mpv.command("sub-remove", id.toString()) }
+            removedIds.forEach { id -> mpv.command("sub-remove", id.toString()) }
+            // A faixa removida podia ser a segunda legenda (mesma URL da
+            // principal sincronizada): readiciona/reaplica o desejado em
+            // vez de a segunda sumir junto com a cópia do AutoSync.
+            val desiredExternalSource =
+                (desiredSecondarySubtitle as? DesiredSecondarySubtitle.External)
+                    ?.url?.toMpvSource()
+            if ((secondarySidBefore != null && secondarySidBefore in removedIds) ||
+                desiredExternalSource == replacedSource
+            ) {
+                secondaryExternalAddAttemptedSource = null
+                applyDesiredSecondarySubtitleLocked()
+            }
         }
     }
 
@@ -4227,6 +4969,8 @@ private class NuvioLibmpvView(
                     .filter { node -> node.nodeString("type") == "sub" && node.nodeBoolean("external") == true }
 
                 val wasPaused = mpv.getPropertyBoolean("pause") ?: false
+                val secondarySidBefore = mpv.getPropertyString("secondary-sid")?.toIntOrNull()
+                val removedIds = mutableListOf<Int>()
                 val replacedSource = replacedUrl?.toMpvSource()
                 val replaced = replacedSource?.let { source ->
                     externalSubtitleTracks()
@@ -4246,18 +4990,33 @@ private class NuvioLibmpvView(
                 mpv.setPropertyBoolean("sub-visibility", !styledSubtitleVisible)
                 val added = mpv.getPropertyString("sid")?.toIntOrNull()
                 if (replaceTrackId != null && replaceTrackId != added) {
+                    removedIds += replaceTrackId
                     runCatching { mpv.command("sub-remove", replaceTrackId.toString()) }
                 }
                 // Drop the original URL track so libmpv's track-list doesn't show a duplicate entry.
                 if (replacedSource != null) {
-                    externalSubtitleTracks()
+                    val duplicateIds = externalSubtitleTracks()
                         .filter { node ->
                             val id = node.nodeInt("id") ?: return@filter false
                             val filename = node.nodeString("external-filename") ?: return@filter false
                             id != added && filename == replacedSource
                         }
                         .mapNotNull { node -> node.nodeInt("id") }
-                        .forEach { id -> runCatching { mpv.command("sub-remove", id.toString()) } }
+                    removedIds += duplicateIds
+                    duplicateIds.forEach { id ->
+                        runCatching { mpv.command("sub-remove", id.toString()) }
+                    }
+                }
+                // Mesma trava do replaceExternalSubtitle: se a remoção
+                // levou a segunda legenda, reaplica o estado desejado.
+                val desiredExternalSource =
+                    (desiredSecondarySubtitle as? DesiredSecondarySubtitle.External)
+                        ?.url?.toMpvSource()
+                if ((secondarySidBefore != null && secondarySidBefore in removedIds) ||
+                    (replacedSource != null && desiredExternalSource == replacedSource)
+                ) {
+                    secondaryExternalAddAttemptedSource = null
+                    applyDesiredSecondarySubtitleLocked()
                 }
                 if (!wasPaused) mpv.setPropertyBoolean("pause", false)
                 latestAudioTracks = extractLibmpvTracks(context, type = "audio")
@@ -4293,7 +5052,12 @@ private class NuvioLibmpvView(
                     }
                     mpv.setPropertyBoolean("sub-visibility", !styledSubtitleVisible)
                 }
+                val secondarySidBefore = mpv.getPropertyString("secondary-sid")?.toIntOrNull()
                 mpv.command("sub-remove", trackId.toString())
+                if (secondarySidBefore == trackId) {
+                    secondaryExternalAddAttemptedSource = null
+                    applyDesiredSecondarySubtitleLocked()
+                }
                 latestAudioTracks = extractLibmpvTracks(context, type = "audio")
                 latestSubtitleTracks = extractLibmpvTracks(context, type = "sub")
                 updateStyledSubtitle()
@@ -4307,6 +5071,10 @@ private class NuvioLibmpvView(
         executeMpv {
             latestAudioTracks = extractLibmpvTracks(context, type = "audio")
             latestSubtitleTracks = extractLibmpvTracks(context, type = "sub")
+            // Track-list novo pode ser o arquivo abrindo, a externa da
+            // segunda chegando ou a principal mudando: reaplica o
+            // desejado (escrita só quando o slot muda, sem loop).
+            applyDesiredSecondarySubtitleLocked()
         }
     }
 
@@ -4358,11 +5126,19 @@ private class NuvioLibmpvView(
                 val label = rawLabel?.takeIf { it.isNotBlank() }
                     ?: languageLabel?.let { runBlocking { getString(it) } }
                     ?: runBlocking { getString(Res.string.compose_player_track_number, index + 1) }
+                // Com secondary-sid, o mpv marca selected=true nos dois
+                // slots; main-selection distingue (0=principal,
+                // 1=segunda). Sem a chave (mpv velho), cai no selected
+                // de antes. Sem isso, a segunda viraria "principal" no
+                // runtime (firstOrNull isSelected).
+                val selected = node.nodeBoolean("selected") ?: false
+                val mainSelection = node.nodeInt("main-selection")
                 LibmpvTrack(
                     id = id,
                     label = label,
                     language = language,
-                    isSelected = node.nodeBoolean("selected") ?: false,
+                    isSelected = selected && (mainSelection == null || mainSelection == 0),
+                    isSecondarySelected = selected && mainSelection == 1,
                     isForced = inferForcedSubtitleTrack(
                         label = label,
                         language = language,
@@ -4380,6 +5156,7 @@ private data class LibmpvTrack(
     val label: String,
     val language: String?,
     val isSelected: Boolean,
+    val isSecondarySelected: Boolean = false,
     val isForced: Boolean,
     val formatBadge: SubtitleFormatBadge?,
 )
@@ -5469,7 +6246,10 @@ private fun exoPreferredTextLanguage(preferredLanguage: String): String? {
     }
 }
 
-private fun ExoPlayer.extractSubtitleTracks(context: Context): List<SubtitleTrack> {
+private fun ExoPlayer.extractSubtitleTracks(
+    context: Context,
+    secondaryEmbeddedIndex: Int = -1,
+): List<SubtitleTrack> {
     val tracks = mutableListOf<SubtitleTrack>()
     val trackNameProvider = CustomDefaultTrackNameProvider(context.resources)
     var idx = 0
@@ -5483,7 +6263,9 @@ private fun ExoPlayer.extractSubtitleTracks(context: Context): List<SubtitleTrac
                 id = format.id ?: idx.toString(),
                 label = trackNameProvider.getSubtitleTrackName(format),
                 language = format.language,
-                isSelected = group.isSelected,
+                // A faixa da segunda embutida está selecionada no player,
+                // mas isSelected aqui é só da principal.
+                isSelected = group.isSelected && idx != secondaryEmbeddedIndex,
                 isForced = inferForcedSubtitleTrack(
                     label = format.label,
                     language = format.language,

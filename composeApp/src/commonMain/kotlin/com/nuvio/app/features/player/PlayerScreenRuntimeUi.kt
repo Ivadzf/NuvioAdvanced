@@ -1572,6 +1572,26 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             subtitleSyncPanel = null
             showSubtitleModal = false
         },
+        secondSubtitleTracks = subtitleTracks,
+        secondSubtitleTrackIndex = secondSubtitleTrackIndex,
+        secondAddonSubtitleId = secondAddonSubtitleId,
+        selectedSecondAddonSubtitle = selectedSecondAddonSubtitle,
+        primarySubtitleIndexForSecond = if (serverSubtitleTracks.isEmpty()) {
+            selectedSubtitleIndex
+        } else {
+            -1
+        },
+        primaryIsCustomSubtitle = useCustomSubtitles,
+        supportsSecondarySubtitle = playerController?.supportsSecondarySubtitle == true,
+        secondaryEmbeddedNeedsExternalPrimary =
+            playerController?.secondaryEmbeddedNeedsExternalPrimary == true,
+        onSecondSubtitleEnabledChanged = { enabled -> setSecondSubtitleEnabled(enabled) },
+        onSecondSubtitleLanguageSelected = { languageKey ->
+            selectSecondSubtitleLanguage(languageKey)
+        },
+        onSecondBuiltInSubtitleTrackSelected = { index -> selectSecondBuiltInByUser(index) },
+        onSecondAddonSubtitleSelected = { addon -> selectSecondAddonByUser(addon) },
+        onSecondSubtitleCleared = { clearSecondSubtitleByUser() },
         showVideoSettingsModal = showVideoSettingsModal,
         playerSettings = playerSettingsUiState,
         onVideoSettingsChanged = {

@@ -235,6 +235,7 @@ object ProfileRepository {
         profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }
         profileStep("AddonSearchSettingsRepository") { AddonSearchSettingsRepository.onProfileChanged() }
         profileStep("SubtitleTtsRepository") { com.nuvio.app.features.player.SubtitleTtsRepository.onProfileChanged() }
+        profileStep("SecondSubtitleRepository") { com.nuvio.app.features.player.SecondSubtitleRepository.onProfileChanged() }
         profileStep("CardPreviewSettingsRepository") { CardPreviewSettingsRepository.onProfileChanged() }
         profileStep("HomeRepository") { HomeRepository.clear() }
         profileStep("MetaScreenSettingsRepository") { MetaScreenSettingsRepository.onProfileChanged() }

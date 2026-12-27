@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="second_subtitle_title">Second subtitle</string>
+    <string name="second_subtitle_toggle">Show a second subtitle</string>
+    <string name="second_subtitle_hint">Another language on screen at the same time, in the same style as the main subtitle.</string>
+    <string name="second_subtitle_unsupported">This playback engine does not support a second subtitle yet.</string>
+    <string name="second_subtitle_embedded_needs_external">With this engine, a built-in second subtitle needs the main subtitle to be external. Pick an add-on subtitle, or make the main one external.</string>
+    <string name="second_subtitle_same_as_main">Already the main subtitle</string>
+    <string name="second_subtitle_bitmap_unsupported">Image subtitles cannot be the second subtitle</string>
+</resources>
