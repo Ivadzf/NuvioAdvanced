@@ -216,10 +216,21 @@ fun SubtitleModal(
         visible = visible,
         onDismiss = onDismiss,
         modifier = modifier,
-        contentPadding = PaddingValues(start = 52.dp, end = 52.dp, top = 36.dp, bottom = 76.dp),
+        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 64.dp),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val railMaxHeight = (maxHeight - 72.dp).coerceAtLeast(120.dp)
+            // Quatro colunas proporcionais à largura real: com a segunda
+            // legenda e a narração, as cinco colunas fixas somavam
+            // ~1.400dp e Estilo/Atraso nascia fora da tela no celular.
+            // Narração mora embaixo do Estilo; em tela estreita a rolagem
+            // horizontal continua, sem cortar o fim da última coluna.
+            val railGap = 12.dp
+            val railsWidth = (maxWidth - railGap * 3).coerceAtLeast(560.dp)
+            val languageRailWidth = railsWidth * 0.17f
+            val subtitleRailWidth = railsWidth * 0.27f
+            val secondRailWidth = railsWidth * 0.27f
+            val styleRailWidth = railsWidth * 0.29f
 
             Column(
                 modifier = Modifier.align(Alignment.TopStart),
@@ -233,13 +244,15 @@ fun SubtitleModal(
                 )
 
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(railGap),
                     verticalAlignment = Alignment.Top,
                 ) {
                     SubtitleRail(
                         title = stringResource(Res.string.compose_player_languages),
-                        width = 200.dp,
+                        width = languageRailWidth,
                     ) {
                         LazyColumn(
                             state = languageListState,
@@ -272,7 +285,7 @@ fun SubtitleModal(
 
                     SubtitleRail(
                         title = stringResource(Res.string.compose_player_subtitles),
-                        width = 300.dp,
+                        width = subtitleRailWidth,
                     ) {
                         when {
                             options.isEmpty() -> {
@@ -349,6 +362,7 @@ fun SubtitleModal(
                         secondaryEmbeddedNeedsExternalPrimary =
                             secondaryEmbeddedNeedsExternalPrimary,
                         railMaxHeight = railMaxHeight,
+                        width = secondRailWidth,
                         onEnabledChanged = onSecondSubtitleEnabledChanged,
                         onLanguageSelected = onSecondSubtitleLanguageSelected,
                         onBuiltInTrackSelected = onSecondBuiltInTrackSelected,
@@ -356,24 +370,25 @@ fun SubtitleModal(
                         onCleared = onSecondSubtitleCleared,
                     )
 
-                    SubtitleTtsRail(
-                        hasActiveSubtitle = playbackLanguageKey != SubtitleOffLanguageKey,
-                        railMaxHeight = railMaxHeight,
-                    )
-
-                    AnimatedVisibility(
-                        visible = styleVisible,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                    SubtitleRail(
+                        title = stringResource(
+                            if (styleVisible) {
+                                Res.string.compose_player_style
+                            } else {
+                                Res.string.subtitle_tts_title
+                            },
+                        ),
+                        width = styleRailWidth,
                     ) {
-                        SubtitleRail(
-                            title = stringResource(Res.string.compose_player_style),
-                            width = 280.dp,
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = railMaxHeight)
+                                .verticalScroll(rememberScrollState()),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .heightIn(max = railMaxHeight)
-                                    .verticalScroll(rememberScrollState()),
+                            AnimatedVisibility(
+                                visible = styleVisible,
+                                enter = fadeIn(),
+                                exit = fadeOut(),
                             ) {
                                 SubtitleStylePanel(
                                     style = subtitleStyle,
@@ -392,6 +407,11 @@ fun SubtitleModal(
                                     onAutoSyncReload = onAutoSyncReload,
                                 )
                             }
+                            SubtitleTtsSection(
+                                hasActiveSubtitle =
+                                    playbackLanguageKey != SubtitleOffLanguageKey,
+                                showHeading = styleVisible,
+                            )
                         }
                     }
                 }
@@ -674,112 +694,114 @@ private suspend fun LazyListState.scrollItemIntoViewIfNeeded(targetIndex: Int) {
 
 
 @Composable
-private fun SubtitleTtsRail(
+private fun SubtitleTtsSection(
     hasActiveSubtitle: Boolean,
-    railMaxHeight: Dp,
+    showHeading: Boolean,
 ) {
     val tokens = MaterialTheme.nuvio
     LaunchedEffect(Unit) { SubtitleTtsRepository.ensureLoaded() }
     val settings by SubtitleTtsRepository.settings.collectAsState()
     val failure by SubtitleTtsRepository.failure.collectAsState()
 
-    SubtitleRail(
-        title = stringResource(Res.string.subtitle_tts_title),
-        width = 260.dp,
+    Column(
+        modifier = Modifier.padding(top = if (showHeading) 18.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = railMaxHeight)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        if (showHeading) {
+            Text(
+                text = stringResource(Res.string.subtitle_tts_title),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(Res.string.subtitle_tts_toggle),
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        text = stringResource(Res.string.subtitle_tts_hint),
-                        color = tokens.colors.textMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(
-                    checked = settings.enabled,
-                    onCheckedChange = { enabled ->
-                        SubtitleTtsRepository.update(settings.copy(enabled = enabled))
-                    },
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.subtitle_tts_toggle),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
                 )
-            }
-            when {
-                isIos -> Text(
-                    text = stringResource(Res.string.subtitle_tts_unsupported),
-                    color = tokens.colors.textMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-
-                settings.enabled && !hasActiveSubtitle -> Text(
-                    text = stringResource(Res.string.subtitle_tts_no_subtitle),
+                Text(
+                    text = stringResource(Res.string.subtitle_tts_hint),
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            // Falha de voz aparece aqui com o motivo: narração muda
-            // sem explicação foi o bug do teste no aparelho.
-            if (settings.enabled && !isIos) {
-                val failureText = when (failure) {
-                    SubtitleTtsFailure.ENGINE_UNAVAILABLE ->
-                        stringResource(Res.string.subtitle_tts_engine_unavailable)
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { enabled ->
+                    SubtitleTtsRepository.update(settings.copy(enabled = enabled))
+                },
+            )
+        }
+        when {
+            isIos -> Text(
+                text = stringResource(Res.string.subtitle_tts_unsupported),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
 
-                    SubtitleTtsFailure.SPEAK_FAILED ->
-                        stringResource(Res.string.subtitle_tts_speak_failed)
+            settings.enabled && !hasActiveSubtitle -> Text(
+                text = stringResource(Res.string.subtitle_tts_no_subtitle),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        // Falha de voz aparece aqui com o motivo: narração muda
+        // sem explicação foi o bug do teste no aparelho.
+        if (settings.enabled && !isIos) {
+            val failureText = when (failure) {
+                SubtitleTtsFailure.ENGINE_UNAVAILABLE ->
+                    stringResource(Res.string.subtitle_tts_engine_unavailable)
 
-                    SubtitleTtsFailure.LANGUAGE_MISSING ->
-                        stringResource(Res.string.subtitle_tts_language_missing)
+                SubtitleTtsFailure.SPEAK_FAILED ->
+                    stringResource(Res.string.subtitle_tts_speak_failed)
 
-                    null -> null
-                }
-                if (failureText != null) {
-                    Text(
-                        text = failureText,
-                        color = tokens.colors.textMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                SubtitleTtsFailure.LANGUAGE_MISSING ->
+                    stringResource(Res.string.subtitle_tts_language_missing)
+
+                null -> null
             }
-            if (settings.enabled && !isIos) {
+            if (failureText != null) {
                 Text(
-                    text = stringResource(Res.string.subtitle_tts_rate),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Slider(
-                    value = settings.speechRate,
-                    onValueChange = { rate ->
-                        SubtitleTtsRepository.update(settings.copy(speechRate = rate))
-                    },
-                    valueRange = SubtitleTtsSettings.MIN_SPEECH_RATE..
-                        SubtitleTtsSettings.MAX_SPEECH_RATE,
-                )
-                Text(
-                    text = stringResource(Res.string.subtitle_tts_duck),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Slider(
-                    value = settings.duckFraction,
-                    onValueChange = { duck ->
-                        SubtitleTtsRepository.update(settings.copy(duckFraction = duck))
-                    },
-                    valueRange = 0f..1f,
+                    text = failureText,
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+        if (settings.enabled && !isIos) {
+            Text(
+                text = stringResource(Res.string.subtitle_tts_rate),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.speechRate,
+                onValueChange = { rate ->
+                    SubtitleTtsRepository.update(settings.copy(speechRate = rate))
+                },
+                valueRange = SubtitleTtsSettings.MIN_SPEECH_RATE..
+                    SubtitleTtsSettings.MAX_SPEECH_RATE,
+            )
+            Text(
+                text = stringResource(Res.string.subtitle_tts_duck),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.duckFraction,
+                onValueChange = { duck ->
+                    SubtitleTtsRepository.update(settings.copy(duckFraction = duck))
+                },
+                valueRange = 0f..1f,
+            )
         }
     }
 }
@@ -804,6 +826,7 @@ private fun SecondSubtitleRail(
     supportsSecondarySubtitle: Boolean,
     secondaryEmbeddedNeedsExternalPrimary: Boolean,
     railMaxHeight: Dp,
+    width: Dp,
     onEnabledChanged: (Boolean) -> Unit,
     onLanguageSelected: (String) -> Unit,
     onBuiltInTrackSelected: (Int) -> Unit,
@@ -871,7 +894,7 @@ private fun SecondSubtitleRail(
 
     SubtitleRail(
         title = stringResource(Res.string.second_subtitle_title),
-        width = 300.dp,
+        width = width,
     ) {
         LazyColumn(
             modifier = Modifier.heightIn(max = railMaxHeight),
