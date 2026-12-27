@@ -56,13 +56,24 @@ import nuvio.composeapp.generated.resources.autosync_status_failed
 import nuvio.composeapp.generated.resources.autosync_status_in_progress
 import nuvio.composeapp.generated.resources.autosync_status_no_fit
 import nuvio.composeapp.generated.resources.autosync_status_no_reference
+import nuvio.composeapp.generated.resources.autosync_status_reference_unreadable
 import nuvio.composeapp.generated.resources.autosync_status_not_needed
 import nuvio.composeapp.generated.resources.autosync_status_partial
 import nuvio.composeapp.generated.resources.autosync_status_synced
 import nuvio.composeapp.generated.resources.autosync_status_title
 import org.jetbrains.compose.resources.stringResource
 
-internal enum class AutoSyncState { IN_PROGRESS, SYNCED, PARTIAL, NOT_NEEDED, NO_FIT, NO_REFERENCE, FAILED, DISABLED }
+internal enum class AutoSyncState {
+    IN_PROGRESS,
+    SYNCED,
+    PARTIAL,
+    NOT_NEEDED,
+    NO_FIT,
+    NO_REFERENCE,
+    REFERENCE_UNREADABLE,
+    FAILED,
+    DISABLED,
+}
 
 internal enum class AutoSyncVia { EMBEDDED, AUDIO }
 
@@ -109,15 +120,15 @@ internal fun AutoSyncFinalStatus.toAutoSyncState(): AutoSyncState =
         AutoSyncFinalStatus.NOT_NEEDED -> AutoSyncState.NOT_NEEDED
         AutoSyncFinalStatus.NO_FIT -> AutoSyncState.NO_FIT
         AutoSyncFinalStatus.NO_REFERENCE -> AutoSyncState.NO_REFERENCE
+        AutoSyncFinalStatus.REFERENCE_UNREADABLE -> AutoSyncState.REFERENCE_UNREADABLE
         AutoSyncFinalStatus.FAILED -> AutoSyncState.FAILED
     }
 
 internal fun AutoSyncAnalysisOutcome?.toFailureState(): AutoSyncState =
     when (this) {
         AutoSyncAnalysisOutcome.NO_FIT -> AutoSyncState.NO_FIT
-        AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS,
-        AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE,
-        -> AutoSyncState.NO_REFERENCE
+        AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS -> AutoSyncState.NO_REFERENCE
+        AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE -> AutoSyncState.REFERENCE_UNREADABLE
         AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE,
         AutoSyncAnalysisOutcome.INCONCLUSIVE,
         null,
@@ -281,6 +292,11 @@ internal fun AutoSyncStatusIndicator(subtitleUrl: String?, modifier: Modifier = 
             Icons.Rounded.Remove,
             colors.textSecondary,
             Res.string.autosync_status_no_reference,
+        )
+        AutoSyncState.REFERENCE_UNREADABLE -> Triple(
+            Icons.Rounded.Remove,
+            colors.textSecondary,
+            Res.string.autosync_status_reference_unreadable,
         )
         AutoSyncState.FAILED -> Triple(Icons.Rounded.Close, colors.danger, Res.string.autosync_status_failed)
         AutoSyncState.DISABLED -> Triple(

@@ -8,6 +8,7 @@
     <string name="autosync_status_in_progress">In progress</string>
     <string name="autosync_status_no_fit">May not match</string>
     <string name="autosync_status_no_reference">No embedded subtitles</string>
+    <string name="autosync_status_reference_unreadable">Embedded subtitles unreadable</string>
     <string name="autosync_status_failed">Failed</string>
     <string name="autosync_status_disabled">Turned off</string>
     <string name="subtitle_sync_panel_title">Subtitle sync</string>

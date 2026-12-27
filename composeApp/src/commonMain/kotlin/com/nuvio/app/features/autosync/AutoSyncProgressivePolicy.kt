@@ -157,7 +157,12 @@ internal enum class AutoSyncFinalStatus {
     PARTIAL,
     NOT_NEEDED,
     NO_FIT,
+
+    /** Proven: the container/playlist declares no subtitle track at all. */
     NO_REFERENCE,
+
+    /** A reference may exist, but none could be read well enough to align against. */
+    REFERENCE_UNREADABLE,
     FAILED,
 }
 
@@ -369,9 +374,10 @@ internal object AutoSyncProgressivePolicy {
             applied != null && applied.partial -> AutoSyncFinalStatus.PARTIAL
             applied != null -> AutoSyncFinalStatus.SYNCED
             terminalOutcome == AutoSyncAnalysisOutcome.NO_FIT -> AutoSyncFinalStatus.NO_FIT
-            terminalOutcome == AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS ||
-                terminalOutcome == AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE ->
+            terminalOutcome == AutoSyncAnalysisOutcome.NO_SUBTITLE_TRACKS ->
                 AutoSyncFinalStatus.NO_REFERENCE
+            terminalOutcome == AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE ->
+                AutoSyncFinalStatus.REFERENCE_UNREADABLE
             else -> AutoSyncFinalStatus.FAILED
         }
 }

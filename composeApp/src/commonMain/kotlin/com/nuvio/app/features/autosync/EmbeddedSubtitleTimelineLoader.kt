@@ -31,6 +31,7 @@ import kotlin.math.max
  */
 internal object EmbeddedSubtitleTimelineLoader {
     private const val TOTAL_TIMEOUT_MS = 7_000L
+    private const val HLS_TOTAL_TIMEOUT_MS = 20_000L
     private const val INITIAL_PROBE_BYTES = 512 * 1024
     private const val HEADER_PROBE_BYTES = 64
     private const val METADATA_ELEMENT_PROBE_BYTES = 16 * 1024
@@ -182,7 +183,14 @@ internal object EmbeddedSubtitleTimelineLoader {
     ): IndexedEmbeddedTimeline? {
         return try {
             val loaded = try {
-                withTimeout(TOTAL_TIMEOUT_MS) {
+                // Sampling an HLS subtitle rendition costs a few playlist/segment rounds;
+                // container indexing keeps its tighter budget.
+                val timeoutMs = if (sourceUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) {
+                    HLS_TOTAL_TIMEOUT_MS
+                } else {
+                    TOTAL_TIMEOUT_MS
+                }
+                withTimeout(timeoutMs) {
                     withContext(Dispatchers.IO) {
                         loadMatroskaCueIndex(sourceUrl, sourceHeaders)
                     }
@@ -232,6 +240,20 @@ internal object EmbeddedSubtitleTimelineLoader {
             requirePartialContent = false,
             stats = stats,
         ) ?: return null
+
+        // HLS has no container index: its embedded subtitles are renditions in the master
+        // playlist, read directly instead of probing for Matroska/MP4 structures.
+        if (AutoSyncHlsSubtitleIndex.looksLikePlaylist(initial.bytes)) {
+            val completeMaster = initial.totalLength
+                ?.takeIf { it <= initial.bytes.size.toLong() }
+                ?.let { initial.bytes.decodeToString() }
+            return AutoSyncHlsSubtitleIndex.load(
+                sourceUrl = sourceUrl,
+                sourceHeaders = sourceHeaders,
+                masterText = completeMaster,
+                startedAtNs = startedAtNs,
+            )
+        }
 
         val segment = findSegment(initial.bytes)
         if (segment == null) {

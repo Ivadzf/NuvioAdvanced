@@ -101,6 +101,7 @@ internal fun PlayerScreenRuntime.BindAutoSyncRuntimeEffects() {
                 AutoSyncState.NOT_NEEDED -> Res.string.subtitle_autosync_toast_not_needed
                 AutoSyncState.NO_FIT,
                 AutoSyncState.NO_REFERENCE,
+                AutoSyncState.REFERENCE_UNREADABLE,
                 AutoSyncState.FAILED,
                 -> Res.string.subtitle_autosync_toast_failed
                 AutoSyncState.DISABLED -> null

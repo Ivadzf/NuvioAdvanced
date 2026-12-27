@@ -7,4 +7,5 @@
     <string name="subtitle_autosync_toast_partial">Sincronia da legenda acertada numa parte do vídeo</string>
     <string name="subtitle_autosync_toast_not_needed">A legenda já estava sincronizada</string>
     <string name="subtitle_autosync_toast_failed">Não consegui acertar a sincronia da legenda sozinho</string>
+    <string name="autosync_status_reference_unreadable">Não consegui ler a legenda incorporada</string>
 </resources>

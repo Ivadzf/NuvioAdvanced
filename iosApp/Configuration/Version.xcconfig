@@ -80,5 +80,5 @@
 // too), PT strings and config export/import of the custom URL. The known
 // providers and app-wide scope already existed. MARKETING_VERSION stays
 // 1.0.1.
-CURRENT_PROJECT_VERSION=10021
+CURRENT_PROJECT_VERSION=10022
 MARKETING_VERSION=1.0.1

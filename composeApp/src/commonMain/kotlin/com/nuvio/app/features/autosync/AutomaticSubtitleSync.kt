@@ -1949,6 +1949,7 @@ internal object AutomaticSubtitleSync {
         var lastSignature = ""
         var lowDensityFallback: List<ReferenceProfile> = emptyList()
         var forcedFallback: List<ReferenceProfile> = emptyList()
+        var sparseFallback: List<ReferenceProfile> = emptyList()
 
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -1964,20 +1965,21 @@ internal object AutomaticSubtitleSync {
                         profile.spanMs.toDouble() / targetSpan.toDouble() >= MIN_LIVE_REFERENCE_SPAN_RATIO
                 },
             )
-            val sparseReady = if (allowSparseLiveReference) {
-                orderReferenceProfiles(
-                    prepared.asSequence()
-                        .filter { track ->
-                            track.cues.size >= MIN_SPARSE_LIVE_REFERENCE_CUES &&
-                                referenceSpanMs(track.cues) >= MIN_SPARSE_LIVE_REFERENCE_SPAN_MS
-                        }
-                        .map { track -> buildReferenceProfile(track.copy(sampled = true)) }
-                        .filter { profile -> profile.fullDialogue }
-                        .toList(),
-                )
-            } else {
-                emptyList()
-            }
+            // The live store only ever holds the buffered window around the playhead, so a
+            // progressive/HLS source can never reach the near-complete span above. Keep the
+            // sparse sampled window as a fallback for when the wait expires instead of
+            // reporting that the embedded track the panel lists does not exist.
+            val sparseReady = orderReferenceProfiles(
+                prepared.asSequence()
+                    .filter { track ->
+                        track.cues.size >= MIN_SPARSE_LIVE_REFERENCE_CUES &&
+                            referenceSpanMs(track.cues) >= MIN_SPARSE_LIVE_REFERENCE_SPAN_MS
+                    }
+                    .map { track -> buildReferenceProfile(track.copy(sampled = true)) }
+                    .filter { profile -> profile.fullDialogue }
+                    .toList(),
+            )
+            sparseFallback = sparseReady
             lowDensityFallback = orderReferenceProfiles(
                 profiles.filter { profile ->
                     profile.lowDensityDialogueCandidate &&
@@ -2008,7 +2010,7 @@ internal object AutomaticSubtitleSync {
                 )
             }
 
-            if (sparseReady.isNotEmpty()) {
+            if (allowSparseLiveReference && sparseReady.isNotEmpty()) {
                 return ReferenceSelection(
                     primary = sparseReady.map { it.track.copy(cues = it.track.cues.toList()) },
                 )
@@ -2026,6 +2028,12 @@ internal object AutomaticSubtitleSync {
                 forcedFallback = forcedFallback
                     .filterNot { it.track.key in keys }
                     .map { it.track.copy(cues = it.track.cues.toList()) },
+            )
+        }
+
+        if (sparseFallback.isNotEmpty()) {
+            return ReferenceSelection(
+                primary = sparseFallback.map { it.track.copy(cues = it.track.cues.toList()) },
             )
         }
 
