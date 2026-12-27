@@ -10,13 +10,39 @@ internal val PlayerScreenRuntime.contentLanguage: String?
             ?: metadata.firstNotNullOfOrNull { countryToLanguageCode(it.country) }
     }
 
+/**
+ * Modo Sub/Dub efetivo: escolha por serie vence; sem ela, a regra de anime
+ * vale so p/ anime. Escolha manual de faixa continua vencendo os dois
+ * (restorePersistedTrackPreferenceIfNeeded marca selecao explicita).
+ */
+internal val PlayerScreenRuntime.effectiveAudioSubtitleMode: SeriesAudioSubtitleMode?
+    get() = loadSeriesAudioSubtitleMode(parentMetaId)
+        ?: if (isAnimePlayback) loadAnimeAudioSubtitleMode() else null
+
 internal val PlayerScreenRuntime.preferredAudioLanguageTargets: List<String>
-    get() = resolvePreferredAudioLanguageTargets(
-        preferredAudioLanguage = playerSettingsUiState.preferredAudioLanguage,
-        secondaryPreferredAudioLanguage = playerSettingsUiState.secondaryPreferredAudioLanguage,
-        deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
-        contentOriginalLanguage = contentLanguage,
-    )
+    get() = when (effectiveAudioSubtitleMode) {
+        SeriesAudioSubtitleMode.Sub -> listOfNotNull(
+            contentLanguage?.takeIf { it.isNotBlank() },
+            // Anime sem idioma original no meta: japones e o original esperado.
+            if (isAnimePlayback) "ja" else null,
+        ).distinct().ifEmpty {
+            resolvePreferredAudioLanguageTargets(
+                preferredAudioLanguage = AudioLanguageOption.ORIGINAL,
+                secondaryPreferredAudioLanguage = null,
+                deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+                contentOriginalLanguage = contentLanguage,
+            )
+        }
+        SeriesAudioSubtitleMode.Dub -> DeviceLanguagePreferences.preferredLanguageCodes()
+            .mapNotNull { normalizeLanguageCode(it) }
+            .distinct()
+        null -> resolvePreferredAudioLanguageTargets(
+            preferredAudioLanguage = playerSettingsUiState.preferredAudioLanguage,
+            secondaryPreferredAudioLanguage = playerSettingsUiState.secondaryPreferredAudioLanguage,
+            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+            contentOriginalLanguage = contentLanguage,
+        )
+    }
 
 internal data class AppliedAudioPreferences(
     val controller: PlayerEngineController,

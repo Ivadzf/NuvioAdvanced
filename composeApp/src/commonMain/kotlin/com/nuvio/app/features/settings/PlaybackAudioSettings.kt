@@ -18,6 +18,9 @@ import com.nuvio.app.features.player.AvailableLanguageOptions
 import com.nuvio.app.features.player.IosAudioOutputMode
 import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.SeriesAudioSubtitleMode
+import com.nuvio.app.features.player.loadAnimeAudioSubtitleMode
+import com.nuvio.app.features.player.saveAnimeAudioSubtitleMode
 import com.nuvio.app.features.player.effectiveDownmixEnabled
 import com.nuvio.app.features.player.languageLabelForCode
 import com.nuvio.app.isIos
@@ -35,6 +38,8 @@ internal fun PlaybackAudioSettings(
     var showIosAudioOutputDialog by remember { mutableStateOf(false) }
     var showDownmixChannelsDialog by remember { mutableStateOf(false) }
     var showNightModeDialog by remember { mutableStateOf(false) }
+    var showAnimeModeDialog by remember { mutableStateOf(false) }
+    var animeMode by remember { mutableStateOf(loadAnimeAudioSubtitleMode()) }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
             title = stringResource(Res.string.settings_playback_page_audio),
@@ -60,6 +65,27 @@ internal fun PlaybackAudioSettings(
                     enabled = !settings.externalPlayerEnabled,
                     isTablet = isTablet,
                     onClick = { showSecondaryAudioDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_anime_audio_subtitle_mode),
+                    description = stringResource(Res.string.settings_playback_anime_audio_subtitle_mode_description),
+                    enabled = !settings.externalPlayerEnabled,
+                    isTablet = isTablet,
+                    trailingContent = {
+                        Text(
+                            text = when (animeMode) {
+                                SeriesAudioSubtitleMode.Sub ->
+                                    stringResource(Res.string.series_audio_subtitle_mode_sub)
+                                SeriesAudioSubtitleMode.Dub ->
+                                    stringResource(Res.string.series_audio_subtitle_mode_dub)
+                                null -> stringResource(Res.string.series_audio_subtitle_mode_default)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.nuvio.colors.textSecondary,
+                        )
+                    },
+                    onClick = { showAnimeModeDialog = true },
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
@@ -159,6 +185,40 @@ internal fun PlaybackAudioSettings(
                 showDownmixChannelsDialog = false
             },
             onDismiss = { showDownmixChannelsDialog = false },
+        )
+    }
+
+    if (showAnimeModeDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_playback_anime_audio_subtitle_mode),
+            options = listOf<SeriesAudioSubtitleMode?>(
+                null,
+                SeriesAudioSubtitleMode.Sub,
+                SeriesAudioSubtitleMode.Dub,
+            ),
+            selected = animeMode,
+            label = { mode ->
+                when (mode) {
+                    SeriesAudioSubtitleMode.Sub -> stringResource(Res.string.series_audio_subtitle_mode_sub)
+                    SeriesAudioSubtitleMode.Dub -> stringResource(Res.string.series_audio_subtitle_mode_dub)
+                    null -> stringResource(Res.string.series_audio_subtitle_mode_default)
+                }
+            },
+            description = { mode ->
+                when (mode) {
+                    SeriesAudioSubtitleMode.Sub ->
+                        stringResource(Res.string.series_audio_subtitle_mode_sub_description)
+                    SeriesAudioSubtitleMode.Dub ->
+                        stringResource(Res.string.series_audio_subtitle_mode_dub_description)
+                    null -> null
+                }
+            },
+            onSelect = { mode ->
+                saveAnimeAudioSubtitleMode(mode)
+                animeMode = mode
+                showAnimeModeDialog = false
+            },
+            onDismiss = { showAnimeModeDialog = false },
         )
     }
 

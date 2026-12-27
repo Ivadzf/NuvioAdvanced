@@ -139,6 +139,7 @@ fun NuvioPosterCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     previewOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    episodeBadgeText: String? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val tokens = MaterialTheme.nuvio
@@ -245,6 +246,24 @@ fun NuvioPosterCard(
             }
 
             NuvioPosterWatchedOverlay(isWatched = isWatched, isInLibrary = isInLibrary)
+            if (!episodeBadgeText.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(NuvioTokens.Space.s6)
+                        .clip(RoundedCornerShape(NuvioTokens.Radius.xl))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = NuvioTokens.Space.s6, vertical = NuvioTokens.Space.s4),
+                ) {
+                    Text(
+                        text = episodeBadgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             previewOverlay?.invoke(this)
         }
         if (shouldShowTitleBelow) {

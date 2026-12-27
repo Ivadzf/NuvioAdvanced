@@ -1,6 +1,8 @@
 package com.nuvio.app.features.home.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioPosterCard
@@ -8,7 +10,13 @@ import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.PosterPrefetchTarget
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.home.MetaPreview
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.episode_card_badge_new_remaining
+import nuvio.composeapp.generated.resources.episode_card_badge_remaining
+import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.trailer.CardTrailerPreviewEffect
@@ -31,6 +39,23 @@ fun HomePosterCard(
     val effectiveLandscapePoster = if (posterCardStyle.alwaysShowLandscapeClearlogo) null else item.landscapePoster
     val images = item.homePosterImages(posterCardStyle, useLandscapeBackdropMode)
     val cardPreview = rememberCardTrailerPreview(item)
+    // Badge so p/ serie seguida (snapshot do calendario); catalogo comum nao tem entrada.
+    val episodeBadges by remember {
+        CalendarRepository.ensureSourcesLoaded()
+        CalendarRepository.episodeCardBadges
+    }.collectAsStateWithLifecycle()
+    val episodeBadge = episodeBadges[item.id]
+    val episodeBadgeText = when {
+        episodeBadge == null -> null
+        episodeBadge.hasNewEpisode -> stringResource(
+            Res.string.episode_card_badge_new_remaining,
+            episodeBadge.remainingAired,
+        )
+        else -> stringResource(
+            Res.string.episode_card_badge_remaining,
+            episodeBadge.remainingAired,
+        )
+    }
     CardTrailerPreviewEffect(
         controller = cardPreview,
         item = item,
@@ -47,6 +72,7 @@ fun HomePosterCard(
         bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) item.logo else null,
         bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && item.logo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,
         isWatched = isWatched,
+        episodeBadgeText = episodeBadgeText,
         isInLibrary = isInLibrary ?: LocalLibraryMembershipLookup.current.contains(item.id, item.type),
         onClick = onClick,
         onLongClick = onLongClick,

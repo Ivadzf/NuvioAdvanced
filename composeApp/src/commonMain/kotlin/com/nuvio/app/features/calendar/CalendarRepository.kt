@@ -205,6 +205,19 @@ object CalendarRepository {
         WatchProgressRepository.uiState.map { it.entries }.distinctUntilChanged(),
     ) { watchedKeys, entries -> CalendarWatched(watchedKeys, completedCalendarEpisodes(entries)) }
 
+    /** Badge episodio novo/restantes dos cards; snapshot local, sem fetch novo. */
+    val episodeCardBadges: StateFlow<Map<String, EpisodeCardBadge>> = combine(
+        series,
+        watched,
+    ) { series, watched ->
+        buildEpisodeCardBadges(series, watched, EpisodeReleaseDatePlatform.nowEpochMs())
+    }.distinctUntilChanged()
+        .stateIn(
+            scope,
+            SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS),
+            emptyMap(),
+        )
+
     val uiState: StateFlow<CalendarUiState> = combine(
         series,
         isRefreshing,

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_meta_spoiler_thumbnail">Thumbnail de episódio não assistido</string>
+    <string name="settings_meta_spoiler_thumbnail_description">Anti-spoiler p/ episódios que você ainda não assistiu. Desligado por padrão, por perfil.</string>
+    <string name="settings_meta_spoiler_thumbnail_off">Mostrar</string>
+    <string name="settings_meta_spoiler_thumbnail_blur">Borrar</string>
+    <string name="settings_meta_spoiler_thumbnail_hidden">Esconder</string>
+    <string name="settings_meta_hide_unwatched_overview">Esconder sinopse não assistida</string>
+    <string name="settings_meta_hide_unwatched_overview_description">Esconde a sinopse do episódio até você assistir.</string>
+    <string name="details_episode_overview_hidden">Sinopse oculta até assistir</string>
+    <string name="details_series_audio_subtitle_mode">Áudio/legenda desta série</string>
+    <string name="series_audio_subtitle_mode_default">Padrão</string>
+    <string name="series_audio_subtitle_mode_sub">Sub</string>
+    <string name="series_audio_subtitle_mode_dub">Dub</string>
+    <string name="series_audio_subtitle_mode_sub_description">Áudio original com legenda no seu idioma</string>
+    <string name="series_audio_subtitle_mode_dub_description">Áudio dublado no seu idioma, sem legenda</string>
+    <string name="settings_playback_anime_audio_subtitle_mode">Áudio/legenda de anime</string>
+    <string name="settings_playback_anime_audio_subtitle_mode_description">Regra p/ anime sem escolha por série. Escolha manual de faixa num título continua vencendo.</string>
+    <string name="episode_card_badge_new_remaining">Novo · %1$d p/ assistir</string>
+    <string name="episode_card_badge_remaining">%1$d p/ assistir</string>
+</resources>

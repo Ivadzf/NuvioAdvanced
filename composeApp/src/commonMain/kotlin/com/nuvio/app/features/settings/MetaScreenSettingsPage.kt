@@ -58,6 +58,7 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioActionLabel
+import com.nuvio.app.features.details.EpisodeSpoilerThumbnailMode
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSectionItem
@@ -101,8 +102,13 @@ import nuvio.composeapp.generated.resources.settings_meta_episode_style_list
 import nuvio.composeapp.generated.resources.settings_meta_episode_style_list_description
 import nuvio.composeapp.generated.resources.settings_meta_episodes
 import nuvio.composeapp.generated.resources.settings_meta_episodes_description
-import nuvio.composeapp.generated.resources.settings_meta_blur_unwatched_episodes
-import nuvio.composeapp.generated.resources.settings_meta_blur_unwatched_episodes_description
+import nuvio.composeapp.generated.resources.settings_meta_hide_unwatched_overview
+import nuvio.composeapp.generated.resources.settings_meta_hide_unwatched_overview_description
+import nuvio.composeapp.generated.resources.settings_meta_spoiler_thumbnail
+import nuvio.composeapp.generated.resources.settings_meta_spoiler_thumbnail_blur
+import nuvio.composeapp.generated.resources.settings_meta_spoiler_thumbnail_description
+import nuvio.composeapp.generated.resources.settings_meta_spoiler_thumbnail_hidden
+import nuvio.composeapp.generated.resources.settings_meta_spoiler_thumbnail_off
 import nuvio.composeapp.generated.resources.settings_meta_background_mode
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_cinematic
 import nuvio.composeapp.generated.resources.settings_meta_background_mode_cinematic_description
@@ -268,12 +274,35 @@ internal fun LazyListScope.metaScreenSettingsContent(
                     onStyleSelected = MetaScreenSettingsRepository::setEpisodeCardStyle,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_meta_blur_unwatched_episodes),
-                    description = stringResource(Res.string.settings_meta_blur_unwatched_episodes_description),
-                    checked = uiState.blurUnwatchedEpisodes,
+                SettingsChipRow(
+                    title = stringResource(Res.string.settings_meta_spoiler_thumbnail),
+                    description = stringResource(Res.string.settings_meta_spoiler_thumbnail_description),
                     isTablet = isTablet,
-                    onCheckedChange = { MetaScreenSettingsRepository.setBlurUnwatchedEpisodes(it) },
+                ) {
+                    EpisodeSpoilerThumbnailMode.entries.forEach { mode ->
+                        Chip(
+                            label = stringResource(
+                                when (mode) {
+                                    EpisodeSpoilerThumbnailMode.Off ->
+                                        Res.string.settings_meta_spoiler_thumbnail_off
+                                    EpisodeSpoilerThumbnailMode.Blur ->
+                                        Res.string.settings_meta_spoiler_thumbnail_blur
+                                    EpisodeSpoilerThumbnailMode.Hidden ->
+                                        Res.string.settings_meta_spoiler_thumbnail_hidden
+                                },
+                            ),
+                            selected = uiState.spoilerThumbnailMode == mode,
+                            onClick = { MetaScreenSettingsRepository.setSpoilerThumbnailMode(mode) },
+                        )
+                    }
+                }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_meta_hide_unwatched_overview),
+                    description = stringResource(Res.string.settings_meta_hide_unwatched_overview_description),
+                    checked = uiState.hideUnwatchedEpisodeOverview,
+                    isTablet = isTablet,
+                    onCheckedChange = { MetaScreenSettingsRepository.setHideUnwatchedEpisodeOverview(it) },
                 )
             }
         }

@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import com.nuvio.app.features.details.EpisodeRatingsVisibility
+import com.nuvio.app.features.details.EpisodeSpoilerThumbnailMode
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.details.groupedEpisodesForDisplay
@@ -558,7 +559,8 @@ internal fun LazyListScope.detailEpisodeListItems(
     progressByVideoId: Map<String, WatchProgressEntry>,
     watchedKeys: Set<String>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
-    blurUnwatchedEpisodes: Boolean,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -580,6 +582,7 @@ internal fun LazyListScope.detailEpisodeListItems(
 
     item(key = "detail-episodes-header") {
         EpisodeSectionContainer(horizontalPadding, contentMaxWidth, bottom = 16.dp) {
+          Column {
             DetailSeriesListHeader(
                 meta = meta,
                 groupedEpisodes = grouped,
@@ -589,6 +592,11 @@ internal fun LazyListScope.detailEpisodeListItems(
                 onSeasonSelect = navigator::selectSeason,
                 onSeasonLongPress = onSeasonLongPress,
             )
+            if (meta.type == "series") {
+                Spacer(modifier = Modifier.height(12.dp))
+                SeriesAudioSubtitleModeRow(metaId = meta.id)
+            }
+          }
         }
     }
     emitted += 1
@@ -631,7 +639,8 @@ internal fun LazyListScope.detailEpisodeListItems(
                     episodeRatings = emptyMap(),
                     episodeDownloadFor = episodeDownloadFor,
                     episodeRatingsVisibility = episodeRatingsVisibility,
-                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    spoilerThumbnailMode = spoilerThumbnailMode,
+                    hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
                     highlightQuery = query,

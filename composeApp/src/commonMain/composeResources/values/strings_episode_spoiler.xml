@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_meta_spoiler_thumbnail">Unwatched episode thumbnail</string>
+    <string name="settings_meta_spoiler_thumbnail_description">Anti-spoiler for episodes you have not watched yet. Off by default, per profile.</string>
+    <string name="settings_meta_spoiler_thumbnail_off">Show</string>
+    <string name="settings_meta_spoiler_thumbnail_blur">Blur</string>
+    <string name="settings_meta_spoiler_thumbnail_hidden">Hide</string>
+    <string name="settings_meta_hide_unwatched_overview">Hide unwatched synopsis</string>
+    <string name="settings_meta_hide_unwatched_overview_description">Hide the episode synopsis until you watch it.</string>
+    <string name="details_episode_overview_hidden">Synopsis hidden until watched</string>
+    <string name="details_series_audio_subtitle_mode">Audio/subtitles for this series</string>
+    <string name="series_audio_subtitle_mode_default">Default</string>
+    <string name="series_audio_subtitle_mode_sub">Sub</string>
+    <string name="series_audio_subtitle_mode_dub">Dub</string>
+    <string name="series_audio_subtitle_mode_sub_description">Original audio with subtitles in your language</string>
+    <string name="series_audio_subtitle_mode_dub_description">Dubbed audio in your language, no subtitles</string>
+    <string name="settings_playback_anime_audio_subtitle_mode">Anime audio/subtitles</string>
+    <string name="settings_playback_anime_audio_subtitle_mode_description">Rule for anime without a per-series choice. A manual track choice for a title still wins.</string>
+    <string name="episode_card_badge_new_remaining">New · %1$d to watch</string>
+    <string name="episode_card_badge_remaining">%1$d to watch</string>
+</resources>

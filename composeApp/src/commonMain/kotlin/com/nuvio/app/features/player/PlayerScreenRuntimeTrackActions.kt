@@ -56,6 +56,8 @@ internal fun PlayerScreenRuntime.persistAudioPreference(track: AudioTrack?) {
     rememberLiveChannelAudioPreference(track)
     updateTrackPreference { current ->
         current.copy(
+            // Escolha manual vira a preferencia da serie; Sub/Dub sai.
+            audioSubtitleMode = null,
             audioLanguage = track?.language,
             audioName = track?.label,
             audioTrackId = track?.id,
@@ -66,6 +68,7 @@ internal fun PlayerScreenRuntime.persistAudioPreference(track: AudioTrack?) {
 internal fun PlayerScreenRuntime.persistInternalSubtitlePreference(track: SubtitleTrack?) {
     updateTrackPreference { current ->
         current.copy(
+            audioSubtitleMode = null,
             subtitleType = if (track == null) {
                 PersistedSubtitleSelectionType.DISABLED
             } else {
@@ -85,6 +88,7 @@ internal fun PlayerScreenRuntime.persistInternalSubtitlePreference(track: Subtit
 internal fun PlayerScreenRuntime.persistAddonSubtitlePreference(subtitle: AddonSubtitle) {
     updateTrackPreference { current ->
         current.copy(
+            audioSubtitleMode = null,
             subtitleType = PersistedSubtitleSelectionType.ADDON,
             subtitleLanguage = subtitle.language,
             subtitleName = subtitle.display,
@@ -212,17 +216,31 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     val preferredSubtitleLanguage = normalizeLanguageCode(
         playerSettingsUiState.preferredSubtitleLanguage,
     )
-    val preferredSubtitleTargets = if (
-        preferredSubtitleLanguage == SubtitleLanguageOption.NONE ||
-        preferredSubtitleLanguage == SubtitleLanguageOption.FORCED
-    ) {
-        emptyList()
-    } else {
-        resolvePreferredSubtitleLanguageTargets(
-            preferredSubtitleLanguage = playerSettingsUiState.preferredSubtitleLanguage,
-            secondaryPreferredSubtitleLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
-            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
-        )
+    val preferredSubtitleTargets = when (effectiveAudioSubtitleMode) {
+        // Sub: legenda no idioma do aparelho (preferencia geral entra como secundaria).
+        SeriesAudioSubtitleMode.Sub -> (
+            DeviceLanguagePreferences.preferredLanguageCodes()
+                .mapNotNull { normalizeLanguageCode(it) } +
+                resolvePreferredSubtitleLanguageTargets(
+                    preferredSubtitleLanguage = playerSettingsUiState.preferredSubtitleLanguage,
+                    secondaryPreferredSubtitleLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
+                    deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+                )
+            ).distinct()
+        // Dub: sem legenda; forced continua seguindo a opcao global no plano.
+        SeriesAudioSubtitleMode.Dub -> emptyList()
+        null -> if (
+            preferredSubtitleLanguage == SubtitleLanguageOption.NONE ||
+            preferredSubtitleLanguage == SubtitleLanguageOption.FORCED
+        ) {
+            emptyList()
+        } else {
+            resolvePreferredSubtitleLanguageTargets(
+                preferredSubtitleLanguage = playerSettingsUiState.preferredSubtitleLanguage,
+                secondaryPreferredSubtitleLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
+                deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+            )
+        }
     }
     if (preferredSubtitleSelectionApplied) {
         // Addon subtitles can arrive after the first pass settled on a lower-ranked language or on none;

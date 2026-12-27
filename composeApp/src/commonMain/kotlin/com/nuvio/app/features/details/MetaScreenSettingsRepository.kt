@@ -51,6 +51,8 @@ data class MetaScreenSettingsUiState(
     val tabLayout: Boolean = false,
     val episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal,
     val blurUnwatchedEpisodes: Boolean = false,
+    val spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    val hideUnwatchedEpisodeOverview: Boolean = false,
     val posterTransitionEnabled: Boolean = false,
     val showOverallRatings: Boolean = true,
     val episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
@@ -104,6 +106,29 @@ enum class MetaEpisodeCardStyle {
     }
 }
 
+/** Anti-spoiler granular da thumbnail de episodio nao assistido (por perfil). */
+enum class EpisodeSpoilerThumbnailMode {
+    Off,
+    Blur,
+    Hidden,
+    ;
+
+    companion object {
+        fun parse(raw: String?): EpisodeSpoilerThumbnailMode? = when (raw?.lowercase()) {
+            "off" -> Off
+            "blur" -> Blur
+            "hidden" -> Hidden
+            else -> null
+        }
+
+        fun persist(mode: EpisodeSpoilerThumbnailMode): String = when (mode) {
+            Off -> "off"
+            Blur -> "blur"
+            Hidden -> "hidden"
+        }
+    }
+}
+
 internal fun MetaScreenSectionItem.tabGroupForRendering(
     episodeCardStyle: MetaEpisodeCardStyle,
 ): Int? = if (
@@ -139,6 +164,10 @@ private data class StoredMetaScreenSettingsPayload(
     val episodeCardStyle: String = "horizontal",
     @SerialName("blur_unwatched_episodes")
     val blurUnwatchedEpisodes: Boolean = false,
+    @SerialName("spoiler_thumbnail_mode")
+    val spoilerThumbnailMode: String? = null,
+    @SerialName("hide_unwatched_episode_overview")
+    val hideUnwatchedEpisodeOverview: Boolean = false,
     @SerialName("poster_transition_enabled")
     val posterTransitionEnabled: Boolean = false,
     @SerialName("show_overall_ratings")
@@ -231,7 +260,8 @@ object MetaScreenSettingsRepository {
     private var iconActionRow: Boolean = true
     private var tabLayout: Boolean = false
     private var episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal
-    private var blurUnwatchedEpisodes: Boolean = false
+    private var spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off
+    private var hideUnwatchedEpisodeOverview: Boolean = false
     private var showOverallRatings: Boolean = true
     private var episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
     private var showRatingMap: Boolean = true
@@ -260,7 +290,14 @@ object MetaScreenSettingsRepository {
                 tabLayout = parsed.tabLayout
                 episodeCardStyle = MetaEpisodeCardStyle.parse(parsed.episodeCardStyle)
                     ?: MetaEpisodeCardStyle.Horizontal
-                blurUnwatchedEpisodes = parsed.blurUnwatchedEpisodes
+                // Migracao: payload antigo so tinha o bool de blur.
+                spoilerThumbnailMode = EpisodeSpoilerThumbnailMode.parse(parsed.spoilerThumbnailMode)
+                    ?: if (parsed.blurUnwatchedEpisodes) {
+                        EpisodeSpoilerThumbnailMode.Blur
+                    } else {
+                        EpisodeSpoilerThumbnailMode.Off
+                    }
+                hideUnwatchedEpisodeOverview = parsed.hideUnwatchedEpisodeOverview
                 posterTransitionEnabled = parsed.posterTransitionEnabled
                 showOverallRatings = parsed.showOverallRatings
                 episodeRatingsVisibility = EpisodeRatingsVisibility.parse(parsed.episodeRatingsVisibility)
@@ -287,7 +324,8 @@ object MetaScreenSettingsRepository {
         iconActionRow = true
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
-        blurUnwatchedEpisodes = false
+        spoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off
+        hideUnwatchedEpisodeOverview = false
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
@@ -362,8 +400,23 @@ object MetaScreenSettingsRepository {
     }
 
     fun setBlurUnwatchedEpisodes(enabled: Boolean) {
+        setSpoilerThumbnailMode(
+            if (enabled) EpisodeSpoilerThumbnailMode.Blur else EpisodeSpoilerThumbnailMode.Off,
+        )
+    }
+
+    fun setSpoilerThumbnailMode(mode: EpisodeSpoilerThumbnailMode) {
         ensureLoaded()
-        blurUnwatchedEpisodes = enabled
+        if (spoilerThumbnailMode == mode) return
+        spoilerThumbnailMode = mode
+        publish()
+        persist()
+    }
+
+    fun setHideUnwatchedEpisodeOverview(enabled: Boolean) {
+        ensureLoaded()
+        if (hideUnwatchedEpisodeOverview == enabled) return
+        hideUnwatchedEpisodeOverview = enabled
         publish()
         persist()
     }
@@ -420,7 +473,8 @@ object MetaScreenSettingsRepository {
         iconActionRow = true
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
-        blurUnwatchedEpisodes = false
+        spoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off
+        hideUnwatchedEpisodeOverview = false
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
@@ -443,6 +497,8 @@ object MetaScreenSettingsRepository {
         showOverallRatings: Boolean = true,
         episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
         showRatingMap: Boolean = true,
+        spoilerThumbnailMode: EpisodeSpoilerThumbnailMode? = null,
+        hideUnwatchedEpisodeOverview: Boolean = false,
     ) {
         ensureLoaded()
         this.backgroundMode = backgroundMode ?: MetaScreenBackgroundMode.fromLegacyCinematic(cinematicBackground)
@@ -455,7 +511,13 @@ object MetaScreenSettingsRepository {
         this.iconActionRow = iconActionRow
         this.tabLayout = tabLayout
         this.episodeCardStyle = episodeCardStyle
-        this.blurUnwatchedEpisodes = blurUnwatchedEpisodes
+        this.spoilerThumbnailMode = spoilerThumbnailMode
+            ?: if (blurUnwatchedEpisodes) {
+                EpisodeSpoilerThumbnailMode.Blur
+            } else {
+                EpisodeSpoilerThumbnailMode.Off
+            }
+        this.hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview
         this.posterTransitionEnabled = posterTransitionEnabled
         this.showOverallRatings = showOverallRatings
         this.episodeRatingsVisibility = episodeRatingsVisibility
@@ -489,7 +551,8 @@ object MetaScreenSettingsRepository {
         iconActionRow = true
         tabLayout = false
         episodeCardStyle = MetaEpisodeCardStyle.Horizontal
-        blurUnwatchedEpisodes = false
+        spoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off
+        hideUnwatchedEpisodeOverview = false
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
@@ -565,7 +628,10 @@ object MetaScreenSettingsRepository {
             iconActionRow = iconActionRow,
             tabLayout = tabLayout,
             episodeCardStyle = episodeCardStyle,
-            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+            // Legado: superficies que so sabem borrar (shuffle/zoom) tratam Hidden como blur.
+            blurUnwatchedEpisodes = spoilerThumbnailMode != EpisodeSpoilerThumbnailMode.Off,
+            spoilerThumbnailMode = spoilerThumbnailMode,
+            hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
             posterTransitionEnabled = posterTransitionEnabled,
             showOverallRatings = showOverallRatings,
             episodeRatingsVisibility = episodeRatingsVisibility,
@@ -586,7 +652,9 @@ object MetaScreenSettingsRepository {
                     iconActionRow = iconActionRow,
                     tabLayout = tabLayout,
                     episodeCardStyle = MetaEpisodeCardStyle.persist(episodeCardStyle),
-                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    blurUnwatchedEpisodes = spoilerThumbnailMode != EpisodeSpoilerThumbnailMode.Off,
+                    spoilerThumbnailMode = EpisodeSpoilerThumbnailMode.persist(spoilerThumbnailMode),
+                    hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
                     posterTransitionEnabled = posterTransitionEnabled,
                     showOverallRatings = showOverallRatings,
                     episodeRatingsVisibility = episodeRatingsVisibility.name,

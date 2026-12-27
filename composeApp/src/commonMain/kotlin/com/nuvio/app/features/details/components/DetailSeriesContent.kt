@@ -75,6 +75,7 @@ import com.nuvio.app.core.format.formatCompactReleaseDate
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import com.nuvio.app.core.media.isEpisodicType
+import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioAnimatedEpisodeWatchedBadges
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioProgressBar
@@ -88,6 +89,7 @@ import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.EpisodeRatingsVisibility
+import com.nuvio.app.features.details.EpisodeSpoilerThumbnailMode
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.SeasonViewMode
@@ -96,6 +98,9 @@ import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.details.groupedEpisodesForDisplay
 import com.nuvio.app.features.details.preferredEpisodeNumberForSeason
 import com.nuvio.app.features.details.seasonSortKey
+import com.nuvio.app.features.player.SeriesAudioSubtitleMode
+import com.nuvio.app.features.player.loadSeriesAudioSubtitleMode
+import com.nuvio.app.features.player.saveSeriesAudioSubtitleMode
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
@@ -146,6 +151,9 @@ fun DetailSeriesContent(
     onSeasonLongPress: ((Int) -> Unit)? = null,
     selectedSeason: Int?,
     onSeasonSelected: (Int) -> Unit,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode =
+        if (blurUnwatchedEpisodes) EpisodeSpoilerThumbnailMode.Blur else EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
 ) {
     val hasVideos = meta.videos.isNotEmpty()
     if (meta.type != "series" && !hasVideos) return
@@ -225,6 +233,10 @@ fun DetailSeriesContent(
                 },
                 onLongPress = onSeasonLongPress,
             )
+
+            if (meta.type == "series") {
+                SeriesAudioSubtitleModeRow(metaId = meta.id)
+            }
 
             AnimatedContent(
                 targetState = currentSeason,
@@ -324,7 +336,8 @@ fun DetailSeriesContent(
                             episodeRatings = episodeRatings,
                             episodeRatingsVisibility = episodeRatingsVisibility,
                             rewatchedEpisodes = rewatchedEpisodes,
-                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                            spoilerThumbnailMode = spoilerThumbnailMode,
+                            hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
                             preferredEpisodeNumber = preferredEpisodeNumberForSeason(
                                 displayedSeasonNumber = seasonForContent,
                                 preferredSeasonNumber = preferredSeasonNumber,
@@ -371,7 +384,8 @@ fun DetailSeriesContent(
                                     downloadItem = episodeDownloadFor(episode),
                                     episodeRatingsVisibility = episodeRatingsVisibility,
                                     rewatchedEpisodes = rewatchedEpisodes,
-                                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                                    spoilerThumbnailMode = spoilerThumbnailMode,
+                                    hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
                                     isEpisodic = meta.type.isEpisodicType(),
                                     sizing = sizing,
                                     onClick = { onEpisodeClick?.invoke(episode) },
@@ -397,6 +411,45 @@ fun DetailSeriesContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Preferencia audio/legenda desta serie: Padrao (geral/manual), Sub ou Dub. */
+@Composable
+internal fun SeriesAudioSubtitleModeRow(metaId: String) {
+    var mode by remember(metaId) { mutableStateOf(loadSeriesAudioSubtitleMode(metaId)) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(Res.string.details_series_audio_subtitle_mode),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip(
+                label = stringResource(Res.string.series_audio_subtitle_mode_default),
+                selected = mode == null,
+                onClick = {
+                    saveSeriesAudioSubtitleMode(metaId, null)
+                    mode = null
+                },
+            )
+            Chip(
+                label = stringResource(Res.string.series_audio_subtitle_mode_sub),
+                selected = mode == SeriesAudioSubtitleMode.Sub,
+                onClick = {
+                    saveSeriesAudioSubtitleMode(metaId, SeriesAudioSubtitleMode.Sub)
+                    mode = SeriesAudioSubtitleMode.Sub
+                },
+            )
+            Chip(
+                label = stringResource(Res.string.series_audio_subtitle_mode_dub),
+                selected = mode == SeriesAudioSubtitleMode.Dub,
+                onClick = {
+                    saveSeriesAudioSubtitleMode(metaId, SeriesAudioSubtitleMode.Dub)
+                    mode = SeriesAudioSubtitleMode.Dub
+                },
+            )
         }
     }
 }
@@ -447,7 +500,8 @@ internal fun DetailSeriesListEpisode(
     episodeRatings: Map<Pair<Int, Int>, Double>,
     episodeDownloadFor: (MetaVideo) -> DownloadItem?,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
-    blurUnwatchedEpisodes: Boolean,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: ((MetaVideo) -> Unit)?,
     onEpisodeLongPress: ((MetaVideo) -> Unit)?,
@@ -482,7 +536,8 @@ internal fun DetailSeriesListEpisode(
             downloadItem = downloadItem,
             episodeRatingsVisibility = episodeRatingsVisibility,
             rewatchedEpisodes = rewatchedEpisodes,
-            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+            spoilerThumbnailMode = spoilerThumbnailMode,
+            hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
             isEpisodic = meta.type.isEpisodicType(),
             sizing = sizing,
             modifier = Modifier.episodeJumpHighlight(jumpHighlighted),
@@ -881,7 +936,8 @@ private fun EpisodeHorizontalRow(
     progressByVideoId: Map<String, WatchProgressEntry>,
     episodeRatings: Map<Pair<Int, Int>, Double>,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
-    blurUnwatchedEpisodes: Boolean,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
     userRatingTargetFor: (MetaVideo) -> TrackingRatingTarget? = { null },
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     preferredEpisodeNumber: Int? = null,
@@ -953,7 +1009,8 @@ private fun EpisodeHorizontalRow(
                 downloadItem = episodeDownloadFor?.invoke(episode),
                 episodeRatingsVisibility = episodeRatingsVisibility,
                 rewatchedEpisodes = rewatchedEpisodes,
-                blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                spoilerThumbnailMode = spoilerThumbnailMode,
+                hideUnwatchedEpisodeOverview = hideUnwatchedEpisodeOverview,
                 isEpisodic = metaType.isEpisodicType(),
                 metrics = rowMetrics,
                 onClick = { onEpisodeClick?.invoke(episode) },
@@ -976,7 +1033,8 @@ private fun EpisodeHorizontalCard(
     isWatched: Boolean,
     downloadItem: DownloadItem? = null,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
-    blurUnwatchedEpisodes: Boolean,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     isEpisodic: Boolean,
     metrics: EpisodeHorizontalCardMetrics,
@@ -1028,8 +1086,11 @@ private fun EpisodeHorizontalCard(
                 zoomCornerRadius = metrics.cornerRadius,
             ),
     ) {
-        val shouldBlurArtwork = isEpisodic && blurUnwatchedEpisodes && !isWatched
-        if (imageUrl != null) {
+        val shouldBlurArtwork = isEpisodic && !isWatched &&
+            spoilerThumbnailMode == EpisodeSpoilerThumbnailMode.Blur
+        val shouldHideArtwork = isEpisodic && !isWatched &&
+            spoilerThumbnailMode == EpisodeSpoilerThumbnailMode.Hidden
+        if (imageUrl != null && !shouldHideArtwork) {
             AsyncImage(
                 model = imageUrl,
                 contentDescription = video.title,
@@ -1119,7 +1180,20 @@ private fun EpisodeHorizontalCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (!video.overview.isNullOrBlank()) {
+            if (hideUnwatchedEpisodeOverview && isEpisodic && !isWatched &&
+                !video.overview.isNullOrBlank()
+            ) {
+                Text(
+                    text = stringResource(Res.string.details_episode_overview_hidden),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = metrics.bodyTextSize,
+                        lineHeight = metrics.bodyLineHeight,
+                    ),
+                    color = Color.White.copy(alpha = 0.86f),
+                    maxLines = metrics.overviewMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (!video.overview.isNullOrBlank()) {
                 Text(
                     text = video.overview,
                     style = MaterialTheme.typography.bodySmall.copy(
@@ -1544,7 +1618,8 @@ private fun EpisodeListCard(
     isWatched: Boolean,
     downloadItem: DownloadItem? = null,
     episodeRatingsVisibility: EpisodeRatingsVisibility,
-    blurUnwatchedEpisodes: Boolean,
+    spoilerThumbnailMode: EpisodeSpoilerThumbnailMode = EpisodeSpoilerThumbnailMode.Off,
+    hideUnwatchedEpisodeOverview: Boolean = false,
     rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     isEpisodic: Boolean,
     sizing: SeriesContentSizing,
@@ -1606,8 +1681,11 @@ private fun EpisodeListCard(
             ) {
                 val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImage)
                 val imageUrl = episodeImage.url
-                val shouldBlurArtwork = isEpisodic && blurUnwatchedEpisodes && !isWatched
-                if (imageUrl != null) {
+                val shouldBlurArtwork = isEpisodic && !isWatched &&
+            spoilerThumbnailMode == EpisodeSpoilerThumbnailMode.Blur
+        val shouldHideArtwork = isEpisodic && !isWatched &&
+            spoilerThumbnailMode == EpisodeSpoilerThumbnailMode.Hidden
+                if (imageUrl != null && !shouldHideArtwork) {
                     AsyncImage(
                         model = imageUrl,
                         contentDescription = video.title,
@@ -1728,7 +1806,20 @@ private fun EpisodeListCard(
                     }
                 }
 
-                if (!video.overview.isNullOrBlank() && overviewText != null) {
+                if (hideUnwatchedEpisodeOverview && isEpisodic && !isWatched &&
+                    !video.overview.isNullOrBlank()
+                ) {
+                    Text(
+                        text = stringResource(Res.string.details_episode_overview_hidden),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = sizing.bodyTextSize,
+                            lineHeight = sizing.bodyLineHeight,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = sizing.overviewMaxLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else if (!video.overview.isNullOrBlank() && overviewText != null) {
                     Text(
                         text = overviewText,
                         style = MaterialTheme.typography.bodyMedium.copy(
