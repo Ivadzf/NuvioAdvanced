@@ -52,6 +52,7 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
@@ -133,7 +134,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             }
         }
         else -> org.jetbrains.compose.resources.stringResource(
-            nuvio.composeapp.generated.resources.Res.string.player_torrent_starting_engine,
+            if (activeTorrServerUrl(p2pSettingsUiState) != null) {
+                nuvio.composeapp.generated.resources.Res.string.player_torrent_starting_torrserver
+            } else {
+                nuvio.composeapp.generated.resources.Res.string.player_torrent_starting_engine
+            },
         )
     }
     val p2pInitialLoadingProgress = when {

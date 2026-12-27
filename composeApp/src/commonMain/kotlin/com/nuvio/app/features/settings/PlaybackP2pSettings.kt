@@ -2,7 +2,12 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +23,10 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.p2p.P2pTorrentProfile
+import com.nuvio.app.features.p2p.TorrServerClient
+import com.nuvio.app.features.p2p.TorrServerError
+import com.nuvio.app.features.p2p.TorrServerException
+import com.nuvio.app.features.p2p.normalizeTorrServerUrl
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -38,6 +47,10 @@ internal fun PlaybackP2pSettings(
     val coroutineScope = rememberCoroutineScope()
     var p2pCacheClearResult by remember { mutableStateOf<P2pCacheClearResult?>(null) }
     var p2pCacheClearFailed by remember { mutableStateOf(false) }
+    var torrServerDraft by remember(p2pSettings.torrServerUrl) {
+        mutableStateOf(p2pSettings.torrServerUrl)
+    }
+    var torrServerTestState by remember { mutableStateOf<TorrServerTestState>(TorrServerTestState.Idle) }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
             title = stringResource(Res.string.settings_playback_section_p2p),
@@ -112,6 +125,98 @@ internal fun PlaybackP2pSettings(
                             runCatching { P2pStreamingEngine.clearCache() }
                                 .onSuccess { p2pCacheClearResult = it }
                                 .onFailure { p2pCacheClearFailed = true }
+                        }
+                    },
+                )
+            }
+        }
+
+        SettingsSection(
+            title = stringResource(Res.string.settings_torrserver_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_torrserver_title),
+                    description = stringResource(Res.string.settings_torrserver_subtitle),
+                    checked = p2pSettings.torrServerEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = P2pSettingsRepository::setTorrServerEnabled,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = torrServerDraft,
+                        onValueChange = { value ->
+                            torrServerDraft = value
+                            torrServerTestState = TorrServerTestState.Idle
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(Res.string.settings_torrserver_url_label)) },
+                        placeholder = { Text("http://192.168.0.10:8090") },
+                        supportingText = {
+                            Text(stringResource(Res.string.settings_torrserver_url_hint))
+                        },
+                    )
+                }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsClickableRow(
+                    title = stringResource(Res.string.settings_torrserver_save),
+                    isTablet = isTablet,
+                    onClick = {
+                        val normalized = normalizeTorrServerUrl(torrServerDraft)
+                        if (torrServerDraft.isBlank()) {
+                            P2pSettingsRepository.setTorrServerUrl("")
+                            torrServerTestState = TorrServerTestState.Saved
+                        } else if (normalized == null) {
+                            torrServerTestState = TorrServerTestState.Failed(
+                                TorrServerError.INVALID_URL,
+                                null,
+                            )
+                        } else {
+                            P2pSettingsRepository.setTorrServerUrl(normalized)
+                            torrServerDraft = normalized
+                            torrServerTestState = TorrServerTestState.Saved
+                        }
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_torrserver_test),
+                    description = torrServerTestDescription(torrServerTestState),
+                    enabled = torrServerTestState !is TorrServerTestState.Testing,
+                    isTablet = isTablet,
+                    onClick = {
+                        val normalized = normalizeTorrServerUrl(torrServerDraft)
+                        if (normalized == null) {
+                            torrServerTestState = TorrServerTestState.Failed(
+                                TorrServerError.INVALID_URL,
+                                null,
+                            )
+                        } else {
+                            P2pSettingsRepository.setTorrServerUrl(normalized)
+                            torrServerDraft = normalized
+                            torrServerTestState = TorrServerTestState.Testing
+                            coroutineScope.launch {
+                                torrServerTestState = try {
+                                    TorrServerTestState.Ok(
+                                        TorrServerClient.testConnection(normalized),
+                                    )
+                                } catch (error: TorrServerException) {
+                                    TorrServerTestState.Failed(error.error, error.httpCode)
+                                } catch (_: Exception) {
+                                    TorrServerTestState.Failed(
+                                        TorrServerError.UNREACHABLE,
+                                        null,
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -200,4 +305,39 @@ private fun formatP2pCacheBytes(bytes: Long): String {
     } else {
         "${kotlin.math.round(bytes / mebibyte * 10.0) / 10.0} MB"
     }
+}
+
+private sealed interface TorrServerTestState {
+    data object Idle : TorrServerTestState
+    data object Testing : TorrServerTestState
+    data object Saved : TorrServerTestState
+    data class Ok(val version: String) : TorrServerTestState
+    data class Failed(val error: TorrServerError, val httpCode: Int?) : TorrServerTestState
+}
+
+@Composable
+private fun torrServerTestDescription(state: TorrServerTestState): String = when (state) {
+    TorrServerTestState.Idle -> stringResource(Res.string.settings_torrserver_test_hint)
+    TorrServerTestState.Testing -> stringResource(Res.string.settings_torrserver_testing)
+    TorrServerTestState.Saved -> stringResource(Res.string.settings_torrserver_saved)
+    is TorrServerTestState.Ok -> if (state.version.isBlank()) {
+        stringResource(Res.string.settings_torrserver_test_ok_no_version)
+    } else {
+        stringResource(Res.string.settings_torrserver_test_ok, state.version)
+    }
+    is TorrServerTestState.Failed -> stringResource(
+        Res.string.settings_torrserver_test_failed,
+        when (state.error) {
+            TorrServerError.INVALID_URL -> stringResource(Res.string.torrserver_error_invalid_url)
+            TorrServerError.UNREACHABLE -> stringResource(Res.string.torrserver_error_unreachable)
+            TorrServerError.AUTH_REQUIRED -> stringResource(Res.string.torrserver_error_auth)
+            TorrServerError.HTTP_ERROR ->
+                stringResource(Res.string.torrserver_error_http, state.httpCode ?: 0)
+            TorrServerError.BAD_RESPONSE ->
+                stringResource(Res.string.torrserver_error_bad_response)
+            TorrServerError.METADATA_TIMEOUT ->
+                stringResource(Res.string.torrserver_error_metadata)
+            TorrServerError.NO_VIDEO_FILE -> stringResource(Res.string.torrserver_error_no_file)
+        },
+    )
 }

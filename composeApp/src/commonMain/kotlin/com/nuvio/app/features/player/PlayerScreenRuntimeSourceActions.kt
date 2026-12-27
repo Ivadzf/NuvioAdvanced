@@ -20,6 +20,7 @@ import com.nuvio.app.features.kids.kidsContent
 import com.nuvio.app.features.livetv.applyLiveTvChannelOrganization
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.serverPlaybackMessage
 import com.nuvio.app.features.streams.StreamBehaviorHints
@@ -287,7 +288,10 @@ internal fun PlayerScreenRuntime.saveP2pStreamForReuse(
 internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
     val infoHash = stream.p2pInfoHash ?: return
     if (!P2pSettingsRepository.isVisible) return
-    if (!P2pSettingsRepository.uiState.value.p2pEnabled) {
+    // TorrServer configurado tambem libera a fonte torrent (sem motor local).
+    if (!P2pSettingsRepository.uiState.value.p2pEnabled &&
+        activeTorrServerUrl(P2pSettingsRepository.uiState.value) == null
+    ) {
         InAppLogger.warn(
             "Player/P2P",
             "source switch pending because P2P disabled hash=$infoHash fileIdx=${stream.p2pFileIdx ?: -1}",
@@ -347,7 +351,10 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
 ) {
     val infoHash = stream.p2pInfoHash ?: return
     if (!P2pSettingsRepository.isVisible) return
-    if (!P2pSettingsRepository.uiState.value.p2pEnabled) {
+    // TorrServer configurado tambem libera a fonte torrent (sem motor local).
+    if (!P2pSettingsRepository.uiState.value.p2pEnabled &&
+        activeTorrServerUrl(P2pSettingsRepository.uiState.value) == null
+    ) {
         InAppLogger.warn(
             "Player/P2P",
             "episode switch pending because P2P disabled hash=$infoHash fileIdx=${stream.p2pFileIdx ?: -1} " +

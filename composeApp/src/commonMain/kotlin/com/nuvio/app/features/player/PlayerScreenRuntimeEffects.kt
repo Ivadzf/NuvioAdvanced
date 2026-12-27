@@ -29,6 +29,10 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.p2p.TorrServerClient
+import com.nuvio.app.features.p2p.TorrServerError
+import com.nuvio.app.features.p2p.TorrServerException
+import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipInterval
@@ -235,6 +239,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         activeTorrentFilename,
         activeTorrentTrackers,
         p2pSettingsUiState.p2pEnabled,
+        p2pSettingsUiState.torrServerEnabled,
+        p2pSettingsUiState.torrServerUrl,
     ) {
         val infoHash = activeTorrentInfoHash
         if (infoHash == null) {
@@ -242,7 +248,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             P2pStreamingEngine.stopStream()
             return@LaunchedEffect
         }
-        if (!P2pSettingsRepository.isVisible || !p2pSettingsUiState.p2pEnabled) {
+        // TorrServer do usuario dispensa o motor local: com ele configurado,
+        // o torrent toca pelo servidor mesmo com o P2P local desligado.
+        val torrServerUrl = activeTorrServerUrl(p2pSettingsUiState)
+        if (!P2pSettingsRepository.isVisible ||
+            (!p2pSettingsUiState.p2pEnabled && torrServerUrl == null)
+        ) {
             p2pResolvedSourceUrl = null
             P2pStreamingEngine.stopStream()
             return@LaunchedEffect
@@ -259,14 +270,17 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         initialLoadCompleted = false
 
         try {
-            val localUrl = P2pStreamingEngine.startStream(
-                P2pStreamRequest(
-                    infoHash = infoHash,
-                    fileIdx = requestedFileIdx,
-                    filename = requestedFilename,
-                    trackers = requestedTrackers,
-                ),
+            val request = P2pStreamRequest(
+                infoHash = infoHash,
+                fileIdx = requestedFileIdx,
+                filename = requestedFilename,
+                trackers = requestedTrackers,
             )
+            val localUrl = if (torrServerUrl != null) {
+                TorrServerClient.resolveStreamUrl(torrServerUrl, request)
+            } else {
+                P2pStreamingEngine.startStream(request)
+            }
             if (activeTorrentInfoHash == infoHash && activeTorrentFileIdx == requestedFileIdx) {
                 activeSourceAudioUrl = null
                 activeSourceHeaders = emptyMap()
@@ -278,13 +292,37 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: Exception) {
             initialLoadCompleted = true
             // Torrent que nao abre e fonte morta: proxima fonte conhecida,
-            // senao a tela de erro de sempre.
-            showErrorUnlessSourceFallback(
+            // senao a tela de erro de sempre. Erro do TorrServer vira motivo
+            // claro e localizado, sem URL/credencial na mensagem.
+            val message = if (error is TorrServerException) {
+                getString(
+                    Res.string.player_error_torrserver,
+                    when (error.error) {
+                        TorrServerError.INVALID_URL ->
+                            getString(Res.string.torrserver_error_invalid_url)
+                        TorrServerError.UNREACHABLE ->
+                            getString(Res.string.torrserver_error_unreachable)
+                        TorrServerError.AUTH_REQUIRED ->
+                            getString(Res.string.torrserver_error_auth)
+                        TorrServerError.HTTP_ERROR -> getString(
+                            Res.string.torrserver_error_http,
+                            error.httpCode ?: 0,
+                        )
+                        TorrServerError.BAD_RESPONSE ->
+                            getString(Res.string.torrserver_error_bad_response)
+                        TorrServerError.METADATA_TIMEOUT ->
+                            getString(Res.string.torrserver_error_metadata)
+                        TorrServerError.NO_VIDEO_FILE ->
+                            getString(Res.string.torrserver_error_no_file)
+                    },
+                )
+            } else {
                 getString(
                     Res.string.player_error_failed_start_torrent,
                     error.message ?: genericUnknownLabel,
-                ),
-            )
+                )
+            }
+            showErrorUnlessSourceFallback(message)
         }
     }
 

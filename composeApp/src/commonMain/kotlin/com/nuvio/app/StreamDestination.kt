@@ -33,6 +33,7 @@ import com.nuvio.app.features.details.MetaLookupOutcome
 import com.nuvio.app.features.streams.isLocalDownload
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
@@ -325,7 +326,11 @@ internal fun StreamDestination(
             if (isAutoPlay) skipAutoPlayOrWarn(stream)
             return
         }
-        if (!p2pEnabled) {
+        // TorrServer do usuario configurado dispensa o consentimento do
+        // motor P2P local: quem baixa e o servidor dele.
+        val torrServerActive =
+            activeTorrServerUrl(P2pSettingsRepository.uiState.value) != null
+        if (!p2pEnabled && !torrServerActive) {
             pendingP2pStreamOpen = PendingP2pStreamOpen(
                 stream = stream,
                 resumePositionMs = resolvedResumePositionMs,

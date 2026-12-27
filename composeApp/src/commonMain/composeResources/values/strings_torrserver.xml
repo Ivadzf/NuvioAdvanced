@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_torrserver_section">TorrServer</string>
+    <string name="settings_torrserver_title">Use my TorrServer</string>
+    <string name="settings_torrserver_subtitle">Torrent streams play through your own TorrServer instead of the local P2P engine. Nothing is built in: you provide the server address.</string>
+    <string name="settings_torrserver_url_label">TorrServer address</string>
+    <string name="settings_torrserver_url_hint">Example: http://192.168.0.10:8090 — saved only in this profile. If your server needs a login, use http://user:password@host:8090.</string>
+    <string name="settings_torrserver_save">Save address</string>
+    <string name="settings_torrserver_saved">Address saved in this profile.</string>
+    <string name="settings_torrserver_test">Test connection</string>
+    <string name="settings_torrserver_test_hint">Checks whether the server answers (GET /echo).</string>
+    <string name="settings_torrserver_testing">Testing…</string>
+    <string name="settings_torrserver_test_ok">Connected. Server version: %1$s</string>
+    <string name="settings_torrserver_test_ok_no_version">Connected.</string>
+    <string name="settings_torrserver_test_failed">Could not connect: %1$s</string>
+    <string name="torrserver_error_invalid_url">invalid address</string>
+    <string name="torrserver_error_unreachable">server did not answer (check the address, port and that TorrServer is running)</string>
+    <string name="torrserver_error_auth">the server asked for a login (check user and password in the address)</string>
+    <string name="torrserver_error_http">the server answered HTTP %1$d</string>
+    <string name="torrserver_error_bad_response">unexpected answer from the server</string>
+    <string name="torrserver_error_metadata">the torrent file list did not arrive in time (few or no seeds?)</string>
+    <string name="torrserver_error_no_file">no playable file found in this torrent</string>
+    <string name="player_error_torrserver">TorrServer: %1$s</string>
+    <string name="player_torrent_starting_torrserver">Connecting to your TorrServer…</string>
+</resources>

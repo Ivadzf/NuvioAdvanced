@@ -12,6 +12,8 @@ data class P2pSettingsUiState(
     val hideTorrentStats: Boolean = false,
     val torrentProfile: P2pTorrentProfile = P2pTorrentProfile.BALANCED,
     val cacheSize: P2pCacheSize = P2pCacheSize.GB_2,
+    val torrServerEnabled: Boolean = false,
+    val torrServerUrl: String = "",
 )
 
 enum class P2pTorrentProfile {
@@ -65,6 +67,8 @@ object P2pSettingsRepository {
     private var hideTorrentStats = false
     private var torrentProfile = P2pTorrentProfile.BALANCED
     private var cacheSize = P2pCacheSize.GB_2
+    private var torrServerEnabled = false
+    private var torrServerUrl = ""
 
     fun ensureLoaded() {
         if (hasLoaded) return
@@ -82,6 +86,8 @@ object P2pSettingsRepository {
         hideTorrentStats = false
         torrentProfile = P2pTorrentProfile.BALANCED
         cacheSize = P2pCacheSize.GB_2
+        torrServerEnabled = false
+        torrServerUrl = ""
         publish()
     }
 
@@ -125,6 +131,23 @@ object P2pSettingsRepository {
         publish()
     }
 
+    fun setTorrServerEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (torrServerEnabled == enabled) return
+        torrServerEnabled = enabled
+        P2pSettingsStorage.saveTorrServerEnabled(enabled)
+        publish()
+    }
+
+    fun setTorrServerUrl(url: String) {
+        ensureLoaded()
+        val trimmed = url.trim()
+        if (torrServerUrl == trimmed) return
+        torrServerUrl = trimmed
+        P2pSettingsStorage.saveTorrServerUrl(trimmed)
+        publish()
+    }
+
     private fun loadFromDisk() {
         hasLoaded = true
         p2pEnabled = P2pSettingsStorage.loadP2pEnabled() ?: false
@@ -136,6 +159,8 @@ object P2pSettingsRepository {
         cacheSize = P2pSettingsStorage.loadCacheSize()
             ?.let { stored -> P2pCacheSize.entries.firstOrNull { it.name == stored } }
             ?: P2pCacheSize.GB_2
+        torrServerEnabled = P2pSettingsStorage.loadTorrServerEnabled() ?: false
+        torrServerUrl = P2pSettingsStorage.loadTorrServerUrl() ?: ""
         publish()
     }
 
@@ -146,6 +171,8 @@ object P2pSettingsRepository {
             hideTorrentStats = hideTorrentStats,
             torrentProfile = torrentProfile,
             cacheSize = cacheSize,
+            torrServerEnabled = torrServerEnabled,
+            torrServerUrl = torrServerUrl,
         )
     }
 }
@@ -161,6 +188,10 @@ internal expect object P2pSettingsStorage {
     fun saveTorrentProfile(profile: String)
     fun loadCacheSize(): String?
     fun saveCacheSize(size: String)
+    fun loadTorrServerEnabled(): Boolean?
+    fun saveTorrServerEnabled(enabled: Boolean)
+    fun loadTorrServerUrl(): String?
+    fun saveTorrServerUrl(url: String)
 }
 
 data class P2pStreamRequest(

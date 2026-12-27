@@ -9,6 +9,8 @@ internal actual object P2pSettingsStorage {
     private const val hideTorrentStatsKey = "hide_torrent_stats"
     private const val torrentProfileKey = "torrent_profile"
     private const val cacheSizeKey = "cache_size"
+    private const val torrServerEnabledKey = "torrserver_enabled"
+    private const val torrServerUrlKey = "torrserver_url"
 
     actual fun loadP2pEnabled(): Boolean? =
         loadBoolean(p2pEnabledKey)
@@ -41,6 +43,19 @@ internal actual object P2pSettingsStorage {
 
     actual fun saveCacheSize(size: String) {
         saveString(cacheSizeKey, size)
+    }
+
+    actual fun loadTorrServerEnabled(): Boolean? =
+        loadBoolean(torrServerEnabledKey)
+
+    actual fun saveTorrServerEnabled(enabled: Boolean) {
+        saveBoolean(torrServerEnabledKey, enabled)
+    }
+
+    actual fun loadTorrServerUrl(): String? = loadString(torrServerUrlKey)
+
+    actual fun saveTorrServerUrl(url: String) {
+        saveString(torrServerUrlKey, url)
     }
 
     private fun loadBoolean(keyBase: String): Boolean? {
