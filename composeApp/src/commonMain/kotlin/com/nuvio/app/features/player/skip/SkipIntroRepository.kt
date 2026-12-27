@@ -38,8 +38,12 @@ object SkipIntroRepository {
         ) ?: return emptyList()
         val cacheKey = "movie:$imdbId"
         cache[cacheKey]?.let { return it }
-        val data = SkipIntroApi.getIntroDbMovieSegments(imdbId) ?: return emptyList()
-        return data.movieSkipIntervals().also { cache[cacheKey] = it }
+        val lookup = SkipIntroApi.getIntroDbMovieSegments(imdbId)
+        // A failed request is not "this movie has no segments": leave it uncached so the
+        // next play retries instead of serving the failure until the app restarts (#3162).
+        if (!lookup.completed) return emptyList()
+        val intervals = lookup.value?.movieSkipIntervals().orEmpty()
+        return intervals.also { cache[cacheKey] = it }
     }
 
     suspend fun getSkipIntervals(
@@ -70,45 +74,58 @@ object SkipIntroRepository {
         )
 
         val introDbDeferred = async {
-            if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode) else emptyList()
+            if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode)
+            else SkipProviderResult(emptyList(), completed = true)
         }
         // Resolve IMDB -> season-specific MAL/AniList via Simkl full_anime_seasons.
         // Kept as a deferred so it runs alongside IntroDB: the fork returns early when IntroDB
         // already has an opening, and cancels this lookup instead of waiting for it.
-        val simklIdsDeferred = async { SimklIdResolver.resolveIdsForImdbEpisode(imdbId, season, episode) }
+        val simklIdsDeferred = async {
+            SimklIdResolver.resolveIdsForImdbEpisodeOutcome(imdbId, season, episode)
+        }
 
-        val introDb = introDbDeferred.await()
+        val introDbResult = introDbDeferred.await()
+        val introDb = introDbResult.intervals
         if (introDb.hasOpeningSegment()) {
             simklIdsDeferred.cancel()
             InAppLogger.info(
                 "Player/SkipIntro",
                 "skip lookup fast result imdb=$imdbId s=$season e=$episode count=${introDb.size} provider=introdb",
             )
+            // An opening segment only exists when the IntroDB request completed.
             cache[cacheKey] = introDb
             return@coroutineScope introDb
         }
 
-        val simklIds = simklIdsDeferred.await()
+        val simklOutcome = simklIdsDeferred.await()
+        val simklIds = simklOutcome.value
         val malId = simklIds?.mal
         val anilistId = simklIds?.anilist
 
         // Remap the TVDB episode number to the anime-entry-local episode number.
+        var mappingCompleted = true
         val animeEpisode = if (simklIds != null) {
-            val mapping = SimklIdResolver.getEpisodeMapping(simklIds.simklId, simklIds.type)
-            mapping.firstOrNull { it.tvdbSeason == season && it.tvdbEpisode == episode }
+            val mappingOutcome = SimklIdResolver.getEpisodeMappingOutcome(simklIds.simklId, simklIds.type)
+            mappingCompleted = mappingOutcome.completed
+            mappingOutcome.value.orEmpty()
+                .firstOrNull { it.tvdbSeason == season && it.tvdbEpisode == episode }
                 ?.animeEpisode
                 ?: episode
         } else episode
 
         val aniSkipDeferred = async {
-            if (malId != null) fetchFromAniSkip(malId, animeEpisode) else emptyList()
+            if (malId != null) fetchFromAniSkip(malId, animeEpisode)
+            else SkipProviderResult(emptyList(), completed = true)
         }
         val animeSkipDeferred = async {
-            if (anilistId != null) fetchFromAnimeSkip(anilistId, animeEpisode, season = null) else emptyList()
+            if (anilistId != null) fetchFromAnimeSkip(anilistId, animeEpisode, season = null)
+            else SkipProviderResult(emptyList(), completed = true)
         }
 
-        val animeSkip = animeSkipDeferred.await()
-        val aniSkip = aniSkipDeferred.await()
+        val animeSkipResult = animeSkipDeferred.await()
+        val aniSkipResult = aniSkipDeferred.await()
+        val animeSkip = animeSkipResult.intervals
+        val aniSkip = aniSkipResult.intervals
         return@coroutineScope mergeByPriority(
             introDb,
             aniSkip,
@@ -119,7 +136,23 @@ object SkipIntroRepository {
                 "skip lookup result imdb=$imdbId s=$season e=$episode count=${merged.size} " +
                     "introdb=${introDb.size} animeskip=${animeSkip.size} aniskip=${aniSkip.size}",
             )
-            cache[cacheKey] = merged
+            // Only a lookup whose every request completed may be cached; a partial one
+            // is served for this play and retried on the next (#3162).
+            if (skipLookupCacheable(
+                    introDbResult.completed,
+                    simklOutcome.completed,
+                    mappingCompleted,
+                    aniSkipResult.completed,
+                    animeSkipResult.completed,
+                )
+            ) {
+                cache[cacheKey] = merged
+            } else {
+                InAppLogger.debug(
+                    "Player/SkipIntro",
+                    "skip lookup not cached (incomplete) imdb=$imdbId s=$season e=$episode",
+                )
+            }
         }
     }
 
@@ -146,39 +179,59 @@ object SkipIntroRepository {
 
         val aniSkipDeferred = async { fetchFromAniSkip(malId, episode) }
 
-        val imdbIdDeferred = async {
-            try {
-                SkipIntroApi.resolveMalToImdb(malId)?.imdb
-            } catch (_: Exception) { null }
-        }
+        val imdbOutcomeDeferred = async { SkipIntroApi.resolveMalToImdb(malId) }
 
-        var introDb = emptyList<SkipInterval>()
-        var animeSkip = emptyList<SkipInterval>()
-        val imdbId = imdbIdDeferred.await()
+        var introDbResult = SkipProviderResult(emptyList(), completed = true)
+        var animeSkipResult = SkipProviderResult(emptyList(), completed = true)
+        var idResolutionCompleted = true
+        val imdbOutcome = imdbOutcomeDeferred.await()
+        idResolutionCompleted = idResolutionCompleted && imdbOutcome.completed
+        val imdbId = imdbOutcome.value?.imdb
         if (imdbId != null) {
-            val entries = resolveImdbEntries(imdbId)
+            val entriesOutcome = resolveImdbEntries(imdbId)
+            idResolutionCompleted = idResolutionCompleted && entriesOutcome.completed
+            val entries = entriesOutcome.value.orEmpty()
             val season = entries.indexOfFirst { it.myanimelist == malId.toIntOrNull() } + 1
             val introDbDeferred = async {
-                if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode) else emptyList()
+                if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode)
+                else SkipProviderResult(emptyList(), completed = true)
             }
             val animeSkipDeferred = async { fetchAnimeSkipForEntries(entries, season, episode) }
-            introDb = introDbDeferred.await()
-            animeSkip = animeSkipDeferred.await()
+            introDbResult = introDbDeferred.await()
+            animeSkipResult = animeSkipDeferred.await()
         } else {
-            val anilistId = try {
-                SkipIntroApi.resolveMalToAnilist(malId)?.anilist?.toString()
-            } catch (_: Exception) { null }
-            if (anilistId != null) animeSkip = fetchFromAnimeSkip(anilistId, episode, season = null)
+            // AniList fallback still runs when the IMDb resolve failed, so this play can
+            // get segments; idResolutionCompleted=false keeps the result uncached.
+            val anilistOutcome = SkipIntroApi.resolveMalToAnilist(malId)
+            idResolutionCompleted = idResolutionCompleted && anilistOutcome.completed
+            val anilistId = anilistOutcome.value?.anilist?.toString()
+            if (anilistId != null) animeSkipResult = fetchFromAnimeSkip(anilistId, episode, season = null)
         }
 
-        val aniSkip = aniSkipDeferred.await()
+        val aniSkipResult = aniSkipDeferred.await()
+        val introDb = introDbResult.intervals
+        val animeSkip = animeSkipResult.intervals
+        val aniSkip = aniSkipResult.intervals
         return@coroutineScope mergeByPriority(introDb, aniSkip, animeSkip).also { merged ->
             InAppLogger.info(
                 "Player/SkipIntro",
                 "skip lookup result mal=$malId e=$episode count=${merged.size} " +
                     "introdb=${introDb.size} animeskip=${animeSkip.size} aniskip=${aniSkip.size}",
             )
-            cache[cacheKey] = merged
+            if (skipLookupCacheable(
+                    idResolutionCompleted,
+                    introDbResult.completed,
+                    aniSkipResult.completed,
+                    animeSkipResult.completed,
+                )
+            ) {
+                cache[cacheKey] = merged
+            } else {
+                InAppLogger.debug(
+                    "Player/SkipIntro",
+                    "skip lookup not cached (incomplete) mal=$malId e=$episode",
+                )
+            }
         }
     }
 
@@ -203,47 +256,66 @@ object SkipIntroRepository {
         }
         InAppLogger.info("Player/SkipIntro", "skip lookup kitsu=$kitsuId e=$episode")
 
-        val malIdDeferred = async {
-            try {
-                SkipIntroApi.resolveKitsuToMal(kitsuId)?.myanimelist?.toString()
-            } catch (_: Exception) { null }
-        }
-        val imdbIdDeferred = async {
-            try {
-                SkipIntroApi.resolveKitsuToImdb(kitsuId)?.imdb
-            } catch (_: Exception) { null }
-        }
+        val malOutcomeDeferred = async { SkipIntroApi.resolveKitsuToMal(kitsuId) }
+        val imdbOutcomeDeferred = async { SkipIntroApi.resolveKitsuToImdb(kitsuId) }
         val aniSkipDeferred = async {
-            malIdDeferred.await()?.let { fetchFromAniSkip(it, episode) } ?: emptyList()
+            val malOutcome = malOutcomeDeferred.await()
+            val malId = malOutcome.value?.myanimelist?.toString()
+            if (malId != null) fetchFromAniSkip(malId, episode)
+            // No MAL id because the resolve failed: AniSkip never ran, so this lookup
+            // is incomplete even though the provider itself did not fail.
+            else SkipProviderResult(emptyList(), completed = malOutcome.completed)
         }
 
-        var introDb = emptyList<SkipInterval>()
-        var animeSkip = emptyList<SkipInterval>()
-        val imdbId = imdbIdDeferred.await()
+        var introDbResult = SkipProviderResult(emptyList(), completed = true)
+        var animeSkipResult = SkipProviderResult(emptyList(), completed = true)
+        var idResolutionCompleted = true
+        val imdbOutcome = imdbOutcomeDeferred.await()
+        idResolutionCompleted = idResolutionCompleted && imdbOutcome.completed
+        val imdbId = imdbOutcome.value?.imdb
         if (imdbId != null) {
-            val entries = resolveImdbEntries(imdbId)
+            val entriesOutcome = resolveImdbEntries(imdbId)
+            idResolutionCompleted = idResolutionCompleted && entriesOutcome.completed
+            val entries = entriesOutcome.value.orEmpty()
             val season = entries.indexOfFirst { it.kitsu == kitsuId.toIntOrNull() } + 1
             val introDbDeferred = async {
-                if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode) else emptyList()
+                if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode)
+                else SkipProviderResult(emptyList(), completed = true)
             }
             val animeSkipDeferred = async { fetchAnimeSkipForEntries(entries, season, episode) }
-            introDb = introDbDeferred.await()
-            animeSkip = animeSkipDeferred.await()
+            introDbResult = introDbDeferred.await()
+            animeSkipResult = animeSkipDeferred.await()
         } else {
-            val anilistId = try {
-                SkipIntroApi.resolveKitsuToAnilist(kitsuId)?.anilist?.toString()
-            } catch (_: Exception) { null }
-            if (anilistId != null) animeSkip = fetchFromAnimeSkip(anilistId, episode, season = null)
+            val anilistOutcome = SkipIntroApi.resolveKitsuToAnilist(kitsuId)
+            idResolutionCompleted = idResolutionCompleted && anilistOutcome.completed
+            val anilistId = anilistOutcome.value?.anilist?.toString()
+            if (anilistId != null) animeSkipResult = fetchFromAnimeSkip(anilistId, episode, season = null)
         }
 
-        val aniSkip = aniSkipDeferred.await()
+        val aniSkipResult = aniSkipDeferred.await()
+        val introDb = introDbResult.intervals
+        val animeSkip = animeSkipResult.intervals
+        val aniSkip = aniSkipResult.intervals
         return@coroutineScope mergeByPriority(introDb, aniSkip, animeSkip).also { merged ->
             InAppLogger.info(
                 "Player/SkipIntro",
                 "skip lookup result kitsu=$kitsuId e=$episode count=${merged.size} " +
                     "introdb=${introDb.size} animeskip=${animeSkip.size} aniskip=${aniSkip.size}",
             )
-            cache[cacheKey] = merged
+            if (skipLookupCacheable(
+                    idResolutionCompleted,
+                    introDbResult.completed,
+                    aniSkipResult.completed,
+                    animeSkipResult.completed,
+                )
+            ) {
+                cache[cacheKey] = merged
+            } else {
+                InAppLogger.debug(
+                    "Player/SkipIntro",
+                    "skip lookup not cached (incomplete) kitsu=$kitsuId e=$episode",
+                )
+            }
         }
     }
 
@@ -287,34 +359,44 @@ object SkipIntroRepository {
         entries: List<ArmEntry>,
         season: Int,
         episode: Int
-    ): List<SkipInterval> {
+    ): SkipProviderResult {
         val seasonAnilistId = entries.getOrNull(season - 1)?.anilist?.toString()
         val fallbackAnilistId = entries.firstOrNull()?.anilist?.toString()
+        var completed = true
         for ((anilistId, seasonFilter) in listOfNotNull(
             seasonAnilistId?.let { it to null },
             if (fallbackAnilistId != null && fallbackAnilistId != seasonAnilistId) fallbackAnilistId to season else null
         )) {
             val result = fetchFromAnimeSkip(anilistId, episode, season = seasonFilter)
-            if (result.isNotEmpty()) return result
+            completed = completed && result.completed
+            if (result.intervals.isNotEmpty()) {
+                return SkipProviderResult(result.intervals, completed = completed)
+            }
         }
-        return emptyList()
+        return SkipProviderResult(emptyList(), completed = completed)
     }
-    private suspend fun fetchFromIntroDb(imdbId: String, season: Int, episode: Int): List<SkipInterval> {
-        return withSkipProviderTimeout("IntroDB", INTRO_DB_TIMEOUT_MS, emptyList()) {
+    private suspend fun fetchFromIntroDb(
+        imdbId: String,
+        season: Int,
+        episode: Int,
+    ): SkipProviderResult {
+        val incomplete = SkipProviderResult(emptyList(), completed = false)
+        return withSkipProviderTimeout("IntroDB", INTRO_DB_TIMEOUT_MS, incomplete) {
             try {
                 InAppLogger.debug("Player/SkipIntro", "IntroDB fetch imdb=$imdbId s=$season e=$episode")
-                val data = SkipIntroApi.getIntroDbSegments(imdbId, season, episode)
+                val lookup = SkipIntroApi.getIntroDbSegments(imdbId, season, episode)
+                val data = lookup.value
                 if (data == null) {
                     InAppLogger.debug("Player/SkipIntro", "IntroDB empty imdb=$imdbId s=$season e=$episode")
-                    emptyList()
+                    SkipProviderResult(emptyList(), completed = lookup.completed)
                 } else {
-                    listOfNotNull(
+                    val intervals = listOfNotNull(
                         data.intro.toSkipIntervalOrNull("intro"),
                         data.recap.toSkipIntervalOrNull("recap"),
                         data.outro.toSkipIntervalOrNull("outro"),
-                    ).also { result ->
-                        InAppLogger.debug("Player/SkipIntro", "IntroDB result imdb=$imdbId s=$season e=$episode count=${result.size}")
-                    }
+                    )
+                    InAppLogger.debug("Player/SkipIntro", "IntroDB result imdb=$imdbId s=$season e=$episode count=${intervals.size}")
+                    SkipProviderResult(intervals, completed = lookup.completed)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -323,7 +405,7 @@ object SkipIntroRepository {
                     "Player/SkipIntro",
                     "IntroDB failed imdb=$imdbId s=$season e=$episode error=${InAppLogger.throwableSummary(error)}",
                 )
-                emptyList()
+                incomplete
             }
         }
     }
@@ -336,31 +418,34 @@ object SkipIntroRepository {
         return SkipInterval(startTime = start, endTime = end, type = type, provider = "introdb")
     }
 
-    private suspend fun fetchFromAniSkip(malId: String, episode: Int): List<SkipInterval> {
-        return withSkipProviderTimeout("AniSkip", ANISKIP_TIMEOUT_MS, emptyList()) {
+    private suspend fun fetchFromAniSkip(malId: String, episode: Int): SkipProviderResult {
+        val incomplete = SkipProviderResult(emptyList(), completed = false)
+        return withSkipProviderTimeout("AniSkip", ANISKIP_TIMEOUT_MS, incomplete) {
             try {
                 InAppLogger.debug("Player/SkipIntro", "AniSkip fetch mal=$malId e=$episode")
-                val response = SkipIntroApi.getAniSkipTimes(malId, episode)
+                val lookup = SkipIntroApi.getAniSkipTimes(malId, episode)
+                val response = lookup.value
                 when {
+                    // Includes AniSkip's 404: completed, with no skip times for this episode.
                     response == null -> {
                         InAppLogger.debug("Player/SkipIntro", "AniSkip empty mal=$malId e=$episode")
-                        emptyList()
+                        SkipProviderResult(emptyList(), completed = lookup.completed)
                     }
                     !response.found -> {
                         InAppLogger.debug("Player/SkipIntro", "AniSkip not found mal=$malId e=$episode")
-                        emptyList()
+                        SkipProviderResult(emptyList(), completed = lookup.completed)
                     }
                     else -> {
-                        response.results?.map { result ->
+                        val intervals = response.results?.map { result ->
                             SkipInterval(
                                 startTime = result.interval.startTime,
                                 endTime = result.interval.endTime,
                                 type = result.skipType,
                                 provider = "aniskip",
                             )
-                        }?.also { result ->
-                            InAppLogger.debug("Player/SkipIntro", "AniSkip result mal=$malId e=$episode count=${result.size}")
-                        } ?: emptyList()
+                        }.orEmpty()
+                        InAppLogger.debug("Player/SkipIntro", "AniSkip result mal=$malId e=$episode count=${intervals.size}")
+                        SkipProviderResult(intervals, completed = lookup.completed)
                     }
                 }
             } catch (error: CancellationException) {
@@ -370,36 +455,54 @@ object SkipIntroRepository {
                     "Player/SkipIntro",
                     "AniSkip failed mal=$malId e=$episode error=${InAppLogger.throwableSummary(error)}",
                 )
-                emptyList()
+                incomplete
             }
         }
     }
 
-    private suspend fun fetchFromAnimeSkip(anilistId: String, episode: Int, season: Int?): List<SkipInterval> {
+    private suspend fun fetchFromAnimeSkip(
+        anilistId: String,
+        episode: Int,
+        season: Int?,
+    ): SkipProviderResult {
         val settings = PlayerSettingsRepository.uiState.value
         val clientId = settings.animeSkipClientId.trim()
+        // Disabled / unconfigured is a settings state, not a failed request: it does not
+        // block caching the other providers' completed result.
         if (clientId.isBlank()) {
             InAppLogger.debug("Player/SkipIntro", "AnimeSkip skipped: client id missing anilist=$anilistId e=$episode")
-            return emptyList()
+            return SkipProviderResult(emptyList(), completed = true)
         }
         if (!settings.animeSkipEnabled) {
             InAppLogger.debug("Player/SkipIntro", "AnimeSkip disabled anilist=$anilistId e=$episode")
-            return emptyList()
+            return SkipProviderResult(emptyList(), completed = true)
         }
 
-        return withSkipProviderTimeout("AnimeSkip", ANIME_SKIP_TIMEOUT_MS, emptyList()) {
+        val incomplete = SkipProviderResult(emptyList(), completed = false)
+        return withSkipProviderTimeout("AnimeSkip", ANIME_SKIP_TIMEOUT_MS, incomplete) {
             try {
                 InAppLogger.debug("Player/SkipIntro", "AnimeSkip fetch anilist=$anilistId e=$episode season=${season ?: 0}")
-                val showIds = resolveAnimeSkipShowIds(anilistId, clientId)
+                val showIdsOutcome = resolveAnimeSkipShowIds(anilistId, clientId)
+                val showIds = showIdsOutcome.value.orEmpty()
                 if (showIds.isEmpty()) {
                     InAppLogger.debug("Player/SkipIntro", "AnimeSkip show id not found anilist=$anilistId")
-                    return@withSkipProviderTimeout emptyList()
+                    return@withSkipProviderTimeout SkipProviderResult(
+                        emptyList(),
+                        completed = showIdsOutcome.completed,
+                    )
                 }
 
+                var completed = showIdsOutcome.completed
                 for (showId in showIds) {
                     val query = "{ findEpisodesByShowId(showId: \"$showId\") { season number baseDuration timestamps { at type { name } } } }"
-                    val response = SkipIntroApi.queryAnimeSkip(clientId, query) ?: continue
-                    val episodes = response.data?.findEpisodesByShowId ?: continue
+                    val lookup = SkipIntroApi.queryAnimeSkip(clientId, query)
+                    completed = completed && lookup.completed
+                    val episodes = lookup.value?.data?.findEpisodesByShowId
+                    if (episodes == null) {
+                        // A GraphQL error body has no data field: not a real empty answer.
+                        completed = false
+                        continue
+                    }
 
                     val result = episodes
                         .filter { ep ->
@@ -412,11 +515,11 @@ object SkipIntroRepository {
                             "Player/SkipIntro",
                             "AnimeSkip result anilist=$anilistId showId=$showId e=$episode count=${result.size}",
                         )
-                        return@withSkipProviderTimeout result
+                        return@withSkipProviderTimeout SkipProviderResult(result, completed = completed)
                     }
                 }
                 InAppLogger.debug("Player/SkipIntro", "AnimeSkip empty anilist=$anilistId e=$episode")
-                emptyList()
+                SkipProviderResult(emptyList(), completed = completed)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -424,25 +527,36 @@ object SkipIntroRepository {
                     "Player/SkipIntro",
                     "AnimeSkip failed anilist=$anilistId e=$episode error=${InAppLogger.throwableSummary(error)}",
                 )
-                emptyList()
+                incomplete
             }
         }
     }
 
-    private suspend fun resolveAnimeSkipShowIds(anilistId: String, clientId: String): List<String> {
+    private suspend fun resolveAnimeSkipShowIds(
+        anilistId: String,
+        clientId: String,
+    ): SkipLookup<List<String>> {
         animeSkipShowIdCache[anilistId]?.let { cached ->
             InAppLogger.debug("Player/SkipIntro", "AnimeSkip show id cache hit anilist=$anilistId value=$cached")
-            return if (cached == NO_ID) emptyList() else listOf(cached)
+            return SkipLookup(
+                if (cached == NO_ID) emptyList() else listOf(cached),
+                completed = true,
+            )
         }
         val query = "{ findShowsByExternalId(service: ANILIST, serviceId: \"$anilistId\") { id } }"
-        val showIds = withSkipProviderTimeout(
+        val outcome = withSkipProviderTimeout(
             provider = "AnimeSkip show resolve",
             timeoutMs = ANIME_SKIP_SHOW_LOOKUP_TIMEOUT_MS,
-            fallback = emptyList(),
+            fallback = SkipLookup<List<String>>(null, completed = false),
         ) {
             try {
-                SkipIntroApi.queryAnimeSkip(clientId, query)
-                    ?.data?.findShowsByExternalId?.map { it.id } ?: emptyList()
+                val lookup = SkipIntroApi.queryAnimeSkip(clientId, query)
+                val shows = lookup.value?.data?.findShowsByExternalId
+                if (shows == null) {
+                    SkipLookup(null, completed = false)
+                } else {
+                    SkipLookup(shows.map { it.id }, completed = lookup.completed)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -450,33 +564,44 @@ object SkipIntroRepository {
                     "Player/SkipIntro",
                     "AnimeSkip show id resolve failed anilist=$anilistId error=${InAppLogger.throwableSummary(error)}",
                 )
-                emptyList()
+                SkipLookup(null, completed = false)
             }
         }
 
-        if (showIds.size == 1) animeSkipShowIdCache[anilistId] = showIds[0]
-        else if (showIds.isEmpty()) animeSkipShowIdCache[anilistId] = NO_ID
-        return showIds
+        // Only a completed resolve may pin the show id (or its absence) in the cache;
+        // caching NO_ID after a failure would poison every later lookup (#3162).
+        val showIds = outcome.value.orEmpty()
+        if (outcome.completed) {
+            if (showIds.size == 1) animeSkipShowIdCache[anilistId] = showIds[0]
+            else if (showIds.isEmpty()) animeSkipShowIdCache[anilistId] = NO_ID
+        }
+        return outcome
     }
 
-    private suspend fun resolveImdbEntries(imdbId: String): List<ArmEntry> {
+    private suspend fun resolveImdbEntries(imdbId: String): SkipLookup<List<ArmEntry>> {
         imdbEntriesCache[imdbId]?.let { cached ->
             InAppLogger.debug("Player/SkipIntro", "ARM cache hit imdb=$imdbId entries=${cached.size}")
-            return cached
+            return SkipLookup(cached, completed = true)
         }
-        return withSkipProviderTimeout("ARM resolve", ARM_LOOKUP_TIMEOUT_MS, emptyList()) {
+        val outcome = withSkipProviderTimeout(
+            "ARM resolve",
+            ARM_LOOKUP_TIMEOUT_MS,
+            SkipLookup<List<ArmEntry>>(null, completed = false),
+        ) {
             try {
                 SkipIntroApi.resolveImdbToAll(imdbId)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 InAppLogger.warn("Player/SkipIntro", "ARM resolve failed imdb=$imdbId error=${InAppLogger.throwableSummary(error)}")
-                emptyList()
+                SkipLookup(null, completed = false)
             }
-        }.also { entries ->
-            InAppLogger.debug("Player/SkipIntro", "ARM resolve imdb=$imdbId entries=${entries.size}")
-            imdbEntriesCache[imdbId] = entries
         }
+        val entries = outcome.value.orEmpty()
+        InAppLogger.debug("Player/SkipIntro", "ARM resolve imdb=$imdbId entries=${entries.size}")
+        // A failed/timed-out resolve must not pin an empty entry list in the cache.
+        if (outcome.completed) imdbEntriesCache[imdbId] = entries
+        return outcome
     }
 
     suspend fun submitIntro(
@@ -621,3 +746,16 @@ internal fun segmentCategory(type: String): String? = when (type.lowercase()) {
     "recap" -> "recap"
     else -> null
 }
+
+/**
+ * One provider's answer plus whether its request(s) completed. [completed] is false on a
+ * network failure or timeout, so the merged lookup is served for this play but not cached
+ * as a real "no segments" answer (#3162).
+ */
+internal data class SkipProviderResult(
+    val intervals: List<SkipInterval>,
+    val completed: Boolean,
+)
+
+/** A merged skip lookup may only be cached when every request behind it completed. */
+internal fun skipLookupCacheable(vararg completed: Boolean): Boolean = completed.all { it }

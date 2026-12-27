@@ -3,6 +3,7 @@ package com.nuvio.app.features.player.skip
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.simkl.SIMKL_API_BASE_URL
 import com.nuvio.app.features.simkl.SimklConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -42,15 +43,27 @@ internal object SimklIdResolver {
         return "client_id=$clientId&app-name=$appName&app-version=1.0"
     }
 
-    suspend fun resolveIds(source: String, id: String, contentTypeHint: String? = null): ResolvedIds? {
+    suspend fun resolveIds(source: String, id: String, contentTypeHint: String? = null): ResolvedIds? =
+        resolveIdsOutcome(source, id, contentTypeHint).value
+
+    /**
+     * Same lookup as [resolveIds], but reports whether every request completed, so a caller
+     * caching a merged result does not store a network failure as "no anime ids" (#3162).
+     * A completed lookup with a null value means Simkl answered and has no match.
+     */
+    suspend fun resolveIdsOutcome(
+        source: String,
+        id: String,
+        contentTypeHint: String? = null,
+    ): SkipLookup<ResolvedIds> {
         val cacheKey = if (contentTypeHint != null) "$source:$id:$contentTypeHint" else "$source:$id"
-        idsCache[cacheKey]?.let { return it }
-        if (SimklConfig.CLIENT_ID.isBlank()) return null
+        idsCache[cacheKey]?.let { return SkipLookup(it, completed = true) }
+        if (SimklConfig.CLIENT_ID.isBlank()) return SkipLookup(null, completed = true)
 
         return try {
             val searchText = httpGetText("$SIMKL_API_BASE_URL/search/id?$source=$id&${commonParams()}")
             val results = json.parseToJsonElement(searchText).jsonArray
-            if (results.isEmpty()) return null
+            if (results.isEmpty()) return SkipLookup(null, completed = true)
 
             val matchedResult = if (contentTypeHint != null) {
                 val expectedTypes = when (contentTypeHint.lowercase()) {
@@ -67,7 +80,8 @@ internal object SimklIdResolver {
                 results[0]
             }
 
-            val simklId = matchedResult.jsonObject["ids"]?.jsonObject?.get("simkl")?.jsonPrimitive?.long ?: return null
+            val simklId = matchedResult.jsonObject["ids"]?.jsonObject?.get("simkl")?.jsonPrimitive?.long
+                ?: return SkipLookup(null, completed = true)
 
             val type = matchedResult.jsonObject["type"]?.jsonPrimitive?.content ?: "anime"
             val mediaType = when (type) {
@@ -89,14 +103,23 @@ internal object SimklIdResolver {
                 imdb = ids?.get("imdb")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
                 tvdbSeason = details["season"]?.jsonPrimitive?.int?.takeIf { it > 0 }
             ).also { idsCache[cacheKey] = it }
+                .let { SkipLookup(it, completed = true) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
-            null
+            SkipLookup(null, completed = false)
         }
     }
 
-    suspend fun getEpisodeMapping(simklId: Long, type: String = "anime"): List<EpisodeMapping> {
-        episodeCache[simklId]?.let { return it }
-        if (SimklConfig.CLIENT_ID.isBlank()) return emptyList()
+    suspend fun getEpisodeMapping(simklId: Long, type: String = "anime"): List<EpisodeMapping> =
+        getEpisodeMappingOutcome(simklId, type).value.orEmpty()
+
+    suspend fun getEpisodeMappingOutcome(
+        simklId: Long,
+        type: String = "anime",
+    ): SkipLookup<List<EpisodeMapping>> {
+        episodeCache[simklId]?.let { return SkipLookup(it, completed = true) }
+        if (SimklConfig.CLIENT_ID.isBlank()) return SkipLookup(emptyList(), completed = true)
 
         return try {
             val text = httpGetText("$SIMKL_API_BASE_URL/$type/episodes/$simklId?${commonParams()}")
@@ -113,8 +136,11 @@ internal object SimklIdResolver {
                 }
             }
             mapping.also { episodeCache[simklId] = it }
+                .let { SkipLookup(it, completed = true) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
-            emptyList()
+            SkipLookup(null, completed = false)
         }
     }
 
@@ -132,28 +158,47 @@ internal object SimklIdResolver {
         imdbId: String,
         season: Int,
         episode: Int
-    ): ResolvedIds? {
-        val base = resolveIds("imdb", imdbId) ?: return null
-        if (base.type != "anime") return base
+    ): ResolvedIds? = resolveIdsForImdbEpisodeOutcome(imdbId, season, episode).value
+
+    suspend fun resolveIdsForImdbEpisodeOutcome(
+        imdbId: String,
+        season: Int,
+        episode: Int
+    ): SkipLookup<ResolvedIds> {
+        val baseOutcome = resolveIdsOutcome("imdb", imdbId)
+        val base = baseOutcome.value ?: return baseOutcome
+        if (base.type != "anime") return SkipLookup(base, completed = true)
 
         // If the parent entry already owns this season, no sibling lookup needed.
         val baseSeason = base.tvdbSeason
-        if (baseSeason != null && baseSeason == season) return base
+        if (baseSeason != null && baseSeason == season) return SkipLookup(base, completed = true)
 
         // Fetch the parent with full_anime_seasons to discover per-season entries.
-        val seasonSimklId = resolveSeasonSimklId(base.simklId, base.type, season)
+        val seasonOutcome = resolveSeasonSimklId(base.simklId, base.type, season)
+        val seasonSimklId = seasonOutcome.value
         if (seasonSimklId != null && seasonSimklId != base.simklId) {
-            val siblingIds = resolveIdsBySimklId(seasonSimklId, base.type)
-            if (siblingIds != null) return siblingIds
+            val siblingOutcome = resolveIdsBySimklId(seasonSimklId, base.type)
+            val siblingIds = siblingOutcome.value
+            if (siblingIds != null) return SkipLookup(siblingIds, completed = siblingOutcome.completed)
+            // Sibling lookup failed: fall back to the parent ids for this play, but the
+            // lookup is incomplete, so the merged result must not be cached.
+            return SkipLookup(base, completed = false)
         }
 
-        return base
+        return SkipLookup(base, completed = seasonOutcome.completed)
     }
 
-    private suspend fun resolveSeasonSimklId(parentSimklId: Long, type: String, tvdbSeason: Int): Long? {
+    private suspend fun resolveSeasonSimklId(
+        parentSimklId: Long,
+        type: String,
+        tvdbSeason: Int,
+    ): SkipLookup<Long> {
         val cacheKey = "anime_seasons:$parentSimklId"
         animeSeasonCache[cacheKey]?.let { seasons ->
-            return seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId
+            return SkipLookup(
+                seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId,
+                completed = true,
+            )
         }
 
         return try {
@@ -161,7 +206,8 @@ internal object SimklIdResolver {
                 "$SIMKL_API_BASE_URL/$type/$parentSimklId?extended=full_anime_seasons&${commonParams()}"
             )
             val details = json.parseToJsonElement(text).jsonObject
-            val seasonsArray = details["mapped_tvdb_seasons"]?.jsonArray ?: return null
+            val seasonsArray = details["mapped_tvdb_seasons"]?.jsonArray
+                ?: return SkipLookup(null, completed = true)
 
             val seasons = mutableListOf<AnimeSeasonEntry>()
             for (entry in seasonsArray) {
@@ -171,15 +217,20 @@ internal object SimklIdResolver {
                 seasons.add(AnimeSeasonEntry(simklId, mappedSeason))
             }
             animeSeasonCache[cacheKey] = seasons
-            seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId
+            SkipLookup(
+                seasons.firstOrNull { it.tvdbSeason == tvdbSeason }?.simklId,
+                completed = true,
+            )
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
-            null
+            SkipLookup(null, completed = false)
         }
     }
 
-    private suspend fun resolveIdsBySimklId(simklId: Long, type: String): ResolvedIds? {
+    private suspend fun resolveIdsBySimklId(simklId: Long, type: String): SkipLookup<ResolvedIds> {
         val cacheKey = "simkl:$simklId"
-        idsCache[cacheKey]?.let { return it }
+        idsCache[cacheKey]?.let { return SkipLookup(it, completed = true) }
 
         return try {
             val text = httpGetText("$SIMKL_API_BASE_URL/$type/$simklId?extended=full&${commonParams()}")
@@ -195,8 +246,11 @@ internal object SimklIdResolver {
                 imdb = ids?.get("imdb")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
                 tvdbSeason = details["season"]?.jsonPrimitive?.int?.takeIf { it > 0 }
             ).also { idsCache[cacheKey] = it }
+                .let { SkipLookup(it, completed = true) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
-            null
+            SkipLookup(null, completed = false)
         }
     }
 
