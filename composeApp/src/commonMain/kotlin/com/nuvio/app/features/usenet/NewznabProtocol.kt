@@ -59,7 +59,10 @@ internal data class UsenetRelease(
     val publishedAt: Long = 0,
     val indexerId: String = "",
     val indexerName: String = "",
+    /** The indexer says the archive is passworded for sure (Newznab password 2/10/true/yes). */
     val passworded: Boolean = false,
+    /** The indexer only says it might be (password 1, "possibly" in nZEDb): listed as usual. */
+    val passwordPossible: Boolean = false,
     /** The catalog IDs the indexer reported for the release; null when it reported none, or several. */
     val imdbId: Long? = null,
     val tmdbId: Long? = null,
@@ -254,7 +257,10 @@ internal object NewznabProtocol {
             UsenetRelease(title, url,
                 (attributes["size"]?.lastOrNull()?.toLongOrNull() ?: enclosure?.attribute("length")?.toLongOrNull() ?: 0).coerceAtLeast(0),
                 published, indexer.id, indexer.name,
-                passworded = attributes["password"]?.lastOrNull()?.lowercase() in setOf("1", "2", "true", "yes"),
+                // nZEDb's passwordstatus: 0 none, 1 possibly, 2 probably not viable, 10 passworded.
+                // Only a sure one counts as passworded; 1 alone must not hide a release.
+                passworded = attributes["password"]?.lastOrNull()?.trim()?.lowercase() in setOf("2", "10", "true", "yes"),
+                passwordPossible = attributes["password"]?.lastOrNull()?.trim() == "1",
                 imdbId = catalogId("imdb"), tmdbId = catalogId("tmdb"), tvdbId = catalogId("tvdb"),
                 audioLanguages = NewznabLanguages.parse(attributes["language"].orEmpty()),
                 subtitleLanguages = NewznabLanguages.parse(attributes["subs"].orEmpty()),
@@ -786,7 +792,7 @@ internal object NewznabProtocol {
         val priority = config.indexers.associate { it.id to it.priority }
         val preferences = UsenetResultOrder(config, seasonEpisodes)
         val filtered = releases.filter {
-            if (it.passworded) return@filter false
+            if (it.passworded && !config.showPasswordedReleases) return@filter false
             // An included value keeps a release whatever the other filters say; a required or excluded one decides first.
             if (preferences.includes(it)) return@filter true
             if (!preferences.allows(it)) return@filter false
@@ -809,8 +815,9 @@ internal object NewznabProtocol {
                     mediaType = if (series) "series" else "movie"), release.nzbUrl,
                     reliability = rank(release), indexerOrder = priority[release.indexerId] ?: Int.MAX_VALUE)
             }
-            return StreamRankingEngines.get(profile).rank(candidates, now, preferences.comparator).take(config.resultLimit)
-                .map { it.candidate.value }
+            // Passworded releases are manual-only: they list after every other release.
+            return StreamRankingEngines.get(profile).rank(candidates, now, preferences.comparator)
+                .map { it.candidate.value }.sortedBy { it.passworded }.take(config.resultLimit)
         }
         fun shownSize(release: UsenetRelease) = StreamRankingEngine.sizeAsShown(release.episodeSize(seasonEpisodes))
         val primary = when (config.sort) {
@@ -827,7 +834,7 @@ internal object NewznabProtocol {
         return filtered.sortedWith(compareBy(rank).then(preferences.comparator?.then(primary) ?: primary)
             .thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
-            .distinctBy { it.nzbUrl }.take(config.resultLimit)
+            .distinctBy { it.nzbUrl }.sortedBy { it.passworded }.take(config.resultLimit)
     }
 
     private fun document(xml: String): UsenetXmlElement {

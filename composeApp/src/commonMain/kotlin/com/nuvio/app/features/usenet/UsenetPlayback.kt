@@ -11,6 +11,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.usenet_error_damaged_parts
 import nuvio.composeapp.generated.resources.usenet_error_empty_release
 import nuvio.composeapp.generated.resources.usenet_error_missing_parts
+import nuvio.composeapp.generated.resources.usenet_error_password
 import nuvio.composeapp.generated.resources.usenet_error_provider_login
 import nuvio.composeapp.generated.resources.usenet_error_provider_quota
 import nuvio.composeapp.generated.resources.usenet_failed
@@ -109,7 +110,7 @@ object UsenetPlayback {
      */
     fun prefetchFirst(owner: Any, streams: List<StreamItem>, season: Int?, episode: Int?) {
         if (!UsenetRepository.isSupported || !UsenetRepository.engineSettings().prefetchResults) return
-        val first = streams.firstOrNull { it.needsUsenetPreparation && !isMarkedUnavailable(it) } ?: return
+        val first = streams.firstOrNull { it.needsUsenetPreparation && !isMarkedUnavailable(it) && !isPassworded(it) } ?: return
         UsenetPlatform.prefetch(owner, first, season, episode, ProfileRepository.activeProfileId)
     }
 
@@ -231,6 +232,10 @@ object UsenetPlayback {
     fun isMarkedUnavailable(stream: StreamItem): Boolean =
         stream.isUsenet && stream.badges.any { it.name == USENET_BADGE_UNAVAILABLE && it.isLabelBadge() }
 
+    /** A release the indexer says is passworded: shown only when asked for, and manual-only. */
+    fun isPassworded(stream: StreamItem): Boolean =
+        stream.isUsenet && stream.badges.any { it.name == USENET_BADGE_PASSWORD && it.isLabelBadge() }
+
     /** The failure kind the engine sent with a stream response (X-Usenet-Failure), if any. */
     fun failureKind(responseHeaders: Map<*, List<String>?>): String? =
         responseHeaders.entries.firstOrNull { (it.key as? String)?.equals("X-Usenet-Failure", ignoreCase = true) == true }
@@ -244,6 +249,12 @@ object UsenetPlayback {
         if (error is UsenetFallbackExhaustedException) return error.message.orEmpty()
         val failure = (error as? UsenetPlaybackException)?.failure
         failureExplanation(failure)?.let { return getString(it) }
+        // The engine opens a passworded archive only with the password the NZB itself carries;
+        // there is nowhere to type one, so say that plainly instead of the engine's wording.
+        val engineMessage = error.message.orEmpty()
+        if ("needs a password" in engineMessage || "does not open this" in engineMessage) {
+            return getString(Res.string.usenet_error_password)
+        }
         return getString(Res.string.usenet_failed, error.message.orEmpty().ifBlank { error::class.simpleName.orEmpty() })
     }
 

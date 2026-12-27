@@ -121,6 +121,8 @@
     <string name="usenet_exclude_low_quality">Excluir lançamentos CAM, telesync e screener</string>
     <string name="usenet_exclude_full_disc">Excluir discos Blu-ray e DVD completos</string>
     <string name="usenet_exclude_full_disc_description">Oculta lançamentos de disco inteiro. Um disco Blu-ray reproduz a partir do clipe principal; um disco DVD não reproduz. Remuxes de disco sempre aparecem.</string>
+    <string name="usenet_show_passworded">Mostrar releases com senha</string>
+    <string name="usenet_show_passworded_description">Desligado: releases que o indexador diz terem senha ficam ocultas. Ligado: aparecem por último, com selo, e só tocam quando você escolhe na mão. O player só abre quando o próprio NZB traz a senha; não há onde digitar uma.</string>
     <string name="usenet_indexer_fallback">Buscar prioridades menores apenas como alternativa</string>
     <string name="usenet_indexer_fallback_description">Desligado: todos os indexadores são buscados. Ativado: indexadores de prioridade menor só são buscados quando os maiores não encontram nada, o que economiza acessos de API.</string>
     <string name="usenet_hide_duplicates">Ocultar lançamentos repetidos</string>
@@ -244,6 +246,7 @@
     <string name="usenet_badge_unavailable">INDISPONÍVEL</string>
     <string name="usenet_badge_available">DISPONÍVEL</string>
     <string name="usenet_badge_season_pack">TEMPORADA</string>
+    <string name="usenet_badge_password">COM SENHA</string>
     <string name="usenet_badge_episode_failed">E%1$s FALHOU</string>
     <string name="usenet_badge_episode_played">E%1$s TOCADO</string>
     <string name="usenet_indexer_search_paused">%1$s: limite do indexador atingido, pausado até %2$s.</string>
@@ -254,6 +257,7 @@
     <string name="usenet_size_pack">%1$s (pacote inteiro)</string>
     <string name="usenet_opening">Abrindo stream Usenet…</string>
     <string name="usenet_failed">Não foi possível abrir o stream Usenet: %1$s</string>
+    <string name="usenet_error_password">Este release tem senha e o NZB dele não traz uma senha que abra o arquivo. Não há onde digitar uma, então tente outro release.</string>
     <string name="usenet_error_missing_parts">Este lançamento tem partes ausentes no seu provedor Usenet (upload removido ou incompleto). Tente outro lançamento.</string>
     <string name="usenet_error_damaged_parts">Partes deste lançamento estão danificadas no seu provedor Usenet, ou empacotadas de um jeito que não permite transmissão. Tente outro lançamento.</string>
     <string name="usenet_error_provider_login">Seu provedor Usenet recusou o login. Verifique o usuário e a senha nas configurações do Usenet.</string>

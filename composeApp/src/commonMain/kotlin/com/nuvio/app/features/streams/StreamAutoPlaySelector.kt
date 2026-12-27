@@ -270,7 +270,7 @@ object StreamAutoPlaySelector {
         playableDirectUrl != null ||
             serverTarget != null ||
             // A release already found unplayable with these providers is never chosen automatically.
-            (isUsenet && UsenetRepository.isSupported && !UsenetPlayback.isMarkedUnavailable(this)) ||
+            (isUsenet && UsenetRepository.isSupported && !UsenetPlayback.isMarkedUnavailable(this) && !UsenetPlayback.isPassworded(this)) ||
             (
                 AppFeaturePolicy.p2pEnabled &&
                     needsLocalDebridResolve &&

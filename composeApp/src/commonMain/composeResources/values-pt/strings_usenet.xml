@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="usenet_show_passworded">Mostrar releases com palavra-passe</string>
+    <string name="usenet_show_passworded_description">Desligado: releases que o indexador diz terem palavra-passe ficam ocultas. Ligado: aparecem por último, com selo, e só reproduzem quando os escolhe manualmente. O leitor só abre quando o próprio NZB traz a palavra-passe; não há onde escrever uma.</string>
+    <string name="usenet_badge_password">COM PALAVRA-PASSE</string>
+    <string name="usenet_error_password">Este release tem palavra-passe e o NZB dele não traz uma que abra o ficheiro. Não há onde escrever uma, por isso tente outro release.</string>
+</resources>

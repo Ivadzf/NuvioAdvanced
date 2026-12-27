@@ -5,6 +5,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.usenet_badge_available
 import nuvio.composeapp.generated.resources.usenet_badge_episode_failed
 import nuvio.composeapp.generated.resources.usenet_badge_episode_played
+import nuvio.composeapp.generated.resources.usenet_badge_password
 import nuvio.composeapp.generated.resources.usenet_badge_season_pack
 import nuvio.composeapp.generated.resources.usenet_badge_unavailable
 import org.jetbrains.compose.resources.stringResource
@@ -18,6 +19,7 @@ fun usenetBadgeText(name: String): String = when (name) {
     USENET_BADGE_UNAVAILABLE -> stringResource(Res.string.usenet_badge_unavailable)
     USENET_BADGE_AVAILABLE -> stringResource(Res.string.usenet_badge_available)
     USENET_BADGE_SEASON_PACK -> stringResource(Res.string.usenet_badge_season_pack)
+    USENET_BADGE_PASSWORD -> stringResource(Res.string.usenet_badge_password)
     else -> USENET_SIBLING_BADGE.matchEntire(name)?.let { match ->
         val episode = match.groupValues[1]
         if (match.groupValues[2] == "FAILED") stringResource(Res.string.usenet_badge_episode_failed, episode)

@@ -121,6 +121,8 @@
     <string name="usenet_exclude_low_quality">Exclude CAM, telesync and screener releases</string>
     <string name="usenet_exclude_full_disc">Exclude full Blu-ray and DVD discs</string>
     <string name="usenet_exclude_full_disc_description">Hide whole disc releases. A Blu-ray disc plays from its feature clip; a DVD disc does not play. Remuxes of a disc always show.</string>
+    <string name="usenet_show_passworded">Show passworded releases</string>
+    <string name="usenet_show_passworded_description">Off: releases the indexer says are passworded are hidden. On: they list last, badged, and only play when you pick them yourself. The player opens one only when the NZB itself carries the password; there is nowhere to type one.</string>
     <string name="usenet_indexer_fallback">Search lower priorities only as fallback</string>
     <string name="usenet_indexer_fallback_description">Off: every indexer is searched. On: lower-priority indexers are only searched when the higher ones find nothing, which saves API hits.</string>
     <string name="usenet_hide_duplicates">Hide repeated releases</string>
@@ -244,6 +246,7 @@
     <string name="usenet_badge_unavailable">UNAVAILABLE</string>
     <string name="usenet_badge_available">AVAILABLE</string>
     <string name="usenet_badge_season_pack">SEASON PACK</string>
+    <string name="usenet_badge_password">PASSWORD</string>
     <string name="usenet_badge_episode_failed">E%1$s FAILED</string>
     <string name="usenet_badge_episode_played">E%1$s PLAYED</string>
     <string name="usenet_indexer_search_paused">%1$s: indexer limit reached, paused until %2$s.</string>
@@ -254,6 +257,7 @@
     <string name="usenet_size_pack">%1$s (whole pack)</string>
     <string name="usenet_opening">Opening Usenet stream…</string>
     <string name="usenet_failed">The Usenet stream could not be opened: %1$s</string>
+    <string name="usenet_error_password">This release is passworded and its NZB does not carry a password that opens it. There is nowhere to type one, so try a different release.</string>
     <string name="usenet_error_missing_parts">This release is missing parts on your Usenet provider (removed or incomplete upload). Try a different release.</string>
     <string name="usenet_error_damaged_parts">Parts of this release are damaged on your Usenet provider, or packed in a way that cannot be streamed. Try a different release.</string>
     <string name="usenet_error_provider_login">Your Usenet provider refused the login. Check the provider’s username and password in the Usenet settings.</string>

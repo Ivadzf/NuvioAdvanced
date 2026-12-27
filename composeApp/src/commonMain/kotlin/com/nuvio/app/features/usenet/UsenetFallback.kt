@@ -221,7 +221,9 @@ private val monotonicOrigin = TimeSource.Monotonic.markNow()
 
 private fun monotonicMs(): Long = monotonicOrigin.elapsedNow().inWholeMilliseconds
 
-private fun StreamItem.canAutoFallback(): Boolean = isUsenet && externalUrl.isNullOrBlank() && ytId.isNullOrBlank()
+private fun StreamItem.canAutoFallback(): Boolean = isUsenet && externalUrl.isNullOrBlank() && ytId.isNullOrBlank() &&
+    // A passworded release is manual-only: fallback never opens it on its own.
+    badges.none { it.name == USENET_BADGE_PASSWORD && it.isLabelBadge() }
 
 /** Presentation (addon, badges, title) must not turn a copy of a release into a new attempt. */
 private data class FallbackKey(

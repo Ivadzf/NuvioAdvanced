@@ -601,6 +601,7 @@ internal class BuiltInUsenetService(
                 videoSize = (episodeShare ?: size).takeIf { it > 0 },
             ),
             badges = listOfNotNull(
+                PASSWORD_BADGE.takeIf { passworded },
                 UNAVAILABLE_BADGE.takeIf { failed },
                 AVAILABLE_BADGE.takeIf { played && !failed },
                 sibling?.takeIf { !failed && !played }?.let(::siblingBadge),
@@ -787,6 +788,7 @@ internal class BuiltInUsenetService(
         private val UNAVAILABLE_BADGE = label(USENET_BADGE_UNAVAILABLE, "#6C757D")
         private val AVAILABLE_BADGE = label(USENET_BADGE_AVAILABLE, "#198754")
         private val SEASON_PACK_BADGE = label(USENET_BADGE_SEASON_PACK, "#6F42C1")
+        private val PASSWORD_BADGE = label(USENET_BADGE_PASSWORD, "#B02A37")
         private const val SIBLING_FAILED_COLOR = "#FD7E14"
         private const val SIBLING_PLAYED_COLOR = "#0AA2C0"
 
@@ -827,8 +829,10 @@ internal class BuiltInUsenetService(
                         other != null -> listOf(siblingBadge(other)) + others
                         else -> others
                     }
+                    // Passworded releases stay last however they last went: manual-only.
                     (if (badges == stream.badges) stream else stream.copy(badges = badges)) to
-                        outcomeRank(failed || other?.blank == true, good, availableFirst)
+                        if (others.any { it.name == USENET_BADGE_PASSWORD }) 3
+                        else outcomeRank(failed || other?.blank == true, good, availableFirst)
                 }
                 val streams = marked.sortedBy { it.second }.map { it.first }
                 if (streams == group.streams) group else group.copy(streams = streams)

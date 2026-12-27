@@ -190,7 +190,9 @@ class NewznabProtocolTest {
         assertNull(release.tmdbId)
         assertEquals(2000L, release.size)
         assertEquals(2160, release.resolution)
-        assertTrue(release.passworded)
+        // password 1 is only "possibly" (nZEDb): not confirmed, so not hidden or badged.
+        assertFalse(release.passworded)
+        assertTrue(release.passwordPossible)
         assertTrue(release.publishedAt > 0)
         assertEquals("https://indexer.test/get?id=1&apikey=secret", release.nzbUrl)
     }
@@ -322,6 +324,25 @@ class NewznabProtocolTest {
         assertEquals(listOf("Good.2160p", "Good.1080p"), sorted.map { it.title })
         assertEquals(sorted, NewznabProtocol.arrange(releases.reversed(), config, now))
         assertEquals("Good.1080p", NewznabProtocol.arrange(releases, config.copy(sort = UsenetSort.SMALLEST), now).first().title)
+    }
+
+    @Test fun `passworded releases hide by default and list last when shown`() {
+        val gb = 1L shl 30
+        val locked = UsenetRelease("Locked.2160p", "https://test/locked", 6 * gb, indexerId = "one", passworded = true)
+        val open = UsenetRelease("Open.720p", "https://test/open", 2 * gb, indexerId = "one")
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer))
+        assertEquals(listOf(open), NewznabProtocol.arrange(listOf(locked, open), config))
+        assertEquals(listOf(open, locked),
+            NewznabProtocol.arrange(listOf(locked, open), config.copy(showPasswordedReleases = true)))
+        // A sure password (2 or 10) parses as passworded; 0 and 1 do not.
+        fun parsed(value: String) = NewznabProtocol.releases(
+            "<rss><channel><item><title>Movie.2020.1080p</title>" +
+                "<enclosure type=\"application/x-nzb\" url=\"https://indexer.test/get?id=1\"/>" +
+                "<attr name=\"password\" value=\"$value\"/></item></channel></rss>", indexer).releases.single()
+        assertTrue(parsed("2").passworded)
+        assertTrue(parsed("10").passworded)
+        assertFalse(parsed("0").passworded)
+        assertFalse(parsed("1").passworded)
     }
 
     @Test fun `id search results whose name gives another year are another film`() {

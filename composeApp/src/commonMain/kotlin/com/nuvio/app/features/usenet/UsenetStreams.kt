@@ -24,6 +24,9 @@ const val USENET_BADGE_AVAILABLE = "AVAILABLE"
 /** On a release holding a whole season or several, whose size is not the episode's. */
 const val USENET_BADGE_SEASON_PACK = "SEASON PACK"
 
+/** On a release the indexer says is passworded; it only plays when chosen by hand. */
+const val USENET_BADGE_PASSWORD = "PASSWORD"
+
 /** "E02 FAILED" or "E02 PLAYED": how another episode of the same upload went. */
 internal val USENET_SIBLING_BADGE = Regex("E(\\d+) (FAILED|PLAYED)")
 
