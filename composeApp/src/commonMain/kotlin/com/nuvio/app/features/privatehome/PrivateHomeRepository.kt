@@ -106,9 +106,11 @@ internal object PrivateHomeRepository {
         }
     }
 
+    // transform por ultimo: lambda fora dos parenteses liga nele,
+    // nao no persistAfter.
     private fun update(
-        transform: (PrivateHomeState) -> PrivateHomeState,
         persistAfter: Boolean = true,
+        transform: (PrivateHomeState) -> PrivateHomeState,
     ) {
         ensureLoaded()
         val next = transform(_state.value)
@@ -237,11 +239,11 @@ internal object PrivateHomeRepository {
     fun requestEntry() {
         ensureLoaded()
         if (!_state.value.isActive) return
-        update({ it.copy(entryRequested = true) }, persistAfter = false)
+        update(persistAfter = false) { it.copy(entryRequested = true) }
     }
 
     fun consumeEntryRequest() {
-        update({ it.copy(entryRequested = false) }, persistAfter = false)
+        update(persistAfter = false) { it.copy(entryRequested = false) }
     }
 
     /**
@@ -320,10 +322,9 @@ internal object PrivateHomeRepository {
 
     /** Trava a sessao de novo sem desligar o cofre. */
     fun lockSession() {
-        update(
-            { it.copy(sessionUnlocked = false, entryRequested = false) },
-            persistAfter = false,
-        )
+        update(persistAfter = false) {
+            it.copy(sessionUnlocked = false, entryRequested = false)
+        }
     }
 
     /** Troca de conta: apaga PIN/config/cofre de todos os perfis. */
