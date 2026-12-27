@@ -393,7 +393,7 @@ private fun DnsProviderDialog(
     }
     var customDraft by rememberSaveable(customUrl) { mutableStateOf(customUrl) }
     var customInvalid by rememberSaveable { mutableStateOf(false) }
-    var testRunning by rememberSaveable { mutableStateOf(false) }
+    var testRunning by remember { mutableStateOf(false) }
     var testResultText by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -408,8 +408,11 @@ private fun DnsProviderDialog(
         testRunning = true
         testResultText = null
         scope.launch {
-            val result = DnsSettingsRepository.test(provider, url)
-            testRunning = false
+            val result = try {
+                DnsSettingsRepository.test(provider, url)
+            } finally {
+                testRunning = false
+            }
             testResultText = if (result.success) {
                 getString(
                     Res.string.settings_advanced_dns_test_ok,
@@ -502,6 +505,7 @@ private fun DnsProviderDialog(
             DialogButton(
                 text = stringResource(Res.string.settings_advanced_dns_test),
                 onClick = { runTest() },
+                loading = testRunning,
             )
             if (editingCustom) {
                 DialogButton(

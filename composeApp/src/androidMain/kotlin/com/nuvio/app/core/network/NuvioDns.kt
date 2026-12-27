@@ -29,7 +29,7 @@ internal object NuvioDns : Dns {
         cache.clear()
     }
 
-    private val lastFallbackNoticeMs = java.util.concurrent.atomic.AtomicLong(0L)
+    private val lastFallbackNoticeMs = java.util.concurrent.atomic.AtomicLong(-FALLBACK_NOTICE_INTERVAL_MS)
 
     /**
      * DoH failed: the system DNS answers instead, so playback, lists and

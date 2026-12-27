@@ -191,6 +191,36 @@ internal object SettingsConfigTransfer {
         )
     }
 
+    fun sealExport(plaintext: String, includeSensitiveData: Boolean, password: ByteArray): String =
+        SealedBackup.seal(
+            plaintext = plaintext,
+            password = password,
+            includesSensitiveData = includeSensitiveData,
+            appVersion = AppVersionConfig.VERSION_NAME,
+            exportedAt = Clock.System.now().toString(),
+        )
+
+    internal class SettingsConfigSummary(
+        val addons: Int,
+        val playlists: Int,
+        val epgSources: Int,
+        val vodSources: Int,
+        val pluginRepositories: Int,
+    )
+
+    fun summarize(settings: JsonObject): SettingsConfigSummary {
+        fun JsonObject?.arraySize(key: String): Int =
+            (this?.get(key) as? JsonArray)?.size ?: 0
+        val liveTv = settings["live_tv"] as? JsonObject
+        return SettingsConfigSummary(
+            addons = settings.arraySize("addons"),
+            playlists = liveTv.arraySize("playlists"),
+            epgSources = liveTv.arraySize("epg_sources"),
+            vodSources = liveTv.arraySize("vod_sources"),
+            pluginRepositories = (settings["plugins"] as? JsonObject).arraySize("repositories"),
+        )
+    }
+
     fun startImport(settings: JsonObject) {
         if (_isImporting.value) return
         _isImporting.value = true
