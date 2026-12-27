@@ -106,5 +106,9 @@
 // (narracao embaixo do Estilo) - Estilo/Atraso nao nasce mais fora da
 // tela. Seek thumbnails ja existia completo (controller/overlay/cache
 // em disco/settings por perfil), nada a implementar. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10031
+// 10032: home privada nas configuracoes destrava com PIN e fica nas
+// configuracoes (antes destravava e ia direto pro cofre; com bloquear
+// ao sair, as opcoes nunca ficavam acessiveis). Cofre so pelo botao
+// "Abrir a home privada" ja destravado ou pelo gesto. 1.0.1 mantido.
+CURRENT_PROJECT_VERSION=10032
 MARKETING_VERSION=1.0.1

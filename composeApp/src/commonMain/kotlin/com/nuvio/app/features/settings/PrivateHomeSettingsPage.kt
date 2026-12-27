@@ -43,7 +43,6 @@ import nuvio.composeapp.generated.resources.private_home_lock_now
 import nuvio.composeapp.generated.resources.private_home_lock_on_leave_description
 import nuvio.composeapp.generated.resources.private_home_lock_on_leave_title
 import nuvio.composeapp.generated.resources.private_home_open
-import nuvio.composeapp.generated.resources.private_home_open_with_pin
 import nuvio.composeapp.generated.resources.private_home_pin_confirm_title
 import nuvio.composeapp.generated.resources.private_home_pin_create_title
 import nuvio.composeapp.generated.resources.private_home_pin_enter_title
@@ -57,6 +56,7 @@ import nuvio.composeapp.generated.resources.private_home_remove_pin_title
 import nuvio.composeapp.generated.resources.private_home_status_off
 import nuvio.composeapp.generated.resources.private_home_status_on
 import nuvio.composeapp.generated.resources.private_home_title
+import nuvio.composeapp.generated.resources.private_home_unlock_settings
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -65,7 +65,7 @@ private enum class PrivatePinFlow {
     CONFIRM_CREATE,
     CHANGE,
     CONFIRM_CHANGE,
-    OPEN,
+    UNLOCK,
     DELETE,
     REMOVE_PIN,
 }
@@ -73,9 +73,11 @@ private enum class PrivatePinFlow {
 /**
  * Pagina da home privada (Lote 4, Frente 1), por perfil.
  *
- * Desligada: criar PIN liga o cofre. Ligada e travada: so abrir com
- * PIN (a casca do app navega) e o aviso de PIN esquecido sem
- * recuperacao — opcoes e contagem do cofre nao aparecem travado.
+ * Desligada: criar PIN liga o cofre. Ligada e travada: so destravar
+ * com PIN e o aviso de PIN esquecido sem recuperacao — opcoes e
+ * contagem do cofre nao aparecem travado. Destravar aqui fica nas
+ * configuracoes (nunca navega sozinho pro cofre): entrar no cofre so
+ * pelo botao "Abrir a home privada" ja destravado ou pelo gesto.
  * Destravada: abrir, gesto, esconder entrada, travar ao sair, trocar
  * PIN, remover PIN, bloquear, desligar e excluir o cofre.
  */
@@ -141,10 +143,10 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                             SettingsGroupDivider(isTablet = isTablet)
                             SettingsClickableRow(
                                 title = stringResource(
-                                    Res.string.private_home_open_with_pin,
+                                    Res.string.private_home_unlock_settings,
                                 ),
                                 isTablet = isTablet,
-                                onClick = { pinFlow = PrivatePinFlow.OPEN },
+                                onClick = { pinFlow = PrivatePinFlow.UNLOCK },
                             )
                             Column(
                                 modifier = Modifier.padding(
@@ -393,7 +395,7 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                             Res.string.private_home_pin_create_title
                         PrivatePinFlow.CONFIRM_CREATE, PrivatePinFlow.CONFIRM_CHANGE ->
                             Res.string.private_home_pin_confirm_title
-                        PrivatePinFlow.OPEN,
+                        PrivatePinFlow.UNLOCK,
                         PrivatePinFlow.DELETE,
                         PrivatePinFlow.REMOVE_PIN,
                         -> Res.string.private_home_pin_enter_title
@@ -414,7 +416,7 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                                     message = pinMismatchMessage,
                                 )
                             }
-                        PrivatePinFlow.OPEN,
+                        PrivatePinFlow.UNLOCK,
                         PrivatePinFlow.DELETE,
                         PrivatePinFlow.REMOVE_PIN,
                         -> when (PrivateHomeRepository.verifyPin(pin)) {
@@ -454,9 +456,16 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                             pinFlow = null
                             pendingPin = ""
                         }
-                        PrivatePinFlow.OPEN -> {
+                        PrivatePinFlow.UNLOCK -> {
+                            // verifyPin ja destravou a sessao: fica nas
+                            // configuracoes, sem requestEntry. Antes
+                            // destravava e a casca navegava pro cofre
+                            // em milissegundos, e sair do cofre com
+                            // "bloquear ao sair" travava de novo — as
+                            // opcoes nunca ficavam acessiveis. Entrar
+                            // no cofre so pelo botao "Abrir a home
+                            // privada" (ja destravado) ou pelo gesto.
                             pinFlow = null
-                            PrivateHomeRepository.requestEntry()
                         }
                         PrivatePinFlow.DELETE -> {
                             pinFlow = null

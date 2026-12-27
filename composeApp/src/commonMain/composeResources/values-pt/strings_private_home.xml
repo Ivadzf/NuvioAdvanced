@@ -11,6 +11,7 @@
     <string name="private_home_disable_notice">Desligar faz os títulos do cofre voltarem a aparecer fora dele. O PIN e a lista do cofre ficam guardados, por isso religar esconde outra vez.</string>
     <string name="private_home_open">Abrir a home privada</string>
     <string name="private_home_open_with_pin">Abrir a home privada (PIN)</string>
+    <string name="private_home_unlock_settings">Desbloquear para mexer nas definições (PIN)</string>
     <string name="private_home_lock_now">Bloquear agora</string>
     <string name="private_home_change_pin">Alterar o PIN</string>
     <string name="private_home_pin_create_title">Crie o PIN da home privada</string>

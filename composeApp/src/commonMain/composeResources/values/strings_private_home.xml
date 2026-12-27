@@ -11,6 +11,7 @@
     <string name="private_home_disable_notice">Turning it off makes vault titles visible outside again. The PIN and the vault list are kept, so turning it back on hides them again.</string>
     <string name="private_home_open">Open private home</string>
     <string name="private_home_open_with_pin">Open private home (PIN)</string>
+    <string name="private_home_unlock_settings">Unlock to change settings (PIN)</string>
     <string name="private_home_lock_now">Lock now</string>
     <string name="private_home_change_pin">Change PIN</string>
     <string name="private_home_pin_create_title">Create the private home PIN</string>
