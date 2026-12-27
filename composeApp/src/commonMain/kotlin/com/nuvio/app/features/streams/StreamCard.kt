@@ -14,8 +14,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -176,17 +178,17 @@ internal fun StreamCard(
             StreamNameWithInstantService(
                 stream = stream,
                 appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
+                hasBadgeContent = (isCurrent && !currentLabel.isNullOrBlank()) ||
+                    lastUsed || showRealQuality || dualAudioLabel != null ||
+                    partyLabel != null,
             ) {
                 if (isCurrent && !currentLabel.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     CurrentStreamBadge(label = currentLabel)
                 }
                 if (lastUsed) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     LastUsedStreamBadge()
                 }
                 if (showRealQuality && verifiedLines != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     CurrentStreamBadge(
                         label = stringResource(
                             Res.string.streams_real_quality,
@@ -195,11 +197,9 @@ internal fun StreamCard(
                     )
                 }
                 if (dualAudioLabel != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     CurrentStreamBadge(label = dualAudioLabel)
                 }
                 if (partyLabel != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = partyLabel,
                         color = MaterialTheme.colorScheme.primary,
@@ -239,6 +239,7 @@ internal fun StreamCard(
         if (showAddonLogo) {
             Spacer(modifier = Modifier.width(12.dp))
             Column(
+                modifier = Modifier.widthIn(max = 72.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (!stream.addonLogo.isNullOrBlank()) {
@@ -305,11 +306,13 @@ private fun StreamCardBadgeRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StreamNameWithInstantService(
     stream: StreamItem,
     appendInstantServiceToDefaultName: Boolean,
-    trailingContent: @Composable RowScope.() -> Unit = {},
+    hasBadgeContent: Boolean = false,
+    badgeContent: @Composable () -> Unit = {},
 ) {
     val nameStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 14.sp,
@@ -329,6 +332,11 @@ private fun StreamNameWithInstantService(
     }
     visibleState.targetState = showInstantLabel
 
+    // Selos (melhor correspondencia, usada por ultimo, qualidade real,
+    // dual, compatibilidade) vao numa linha propria que quebra: na mesma
+    // linha do titulo, a largura intrinseca deles espremia o nome ate
+    // virar uma letra por linha e o card esticava (relato 2026-12-27).
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -337,16 +345,13 @@ private fun StreamNameWithInstantService(
             StreamTransportBadge(transport = transport)
             Spacer(modifier = Modifier.width(8.dp))
         }
-        val compatibility = remember(stream) { stream.compatibility() }
-        if (compatibility != StreamCompatibility.NONE) {
-            StreamCompatibilityBadge(compatibility = compatibility)
-            Spacer(modifier = Modifier.width(8.dp))
-        }
         Text(
             text = stream.streamLabel,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
             style = nameStyle,
             color = Color.White,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         AnimatedVisibility(
             visibleState = visibleState,
@@ -366,9 +371,23 @@ private fun StreamNameWithInstantService(
                 text = " ${instantLabel.orEmpty()}",
                 style = nameStyle,
                 color = Color.White,
+                maxLines = 1,
             )
         }
-        trailingContent()
+    }
+    val compatibility = remember(stream) { stream.compatibility() }
+    if (compatibility != StreamCompatibility.NONE || hasBadgeContent) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (compatibility != StreamCompatibility.NONE) {
+            StreamCompatibilityBadge(compatibility = compatibility)
+        }
+        badgeContent()
+    }
+    }
     }
 }
 

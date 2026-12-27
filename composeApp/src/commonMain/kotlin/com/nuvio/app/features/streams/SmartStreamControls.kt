@@ -220,7 +220,12 @@ private fun updateHideRules(transform: (StreamHideRules) -> StreamHideRules) {
 /** Mostrar tudo: limpa so-PT e o ocultar manual (filtros Smart ficam). */
 internal fun showAllHiddenSources() {
     SmartStreamSettingsRepository.update {
-        it.copy(onlyPortuguese = false, hideRules = StreamHideRules())
+        it.copy(
+            onlyPortuguese = false,
+            audioKindFilter = StreamAudioKindFilter.ANY,
+            transportFilter = StreamTransportFilter.ANY,
+            hideRules = StreamHideRules(),
+        )
     }
 }
 
@@ -230,6 +235,8 @@ private fun clearAllStreamFilters() {
         it.copy(
             filters = SmartStreamFilters(),
             onlyPortuguese = false,
+            audioKindFilter = StreamAudioKindFilter.ANY,
+            transportFilter = StreamTransportFilter.ANY,
             hideRules = StreamHideRules(),
         )
     }
@@ -570,6 +577,32 @@ private fun activeFilterChips(settings: SmartStreamSettings, labels: SmartLabels
         add(
             SmartFilterChip(labels.onlyPortuguese) {
                 SmartStreamSettingsRepository.update { it.copy(onlyPortuguese = false) }
+            },
+        )
+    }
+    when (settings.audioKindFilter) {
+        StreamAudioKindFilter.ANY -> Unit
+        StreamAudioKindFilter.DUBBED_ONLY -> add(
+            SmartFilterChip(labels.dubbedOnly) {
+                SmartStreamSettingsRepository.update { it.copy(audioKindFilter = StreamAudioKindFilter.ANY) }
+            },
+        )
+        StreamAudioKindFilter.SUBTITLED_ONLY -> add(
+            SmartFilterChip(labels.subtitledOnly) {
+                SmartStreamSettingsRepository.update { it.copy(audioKindFilter = StreamAudioKindFilter.ANY) }
+            },
+        )
+    }
+    when (settings.transportFilter) {
+        StreamTransportFilter.ANY -> Unit
+        StreamTransportFilter.DIRECT_ONLY -> add(
+            SmartFilterChip(labels.directOnly) {
+                SmartStreamSettingsRepository.update { it.copy(transportFilter = StreamTransportFilter.ANY) }
+            },
+        )
+        StreamTransportFilter.P2P_ONLY -> add(
+            SmartFilterChip(labels.p2pOnly) {
+                SmartStreamSettingsRepository.update { it.copy(transportFilter = StreamTransportFilter.ANY) }
             },
         )
     }
@@ -964,6 +997,43 @@ private fun SmartFilterSections(
             onCheckedChange = { checked ->
                 SmartStreamSettingsRepository.update { it.copy(onlyPortuguese = checked) }
             },
+        )
+    }
+    val anyFilterLabel = stringResource(Res.string.smart_streams_filter_any)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_audio_kind))
+        Segmented(
+            options = StreamAudioKindFilter.entries,
+            selected = settings.audioKindFilter,
+            label = { value ->
+                when (value) {
+                    StreamAudioKindFilter.ANY -> anyFilterLabel
+                    StreamAudioKindFilter.DUBBED_ONLY -> labels.dubbedOnly
+                    StreamAudioKindFilter.SUBTITLED_ONLY -> labels.subtitledOnly
+                }
+            },
+            onSelect = { value ->
+                SmartStreamSettingsRepository.update { it.copy(audioKindFilter = value) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(Res.string.smart_streams_section_transport_only))
+        Segmented(
+            options = StreamTransportFilter.entries,
+            selected = settings.transportFilter,
+            label = { value ->
+                when (value) {
+                    StreamTransportFilter.ANY -> anyFilterLabel
+                    StreamTransportFilter.DIRECT_ONLY -> labels.directOnly
+                    StreamTransportFilter.P2P_ONLY -> labels.p2pOnly
+                }
+            },
+            onSelect = { value ->
+                SmartStreamSettingsRepository.update { it.copy(transportFilter = value) }
+            },
+            modifier = Modifier.fillMaxWidth(),
         )
     }
     ChipSection(

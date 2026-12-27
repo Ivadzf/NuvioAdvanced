@@ -189,6 +189,45 @@ class StreamHideRulesTest {
     }
 
     @Test
+    fun audioKindFilterKeepsOnlyDubbedOrSubtitled() {
+        val dubbed = StreamAudioKindFilter.DUBBED_ONLY
+        assertFalse(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.DUBBED), dubbed))
+        assertFalse(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.DUAL), dubbed))
+        assertTrue(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.SUBTITLED), dubbed))
+        assertTrue(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.UNKNOWN), dubbed))
+        val subtitled = StreamAudioKindFilter.SUBTITLED_ONLY
+        assertFalse(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.SUBTITLED), subtitled))
+        assertTrue(StreamVisibility.hiddenByAudioKindFilter(info(audioKind = SmartAudioKind.DUAL), subtitled))
+        assertFalse(StreamVisibility.hiddenByAudioKindFilter(info(), StreamAudioKindFilter.ANY))
+    }
+
+    @Test
+    fun transportFilterKeepsOnlyDirectOrP2p() {
+        val direct = StreamTransportFilter.DIRECT_ONLY
+        assertFalse(StreamVisibility.hiddenByTransportFilter(stream(url = "https://example.com/v.m3u8"), direct))
+        assertFalse(StreamVisibility.hiddenByTransportFilter(stream(url = "http://example.com/v.mp4"), direct))
+        assertTrue(StreamVisibility.hiddenByTransportFilter(stream(url = null), direct))
+        val p2p = StreamTransportFilter.P2P_ONLY
+        assertTrue(StreamVisibility.hiddenByTransportFilter(stream(url = "https://example.com/v.m3u8"), p2p))
+        assertFalse(StreamVisibility.hiddenByTransportFilter(stream(url = "https://example.com/v.m3u8"), StreamTransportFilter.ANY))
+    }
+
+    @Test
+    fun settingsRoundTripKeepsAudioKindAndTransportFilters() {
+        val settings = SmartStreamSettings(
+            audioKindFilter = StreamAudioKindFilter.SUBTITLED_ONLY,
+            transportFilter = StreamTransportFilter.P2P_ONLY,
+        )
+        val decoded = SmartStreamSettingsRepository.decode(
+            SmartStreamSettingsRepository.encode(settings),
+        )
+        assertEquals(StreamAudioKindFilter.SUBTITLED_ONLY, decoded.audioKindFilter)
+        assertEquals(StreamTransportFilter.P2P_ONLY, decoded.transportFilter)
+        assertEquals(2, decoded.activeFilterCount)
+        assertTrue(StreamVisibility.isActive(decoded))
+    }
+
+    @Test
     fun defaultsKeepCurrentBehaviour() {
         val settings = SmartStreamSettings()
         assertFalse(settings.onlyPortuguese)

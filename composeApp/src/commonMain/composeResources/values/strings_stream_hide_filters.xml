@@ -16,4 +16,11 @@
     <string name="smart_streams_best_hidden_only">Only hidden streams available — this one is hidden by your filters</string>
     <string name="smart_streams_only_hidden_playing">Only hidden streams were available, playing one of them.</string>
     <string name="smart_streams_transport_usenet">Usenet</string>
+    <string name="smart_streams_section_audio_kind">AUDIO</string>
+    <string name="smart_streams_filter_any">All</string>
+    <string name="smart_streams_dubbed_only">Dubbed only</string>
+    <string name="smart_streams_subtitled_only">Subtitled only</string>
+    <string name="smart_streams_section_transport_only">SOURCE TYPE</string>
+    <string name="smart_streams_direct_only">Direct HTTP</string>
+    <string name="smart_streams_p2p_only">P2P only</string>
 </resources>

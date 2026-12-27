@@ -16,4 +16,11 @@
     <string name="smart_streams_best_hidden_only">Só há fonte escondida — esta está escondida pelos seus filtros</string>
     <string name="smart_streams_only_hidden_playing">Só havia fonte escondida, tocando uma delas.</string>
     <string name="smart_streams_transport_usenet">Usenet</string>
+    <string name="smart_streams_section_audio_kind">ÁUDIO</string>
+    <string name="smart_streams_filter_any">Todas</string>
+    <string name="smart_streams_dubbed_only">Só dublado</string>
+    <string name="smart_streams_subtitled_only">Só legendado</string>
+    <string name="smart_streams_section_transport_only">TIPO DE FONTE</string>
+    <string name="smart_streams_direct_only">Diretas HTTP</string>
+    <string name="smart_streams_p2p_only">Só P2P</string>
 </resources>

@@ -122,6 +122,10 @@ internal data class SmartStreamSettings(
      * perfil, fora do "lembrar escolhas" da tela.
      */
     val onlyPortuguese: Boolean = false,
+    /** So dublado / so legendado (2026-12-27); ANY = comportamento atual. */
+    val audioKindFilter: StreamAudioKindFilter = StreamAudioKindFilter.ANY,
+    /** So diretas HTTP / so P2P (2026-12-27); ANY = comportamento atual. */
+    val transportFilter: StreamTransportFilter = StreamTransportFilter.ANY,
     /** Ocultar manual por addon/qualidade declarada/transporte/texto. */
     val hideRules: StreamHideRules = StreamHideRules(),
     /**
@@ -167,7 +171,9 @@ internal data class SmartStreamSettings(
 
     /** Filtros + so-PT + regras de ocultar, pro selo do botao Filtros. */
     val activeFilterCount: Int
-        get() = filters.activeCount + (if (onlyPortuguese) 1 else 0) + hideRules.activeCount
+        get() = filters.activeCount + (if (onlyPortuguese) 1 else 0) + hideRules.activeCount +
+            (if (audioKindFilter != StreamAudioKindFilter.ANY) 1 else 0) +
+            (if (transportFilter != StreamTransportFilter.ANY) 1 else 0)
 }
 
 internal expect object SmartStreamSettingsStorage {
@@ -234,6 +240,8 @@ internal object SmartStreamSettingsRepository {
             "instant=${if (f.instantOnly) 1 else 0}",
             "lowq=${if (f.hideLowQuality) 1 else 0}",
             "onlypt=${if (settings.onlyPortuguese) 1 else 0}",
+            "audiokind=${settings.audioKindFilter.name}",
+            "transportonly=${settings.transportFilter.name}",
             "hideaddons=${settings.hideRules.addonNames.joinToString(",") { encodeValue(it) }}",
             "hidequal=${settings.hideRules.qualities.joinToString(",") { it.name }}",
             "hidetransport=${settings.hideRules.transports.joinToString(",") { it.name }}",
@@ -287,6 +295,8 @@ internal object SmartStreamSettingsRepository {
                 hideLowQuality = map["lowq"] != "0",
             ),
             onlyPortuguese = map["onlypt"] == "1",
+            audioKindFilter = enumOr(map["audiokind"], StreamAudioKindFilter.ANY),
+            transportFilter = enumOr(map["transportonly"], StreamTransportFilter.ANY),
             hideRules = StreamHideRules(
                 addonNames = map["hideaddons"]
                     ?.split(',')

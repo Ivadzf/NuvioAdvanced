@@ -50,10 +50,28 @@ internal enum class StreamTransportBucket(val kinds: Set<StreamTransportKind>) {
     EXTERNAL(setOf(StreamTransportKind.EXTERNAL)),
 }
 
+/**
+ * "So dublado" / "so legendado" (ideia de usuario, 2026-12-27): filtro
+ * explicito de exibicao. Dublado mantem DUBBED e DUAL (dual tem audio PT);
+ * legendado mantem so SUBTITLED. Sem rotulo (UNKNOWN/ORIGINAL) nao e
+ * nenhum dos dois e sai — se so houver escondida, a regra geral mostra/
+ * toca com aviso em vez de travar.
+ */
+internal enum class StreamAudioKindFilter { ANY, DUBBED_ONLY, SUBTITLED_ONLY }
+
+/**
+ * "So diretas HTTP" / "so P2P": direta = HTTPS/HTTP e debrid ja em cache
+ * (toca direto); P2P = torrent. Usenet/YouTube/externo/sem transporte
+ * saem dos dois. Mesma rede de seguranca do filtro de audio.
+ */
+internal enum class StreamTransportFilter { ANY, DIRECT_ONLY, P2P_ONLY }
+
 internal object StreamVisibility {
 
     fun isActive(settings: SmartStreamSettings): Boolean =
-        settings.onlyPortuguese || settings.hideRules.isActive || kidsOnlyPortuguese()
+        settings.onlyPortuguese || settings.hideRules.isActive || kidsOnlyPortuguese() ||
+            settings.audioKindFilter != StreamAudioKindFilter.ANY ||
+            settings.transportFilter != StreamTransportFilter.ANY
 
     /**
      * Pack "so PT" do modo infantil (Frente 5): mesma regra do filtro
@@ -102,9 +120,31 @@ internal object StreamVisibility {
         return false
     }
 
+    fun hiddenByAudioKindFilter(info: SmartStreamInfo, filter: StreamAudioKindFilter): Boolean =
+        when (filter) {
+            StreamAudioKindFilter.ANY -> false
+            StreamAudioKindFilter.DUBBED_ONLY -> info.audioKind != SmartAudioKind.DUBBED &&
+                info.audioKind != SmartAudioKind.DUAL
+            StreamAudioKindFilter.SUBTITLED_ONLY -> info.audioKind != SmartAudioKind.SUBTITLED
+        }
+
+    fun hiddenByTransportFilter(stream: StreamItem, filter: StreamTransportFilter): Boolean {
+        if (filter == StreamTransportFilter.ANY) return false
+        val kind = stream.transport()?.kind
+        return when (filter) {
+            StreamTransportFilter.ANY -> false
+            StreamTransportFilter.DIRECT_ONLY -> kind != StreamTransportKind.HTTPS &&
+                kind != StreamTransportKind.HTTP &&
+                kind != StreamTransportKind.DEBRID_READY
+            StreamTransportFilter.P2P_ONLY -> kind != StreamTransportKind.P2P
+        }
+    }
+
     fun isHidden(stream: StreamItem, info: SmartStreamInfo, settings: SmartStreamSettings): Boolean =
         ((settings.onlyPortuguese || kidsOnlyPortuguese()) &&
             hiddenByOnlyPortuguese(info)) ||
+            hiddenByAudioKindFilter(info, settings.audioKindFilter) ||
+            hiddenByTransportFilter(stream, settings.transportFilter) ||
             hiddenByRules(stream, info, settings.hideRules)
 
     fun isHidden(stream: StreamItem, settings: SmartStreamSettings): Boolean =
