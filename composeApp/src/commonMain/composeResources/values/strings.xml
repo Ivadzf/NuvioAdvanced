@@ -505,6 +505,13 @@
     <string name="compose_player_sync_by_ear_waiting_saw">Heard captured. Tap Saw when its subtitle shows.</string>
     <string name="compose_player_sync_by_ear_waiting_heard">Saw captured. Tap Heard when you hear the line.</string>
     <string name="compose_player_subtitles">Subtitles</string>
+    <string name="subtitle_tts_title">Subtitle narration</string>
+    <string name="subtitle_tts_toggle">Narrate subtitles</string>
+    <string name="subtitle_tts_hint">Reads the active subtitle aloud with the device voice</string>
+    <string name="subtitle_tts_rate">Voice speed</string>
+    <string name="subtitle_tts_duck">Video volume while narrating</string>
+    <string name="subtitle_tts_no_subtitle">Pick a subtitle first — there is nothing to narrate</string>
+    <string name="subtitle_tts_unsupported">Narration is not available on this platform</string>
     <string name="compose_player_text_opacity">Text Opacity</string>
     <string name="compose_player_brightness_level">Brightness %1$s</string>
     <string name="compose_player_volume_level">Volume %1$s</string>

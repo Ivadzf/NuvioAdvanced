@@ -191,6 +191,7 @@ open class MainActivity : AppCompatActivity() {
         MemberAssetStorage.initialize(applicationContext)
         DiscoverSelectionStorage.initialize(applicationContext)
         AddonSearchSettingsStorage.initialize(applicationContext)
+        com.nuvio.app.features.player.SubtitleTtsSettingsStorage.initialize(applicationContext)
         CardPreviewSettingsStorage.initialize(applicationContext)
         SearchHistoryStorage.initialize(applicationContext)
         SeasonViewModeStorage.initialize(applicationContext)

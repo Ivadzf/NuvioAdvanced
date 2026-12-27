@@ -30,11 +30,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import com.nuvio.app.features.autosync.AutoSyncStatusIndicator
 import com.nuvio.app.features.autosync.AutoSyncedChip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.isIos
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.addon_title
@@ -59,6 +63,13 @@ import nuvio.composeapp.generated.resources.compose_player_style
 import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
+import nuvio.composeapp.generated.resources.subtitle_tts_unsupported
+import nuvio.composeapp.generated.resources.subtitle_tts_no_subtitle
+import nuvio.composeapp.generated.resources.subtitle_tts_duck
+import nuvio.composeapp.generated.resources.subtitle_tts_rate
+import nuvio.composeapp.generated.resources.subtitle_tts_hint
+import nuvio.composeapp.generated.resources.subtitle_tts_toggle
+import nuvio.composeapp.generated.resources.subtitle_tts_title
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -159,6 +170,14 @@ fun SubtitleModal(
                 ?: languageItems.firstOrNull { it.key != SubtitleOffLanguageKey }?.key
                 ?: SubtitleOffLanguageKey
         }
+    }
+
+    LaunchedEffect(playbackLanguageKey) {
+        SubtitleTtsRepository.setLanguageHint(
+            playbackLanguageKey.takeIf {
+                it != SubtitleOffLanguageKey && it != SubtitleUnknownLanguageKey
+            },
+        )
     }
 
     LaunchedEffect(playbackLanguageKey, playbackOptionId) {
@@ -290,6 +309,11 @@ fun SubtitleModal(
                             }
                         }
                     }
+
+                    SubtitleTtsRail(
+                        hasActiveSubtitle = playbackLanguageKey != SubtitleOffLanguageKey,
+                        railMaxHeight = railMaxHeight,
+                    )
 
                     AnimatedVisibility(
                         visible = styleVisible,
@@ -588,4 +612,92 @@ private suspend fun LazyListState.scrollItemIntoViewIfNeeded(targetIndex: Int) {
     if (targetIndex < 0) return
     if (layoutInfo.visibleItemsInfo.any { it.index == targetIndex }) return
     scrollToItem(targetIndex)
+}
+
+
+@Composable
+private fun SubtitleTtsRail(
+    hasActiveSubtitle: Boolean,
+    railMaxHeight: Dp,
+) {
+    val tokens = MaterialTheme.nuvio
+    LaunchedEffect(Unit) { SubtitleTtsRepository.ensureLoaded() }
+    val settings by SubtitleTtsRepository.settings.collectAsState()
+
+    SubtitleRail(
+        title = stringResource(Res.string.subtitle_tts_title),
+        width = 260.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .heightIn(max = railMaxHeight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.subtitle_tts_toggle),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = stringResource(Res.string.subtitle_tts_hint),
+                        color = tokens.colors.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = settings.enabled,
+                    onCheckedChange = { enabled ->
+                        SubtitleTtsRepository.update(settings.copy(enabled = enabled))
+                    },
+                )
+            }
+            when {
+                isIos -> Text(
+                    text = stringResource(Res.string.subtitle_tts_unsupported),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+
+                settings.enabled && !hasActiveSubtitle -> Text(
+                    text = stringResource(Res.string.subtitle_tts_no_subtitle),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (settings.enabled && !isIos) {
+                Text(
+                    text = stringResource(Res.string.subtitle_tts_rate),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = settings.speechRate,
+                    onValueChange = { rate ->
+                        SubtitleTtsRepository.update(settings.copy(speechRate = rate))
+                    },
+                    valueRange = SubtitleTtsSettings.MIN_SPEECH_RATE..
+                        SubtitleTtsSettings.MAX_SPEECH_RATE,
+                )
+                Text(
+                    text = stringResource(Res.string.subtitle_tts_duck),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = settings.duckFraction,
+                    onValueChange = { duck ->
+                        SubtitleTtsRepository.update(settings.copy(duckFraction = duck))
+                    },
+                    valueRange = 0f..1f,
+                )
+            }
+        }
+    }
 }

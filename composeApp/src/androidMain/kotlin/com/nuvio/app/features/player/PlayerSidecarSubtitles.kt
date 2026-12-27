@@ -40,6 +40,7 @@ internal class SidecarSubtitleController(
     private val getSubtitleDelayMs: () -> Int = { 0 },
     private val getAudioDelayUs: () -> Long = { 0L },
     private val presentCues: (List<Cue>) -> List<Cue> = { it },
+    private val onCuesText: (List<Cue>) -> Unit = {},
 ) {
     private var sidecarSubtitleJob: Job? = null
     @Volatile
@@ -285,6 +286,7 @@ internal class SidecarSubtitleController(
             .coerceAtLeast(0L)
         // Null means "the active cue set did not change": nothing to allocate, nothing to post.
         val active = activeSidecarCuesOrNull(cues, positionUs) ?: return
+        onCuesText(active)
         val currentKey = activeSidecarSubtitleKey ?: return
         val currentGeneration = activeSidecarGeneration.takeIf { it != 0L } ?: return
         postToSubtitleView { view ->

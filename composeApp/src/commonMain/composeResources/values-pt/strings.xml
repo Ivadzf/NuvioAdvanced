@@ -483,6 +483,13 @@
     <string name="compose_player_subs">Legendas</string>
     <string name="compose_player_subtitle_delay">Atraso de legendas</string>
     <string name="compose_player_subtitles">Legendas</string>
+    <string name="subtitle_tts_title">Narração da legenda</string>
+    <string name="subtitle_tts_toggle">Narrar legendas</string>
+    <string name="subtitle_tts_hint">Lê a legenda ativa em voz alta com a voz do aparelho</string>
+    <string name="subtitle_tts_rate">Velocidade da voz</string>
+    <string name="subtitle_tts_duck">Volume do vídeo durante a narração</string>
+    <string name="subtitle_tts_no_subtitle">Escolhe uma legenda primeiro — não há nada pra narrar</string>
+    <string name="subtitle_tts_unsupported">Narração não disponível nesta plataforma</string>
     <string name="compose_player_text_opacity">Opacidade do texto</string>
     <string name="compose_player_brightness_level">Brilho %1$s</string>
     <string name="compose_player_volume_level">Volume %1$s</string>

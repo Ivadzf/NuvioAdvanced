@@ -450,6 +450,36 @@ private fun ExoPlayerSurface(
     val latestLibassRenderMode = rememberUpdatedState(libassRenderMode)
     val latestTunnelingEnabled = rememberUpdatedState(playerSettings.tunnelingEnabled)
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    // Narração TTS da legenda: ducking pelo volume do ExoPlayer (o
+    // boost do usuário fica no processor, intocado).
+    val subtitleTtsSpeaker = remember(playerSourceKey) {
+        SubtitleTtsSpeaker(context) { speaking ->
+            val player = playerViewRef?.player
+            if (player != null) {
+                player.volume = if (speaking) {
+                    SubtitleTtsRepository.current().duckFraction
+                } else {
+                    1f
+                }
+            }
+        }
+    }
+    DisposableEffect(subtitleTtsSpeaker) {
+        onDispose { subtitleTtsSpeaker.release() }
+    }
+    fun speakSubtitleCues(cues: List<Cue>) {
+        if (playerViewRef?.player?.isPlaying != true) return
+        val text = cues.mapNotNull { it.text?.toString() }
+            .joinToString(separator = "\n")
+        if (text.isBlank()) return
+        val trackLanguage = playerViewRef?.player?.currentTracks?.groups
+            ?.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }
+            ?.getTrackFormat(0)?.language
+        subtitleTtsSpeaker.speakCue(
+            text,
+            trackLanguage ?: SubtitleTtsRepository.languageHint,
+        )
+    }
     var videoAspectRatio by remember(playerSourceKey) { mutableStateOf(0f) }
     val latestVideoAspectRatio = rememberUpdatedState(videoAspectRatio)
     val latestControlsVisible = rememberUpdatedState(controlsVisible)
@@ -749,6 +779,7 @@ private fun ExoPlayerSurface(
                 playerViewRef?.videoBoundsFraction(latestVideoAspectRatio.value)
             },
             onTextOutputCreated = cueNormalizingOutputRef::set,
+            onCuesText = { cues -> speakSubtitleCues(cues) },
         )
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
@@ -1116,6 +1147,7 @@ private fun ExoPlayerSurface(
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
             getAudioDelayUs = audioDelayUs::get,
             presentCues = { cues -> subtitlePresenter.present(cues, sidecarControllerRef?.subtitleMimeType != MimeTypes.TEXT_SSA) },
+            onCuesText = { cues -> speakSubtitleCues(cues) },
         ).also { sidecarControllerRef = it }
     }
 
@@ -1467,6 +1499,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) subtitleTtsSpeaker.stop()
                 InAppLogger.debug("ExoPlayer/Android", "isPlaying=$isPlaying")
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
@@ -1871,6 +1904,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun seekTo(positionMs: Long) {
+                    subtitleTtsSpeaker.stop()
                     val targetMs = positionMs.coerceAtLeast(0L)
                     InAppLogger.info(
                         "ExoPlayer/Android",
@@ -1880,6 +1914,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun seekBy(offsetMs: Long) {
+                    subtitleTtsSpeaker.stop()
                     val currentMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                     val targetMs = (currentMs + offsetMs).coerceAtLeast(0L)
                     InAppLogger.info("ExoPlayer/Android", "control seekBy offsetMs=$offsetMs fromMs=$currentMs targetMs=$targetMs")
@@ -1928,7 +1963,11 @@ private fun ExoPlayerSurface(
                     val target = level.coerceIn(0f, 2f)
                     if (target != lastAppliedVolume) {
                         lastAppliedVolume = target
-                        exoPlayer.volume = 1f
+                        exoPlayer.volume = if (subtitleTtsSpeaker.isSpeaking) {
+                            SubtitleTtsRepository.current().duckFraction
+                        } else {
+                            1f
+                        }
                         volumeBoostAudioProcessor.level = target
                     }
                     return PlayerAudioLevel(
@@ -1999,6 +2038,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun selectSubtitleTrack(index: Int) {
+                    subtitleTtsSpeaker.stop()
                     InAppLogger.info("ExoPlayer/Android", "select subtitle track index=$index")
                     Log.d(TAG, "selectSubtitleTrack: index=$index")
                     builtInRtlSession.reset()
@@ -2022,6 +2062,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun setSubtitleUri(url: String) {
+                    subtitleTtsSpeaker.stop()
                     Log.d(TAG, "setSubtitleUri: url=${url.redactedForLogs()}")
                     InAppLogger.info("ExoPlayer/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                     builtInRtlSession.reset()
@@ -2122,6 +2163,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun clearExternalSubtitle() {
+                    subtitleTtsSpeaker.stop()
                     Log.d(TAG, "clearExternalSubtitle called")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle")
                     builtInRtlSession.reset()
@@ -2151,6 +2193,7 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+                    subtitleTtsSpeaker.stop()
                     Log.d(TAG, "clearExternalSubtitleAndSelect: trackIndex=$trackIndex")
                     InAppLogger.info("ExoPlayer/Android", "clear external subtitle and select builtInIndex=$trackIndex")
                     builtInRtlSession.reset()
@@ -2463,6 +2506,8 @@ private fun LibmpvPlayerSurface(
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
+                if (property == "sub-text") view.narrateCurrentSubtitle()
+                if (property == "sid") view.stopSubtitleNarration()
             }
             override fun eventProperty(property: String, value: Long) {
                 if (property == "sid") view.updateStyledSubtitle()
@@ -2479,6 +2524,7 @@ private fun LibmpvPlayerSurface(
                     )
                 }
                 if (property == "pause") {
+                    if (value) view.stopSubtitleNarration()
                     mpvPaused.set(value)
                     if (!value) coroutineScope.launch(Dispatchers.Main.immediate) { audioFocus.request() }
                 }
@@ -2491,6 +2537,8 @@ private fun LibmpvPlayerSurface(
                     InAppLogger.info("MPV/Android", "$property=$value")
                 }
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
+                if (property == "sub-text") view.narrateCurrentSubtitle()
+                if (property == "sid") view.stopSubtitleNarration()
             }
             override fun eventProperty(property: String, value: Double) {
                 if (property == "duration" || property == "time-pos" || property == "speed") {
@@ -2649,6 +2697,7 @@ private fun LibmpvPlayerSurface(
         onDispose {
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             view.keepScreenOn = false
+            view.releaseSubtitleNarration()
         }
     }
 
@@ -3062,6 +3111,45 @@ private class NuvioLibmpvView(
 
     @Volatile
     private var libmpvVolumeLevel = 1f
+
+    // Narração TTS da legenda: ducking multiplica a propriedade volume
+    // do mpv; o nível do usuário (libmpvVolumeLevel) fica intocado.
+    private val subtitleTtsSpeaker = SubtitleTtsSpeaker(context) { speaking ->
+        applySubtitleTtsDucking(speaking)
+    }
+
+    private fun mpvVolumeProperty(level: Float, ducked: Boolean): Double {
+        val base = 100.0 * playerBoostLinearGain(level).toDouble().pow(1.0 / 3.0)
+        val duck = if (ducked) SubtitleTtsRepository.current().duckFraction.toDouble() else 1.0
+        return (base * duck).coerceIn(0.0, LIBMPV_VOLUME_MAX.toDouble())
+    }
+
+    private fun applySubtitleTtsDucking(speaking: Boolean) {
+        executeMpv {
+            mpv.setPropertyDouble("volume", mpvVolumeProperty(libmpvVolumeLevel, speaking))
+        }
+    }
+
+    /** sub-text mudou: narra a legenda ativa (só tocando). */
+    fun narrateCurrentSubtitle() {
+        if (!SubtitleTtsRepository.current().enabled) return
+        executeMpv {
+            if (mpv.getPropertyBoolean("pause") == true) return@executeMpv
+            val text = mpv.getPropertyString("sub-text").orEmpty()
+            if (text.isBlank()) return@executeMpv
+            val language = mpv.getPropertyString("current-tracks/sub/lang")
+                ?: SubtitleTtsRepository.languageHint
+            subtitleTtsSpeaker.speakCue(text, language)
+        }
+    }
+
+    fun stopSubtitleNarration() {
+        subtitleTtsSpeaker.stop()
+    }
+
+    fun releaseSubtitleNarration() {
+        subtitleTtsSpeaker.release()
+    }
     /** mpv has opened the current file and read its tracks. */
     @Volatile
     private var fileLoaded = false
@@ -3443,6 +3531,7 @@ private class NuvioLibmpvView(
     }
 
     fun seekToMs(positionMs: Long) {
+        stopSubtitleNarration()
         executeMpv {
             mpv.command("seek", (positionMs.coerceAtLeast(0L) / 1000.0).toString(), "absolute")
         }
@@ -3756,6 +3845,7 @@ private class NuvioLibmpvView(
     }
 
     fun seekByMs(offsetMs: Long) {
+        stopSubtitleNarration()
         executeMpv {
             mpv.command("seek", (offsetMs / 1000.0).toString(), "relative")
         }
@@ -3863,8 +3953,7 @@ private class NuvioLibmpvView(
                 libmpvVolumeLevel = target
                 if (target != lastAppliedVolume) {
                     lastAppliedVolume = target
-                    val mpvVolume = (100.0 * playerBoostLinearGain(target).toDouble().pow(1.0 / 3.0))
-                        .coerceIn(0.0, LIBMPV_VOLUME_MAX.toDouble())
+                    val mpvVolume = mpvVolumeProperty(target, subtitleTtsSpeaker.isSpeaking)
                     executeMpv { mpv.setPropertyDouble("volume", mpvVolume) }
                 }
                 return PlayerAudioLevel(
@@ -3936,6 +4025,7 @@ private class NuvioLibmpvView(
             }
 
             override fun selectSubtitleTrack(index: Int) {
+                stopSubtitleNarration()
                 InAppLogger.info("MPV/Android", "select subtitle track index=$index")
                 if (index < 0) {
                     executeMpv { mpv.setPropertyString("sid", "no") }
@@ -3948,12 +4038,14 @@ private class NuvioLibmpvView(
             }
 
             override fun setSubtitleUri(url: String) {
+                stopSubtitleNarration()
                 InAppLogger.info("MPV/Android", "set external subtitle url=${InAppLogger.redactUrl(url)}")
                 // A downloaded subtitle arrives as a file: URI; mpv wants the path.
                 executeMpv { mpv.command("sub-add", url.toMpvSource(), "select") }
             }
 
             override fun clearExternalSubtitle() {
+                stopSubtitleNarration()
                 InAppLogger.info("MPV/Android", "clear external subtitle")
                 executeMpv { mpv.setPropertyString("sid", "no") }
             }
@@ -5745,6 +5837,7 @@ private class SubtitleOffsetRenderersFactory(
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
     private val onTextOutputCreated: (CueNormalizingTextOutput) -> Unit = {},
+    private val onCuesText: (List<Cue>) -> Unit = {},
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
         context: Context,
@@ -5845,6 +5938,7 @@ private class SubtitleOffsetRenderersFactory(
             rtlSession = rtlSession,
             presentCues = presentCues,
             videoBoundsFractionProvider = videoBoundsFractionProvider,
+            onCuesText = onCuesText,
         ).also(onTextOutputCreated)
         val startIndex = out.size
         super.buildTextRenderers(context, normalizingOutput, outputLooper, extensionRendererMode, out)
@@ -5909,6 +6003,7 @@ private class CueNormalizingTextOutput(
     private val rtlSession: PlayerSubtitleRtlFix.Session,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
+    private val onCuesText: (List<Cue>) -> Unit = {},
 ) : TextOutput {
     private var lastRawCueGroup: CueGroup? = null
 
@@ -5922,13 +6017,16 @@ private class CueNormalizingTextOutput(
     override fun onCues(cueGroup: CueGroup) {
         lastRawCueGroup = cueGroup
         val processed = cueGroup.cues.mapNotNull(::processCue)
+        onCuesText(processed)
         delegate.onCues(CueGroup(presentCues(processed), cueGroup.presentationTimeUs))
     }
 
     @Deprecated("Uses the deprecated Media3 callback for text outputs.")
     override fun onCues(cues: List<Cue>) {
         lastRawCueGroup = CueGroup(cues, 0L)
-        delegate.onCues(presentCues(cues.mapNotNull(::processCue)))
+        val processed = cues.mapNotNull(::processCue)
+        onCuesText(processed)
+        delegate.onCues(presentCues(processed))
     }
 
     private fun processCue(cue: Cue): Cue? {
