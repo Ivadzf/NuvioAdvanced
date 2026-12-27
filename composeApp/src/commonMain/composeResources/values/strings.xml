@@ -1069,7 +1069,7 @@
     <string name="live_tv_no_playlist_message">Add one or more M3U playlists in Settings > Integrations > Live TV to list channels here.</string>
     <string name="live_tv_settings_section_navigation">NAVIGATION</string>
     <string name="live_tv_settings_navigation_title">Show Live TV in navigation</string>
-    <string name="live_tv_settings_navigation_description">Display the Live TV tab in the app navigation bar.</string>
+    <string name="live_tv_settings_navigation_description">Display the Live TV tab in the navigation bar for this profile. Hiding it keeps your lists and addons; turn it back on to restore the tab.</string>
     <string name="live_tv_settings_section_playlist">PLAYLISTS</string>
     <string name="live_tv_settings_section_providers">PROVIDERS</string>
     <string name="live_tv_xtream_title">Xtream</string>

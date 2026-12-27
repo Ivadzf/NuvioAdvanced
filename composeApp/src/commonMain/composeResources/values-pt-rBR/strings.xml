@@ -1026,7 +1026,7 @@
     <string name="live_tv_no_playlist_message">Adicione uma ou mais playlists M3U em configurações &gt; integrações &gt; TV ao vivo para listar os canais aqui.</string>
     <string name="live_tv_settings_section_navigation">NAVEGAÇÃO</string>
     <string name="live_tv_settings_navigation_title">Exibir TV ao vivo na navegação</string>
-    <string name="live_tv_settings_navigation_description">Exibe a aba TV ao vivo na barra de navegação do aplicativo.</string>
+    <string name="live_tv_settings_navigation_description">Exibe a aba TV ao vivo na barra de navegação neste perfil. Esconder não apaga suas listas nem addons; religar traz a aba de volta.</string>
     <string name="live_tv_settings_section_playlist">PLAYLISTS</string>
     <string name="live_tv_settings_section_providers">PROVEDORES</string>
     <string name="live_tv_xtream_title">Xtream</string>

@@ -165,7 +165,10 @@ internal fun LazyListScope.liveTvSettingsContent(
     isTablet: Boolean,
     uiState: LiveTvUiState,
 ) {
-    if (uiState.hasPlaylist) {
+    // Interruptor da aba sempre visivel, mesmo sem lista: quem nao usa
+    // canais e justamente quem quer tirar a aba. Esconder nao apaga
+    // listas nem addons; religar volta tudo como estava.
+    run {
         item {
             SettingsSection(
                 title = stringResource(Res.string.live_tv_settings_section_navigation),
