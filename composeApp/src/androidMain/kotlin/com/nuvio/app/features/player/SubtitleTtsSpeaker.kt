@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -23,6 +24,7 @@ internal class SubtitleTtsSpeaker(
     private var tts: TextToSpeech? = null
     private var ready = false
     private var failed = false
+    private var lastFailureAtMs = 0L
     private var pending: PendingUtterance? = null
     private var lastSpokenText: String? = null
     private var lastLanguageTag: String? = null
@@ -56,7 +58,11 @@ internal class SubtitleTtsSpeaker(
         val utterance = PendingUtterance(text, languageTag, settings.speechRate)
         if (ready) {
             speakNow(utterance)
-        } else if (!failed) {
+        } else if (!failed || retryDue()) {
+            // Falha de inicialização não é sentença: depois da espera o
+            // motor tenta de novo (usuário pode ter ligado o TTS do
+            // aparelho no meio). Enquanto isso o painel mostra o motivo.
+            failed = false
             pending = utterance
             ensureInitialized()
         }
@@ -77,23 +83,38 @@ internal class SubtitleTtsSpeaker(
         tts?.shutdown()
         tts = null
         ready = false
+        failed = false
     }
+
+    private fun retryDue(): Boolean =
+        System.currentTimeMillis() - lastFailureAtMs >= RETRY_AFTER_FAILURE_MS
 
     private fun ensureInitialized() {
         if (tts != null) return
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
+                failed = false
+                SubtitleTtsRepository.clearFailure()
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = setSpeaking(true)
 
                     override fun onDone(utteranceId: String?) = setSpeaking(false)
 
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) = setSpeaking(false)
+                    override fun onError(utteranceId: String?) {
+                        onUtteranceError(utteranceId, TextToSpeech.ERROR)
+                    }
 
-                    override fun onError(utteranceId: String?, errorCode: Int) =
-                        setSpeaking(false)
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        onUtteranceError(utteranceId, errorCode)
+                    }
 
                     override fun onStop(utteranceId: String?, interrupted: Boolean) =
                         setSpeaking(false)
@@ -103,8 +124,18 @@ internal class SubtitleTtsSpeaker(
                     speakNow(utterance)
                 }
             } else {
+                // Sem <queries> TTS_SERVICE no manifest o Android 11+
+                // esconde o motor e cai aqui; também cai sem TTS
+                // instalado. O painel avisa — nunca silêncio sem motivo.
                 failed = true
+                lastFailureAtMs = System.currentTimeMillis()
                 pending = null
+                lastSpokenText = null
+                tts?.shutdown()
+                tts = null
+                SubtitleTtsRepository.reportFailure(
+                    SubtitleTtsFailure.ENGINE_UNAVAILABLE,
+                )
                 InAppLogger.warn("SubtitleTts/Android", "TTS init failed status=$status")
             }
         }
@@ -117,9 +148,31 @@ internal class SubtitleTtsSpeaker(
         val utteranceId = "subtitle-tts-${utteranceCounter.incrementAndGet()}"
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f)
         }
         // QUEUE_FLUSH: legenda nova corta a fala velha, nunca enfileira atraso.
-        engine.speak(utterance.text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        val result = engine.speak(
+            utterance.text,
+            TextToSpeech.QUEUE_FLUSH,
+            params,
+            utteranceId,
+        )
+        if (result == TextToSpeech.ERROR) {
+            lastSpokenText = null
+            setSpeaking(false)
+            SubtitleTtsRepository.reportFailure(SubtitleTtsFailure.SPEAK_FAILED)
+            InAppLogger.warn("SubtitleTts/Android", "TTS speak refused")
+        }
+    }
+
+    private fun onUtteranceError(utteranceId: String?, errorCode: Int) {
+        setSpeaking(false)
+        lastSpokenText = null
+        SubtitleTtsRepository.reportFailure(SubtitleTtsFailure.SPEAK_FAILED)
+        InAppLogger.warn(
+            "SubtitleTts/Android",
+            "TTS utterance error id=$utteranceId code=$errorCode",
+        )
     }
 
     private fun applyLanguage(engine: TextToSpeech, languageTag: String?) {
@@ -134,12 +187,21 @@ internal class SubtitleTtsSpeaker(
                 "SubtitleTts/Android",
                 "TTS language not available tag=$tag result=$result",
             )
-            // Sem voz nesse idioma, volta pro padrão do aparelho em vez
-            // de narrar com sotaque de outra língua sem avisar no log.
+            // Sem voz nesse idioma, volta pro padrão do aparelho e o
+            // painel avisa, em vez de narrar com sotaque de outra
+            // língua sem explicação.
             engine.language = Locale.getDefault()
             lastLanguageTag = null
+            SubtitleTtsRepository.reportFailure(
+                SubtitleTtsFailure.LANGUAGE_MISSING,
+            )
         } else {
             lastLanguageTag = tag
+            if (SubtitleTtsRepository.failure.value ==
+                SubtitleTtsFailure.LANGUAGE_MISSING
+            ) {
+                SubtitleTtsRepository.clearFailure()
+            }
         }
     }
 
@@ -147,6 +209,10 @@ internal class SubtitleTtsSpeaker(
         if (isSpeaking == speaking) return
         isSpeaking = speaking
         onSpeakingChanged(speaking)
+    }
+
+    private companion object {
+        const val RETRY_AFTER_FAILURE_MS = 15_000L
     }
 }
 

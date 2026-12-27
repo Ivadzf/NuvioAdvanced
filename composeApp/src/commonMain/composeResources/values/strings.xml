@@ -512,6 +512,9 @@
     <string name="subtitle_tts_duck">Video volume while narrating</string>
     <string name="subtitle_tts_no_subtitle">Pick a subtitle first — there is nothing to narrate</string>
     <string name="subtitle_tts_unsupported">Narration is not available on this platform</string>
+    <string name="subtitle_tts_engine_unavailable">No voice engine available — check the device text-to-speech settings</string>
+    <string name="subtitle_tts_speak_failed">The device voice could not speak this subtitle</string>
+    <string name="subtitle_tts_language_missing">No voice for this subtitle language — narrating with the device default voice</string>
     <string name="compose_player_text_opacity">Text Opacity</string>
     <string name="compose_player_brightness_level">Brightness %1$s</string>
     <string name="compose_player_volume_level">Volume %1$s</string>

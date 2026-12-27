@@ -64,6 +64,9 @@ import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import nuvio.composeapp.generated.resources.subtitle_tts_unsupported
+import nuvio.composeapp.generated.resources.subtitle_tts_engine_unavailable
+import nuvio.composeapp.generated.resources.subtitle_tts_speak_failed
+import nuvio.composeapp.generated.resources.subtitle_tts_language_missing
 import nuvio.composeapp.generated.resources.subtitle_tts_no_subtitle
 import nuvio.composeapp.generated.resources.subtitle_tts_duck
 import nuvio.composeapp.generated.resources.subtitle_tts_rate
@@ -623,6 +626,7 @@ private fun SubtitleTtsRail(
     val tokens = MaterialTheme.nuvio
     LaunchedEffect(Unit) { SubtitleTtsRepository.ensureLoaded() }
     val settings by SubtitleTtsRepository.settings.collectAsState()
+    val failure by SubtitleTtsRepository.failure.collectAsState()
 
     SubtitleRail(
         title = stringResource(Res.string.subtitle_tts_title),
@@ -670,6 +674,29 @@ private fun SubtitleTtsRail(
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+            // Falha de voz aparece aqui com o motivo: narração muda
+            // sem explicação foi o bug do teste no aparelho.
+            if (settings.enabled && !isIos) {
+                val failureText = when (failure) {
+                    SubtitleTtsFailure.ENGINE_UNAVAILABLE ->
+                        stringResource(Res.string.subtitle_tts_engine_unavailable)
+
+                    SubtitleTtsFailure.SPEAK_FAILED ->
+                        stringResource(Res.string.subtitle_tts_speak_failed)
+
+                    SubtitleTtsFailure.LANGUAGE_MISSING ->
+                        stringResource(Res.string.subtitle_tts_language_missing)
+
+                    null -> null
+                }
+                if (failureText != null) {
+                    Text(
+                        text = failureText,
+                        color = tokens.colors.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             if (settings.enabled && !isIos) {
                 Text(

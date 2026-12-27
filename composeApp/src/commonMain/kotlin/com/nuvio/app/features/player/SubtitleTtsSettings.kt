@@ -31,9 +31,34 @@ internal expect object SubtitleTtsSettingsStorage {
     fun savePayload(payload: String)
 }
 
+/** Por que a narração não está falando; o painel mostra, nunca silêncio sem motivo. */
+enum class SubtitleTtsFailure {
+    /** Motor de voz do aparelho não inicializou (sem TTS instalado/desativado). */
+    ENGINE_UNAVAILABLE,
+
+    /** O motor aceitou inicializar mas recusou falar a legenda. */
+    SPEAK_FAILED,
+
+    /** Sem voz no idioma da legenda; narra no idioma padrão do aparelho. */
+    LANGUAGE_MISSING,
+}
+
 object SubtitleTtsRepository {
     private val _settings = MutableStateFlow(SubtitleTtsSettings())
     val settings: StateFlow<SubtitleTtsSettings> = _settings.asStateFlow()
+
+    private val _failure = MutableStateFlow<SubtitleTtsFailure?>(null)
+
+    /** Última falha da narração, pra UI avisar em vez de ficar muda sem explicação. */
+    val failure: StateFlow<SubtitleTtsFailure?> = _failure.asStateFlow()
+
+    fun reportFailure(failure: SubtitleTtsFailure) {
+        _failure.value = failure
+    }
+
+    fun clearFailure() {
+        _failure.value = null
+    }
 
     /**
      * Idioma da legenda selecionada, avisado pelo painel de legendas.
@@ -61,6 +86,9 @@ object SubtitleTtsRepository {
         ensureLoaded()
         val normalized = settings.normalized()
         if (normalized == _settings.value) return
+        // Religar a narração limpa a falha antiga: o motor tenta de novo
+        // e, se falhar outra vez, o aviso volta com o motivo atual.
+        if (normalized.enabled && !_settings.value.enabled) clearFailure()
         _settings.value = normalized
         SubtitleTtsSettingsStorage.savePayload(
             listOf(
@@ -78,6 +106,7 @@ object SubtitleTtsRepository {
     fun onProfileChanged() {
         hasLoaded = false
         languageHint = null
+        clearFailure()
         _settings.value = SubtitleTtsSettings()
         ensureLoaded()
     }

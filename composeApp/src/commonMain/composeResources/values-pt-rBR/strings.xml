@@ -502,6 +502,9 @@
     <string name="subtitle_tts_duck">Volume do vídeo durante a narração</string>
     <string name="subtitle_tts_no_subtitle">Escolha uma legenda primeiro — não há nada pra narrar</string>
     <string name="subtitle_tts_unsupported">Narração não disponível nesta plataforma</string>
+    <string name="subtitle_tts_engine_unavailable">Sem motor de voz disponível — confira a conversão de texto em voz do aparelho</string>
+    <string name="subtitle_tts_speak_failed">A voz do aparelho não conseguiu narrar esta legenda</string>
+    <string name="subtitle_tts_language_missing">Sem voz no idioma desta legenda — narrando com a voz padrão do aparelho</string>
     <string name="compose_player_text_opacity">Opacidade do texto</string>
     <string name="compose_player_brightness_level">Brilho %1$s</string>
     <string name="compose_player_volume_level">Volume: %1$s</string>

@@ -22,6 +22,12 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" android:scheme="content" />
         </intent>
+        <!-- Narração TTS da legenda: sem esta declaração o Android 11+
+             esconde o motor de voz do app (visibilidade de pacotes) e o
+             TextToSpeech falha na inicialização em silêncio. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
