@@ -242,6 +242,50 @@ class SubtitleCandidatePoolTest {
         assertNull(SubtitleCandidatePool.languageKey("  "))
     }
 
+    @Test
+    fun poolKeepsRegionalVariantsApart() {
+        fun same(candidate: String?, candidateLabel: String? = null, chosen: String?, chosenLabel: String? = null) =
+            SubtitleCandidatePool.samePoolLanguage(candidate, candidateLabel, chosen, chosenLabel)
+
+        // Portuguese: pt-PT and generic pt never join a pt-BR pool, and vice versa.
+        assertTrue(same("pt-BR", chosen = "pob"))
+        assertTrue(same("Portuguese (Brazil)", chosen = "pt-BR"))
+        assertTrue(same("pt", candidateLabel = "Filme · Português (Brasil) · Addon", chosen = "pt-BR"))
+        assertTrue(!same("pt-PT", chosen = "pt-BR"))
+        assertTrue(!same("pt", chosen = "pt-BR"))
+        assertTrue(!same("Portuguese", chosen = "pt-BR"))
+        assertTrue(!same("pt-BR", chosen = "pt-PT"))
+        assertTrue(!same("pt-BR", chosen = "pt"))
+        assertTrue(same("pt-PT", chosen = "pt"))
+        assertTrue(same("pt", chosen = "Portuguese (Portugal)"))
+
+        // Spanish and Chinese follow the same default-variant rule.
+        assertTrue(same("es-ES", chosen = "es"))
+        assertTrue(!same("es-419", chosen = "es"))
+        assertTrue(!same("es", chosen = "es-419"))
+        assertTrue(same("es-MX", chosen = "es-419"))
+        assertTrue(same("es", candidateLabel = "Latino · Addon", chosen = "es-419"))
+        assertTrue(!same("zh-TW", chosen = "zh"))
+        assertTrue(same("zh-CN", chosen = "zh"))
+        assertTrue(!same("zh", chosen = "zh-Hant"))
+
+        // Other languages: declared regions never mix; a generic file may join either pool.
+        assertTrue(!same("en-GB", chosen = "en-US"))
+        assertTrue(!same("en-US", chosen = "en-GB"))
+        assertTrue(same("en", chosen = "en-GB"))
+        assertTrue(same("en-GB", chosen = "en"))
+        assertTrue(same("eng", chosen = "English"))
+        assertTrue(!same("fr-CA", chosen = "fr-FR"))
+        assertTrue(same("fr", chosen = "fr-CA"))
+        assertTrue(!same("sr-Cyrl", chosen = "sr-Latn"))
+
+        // Different languages and unknown languages never join.
+        assertTrue(!same("en", chosen = "pt-BR"))
+        assertTrue(!same("unknown", chosen = "en"))
+        assertTrue(!same(null, chosen = "en"))
+        assertTrue(!same("en", chosen = null))
+    }
+
     /**
      * Plays [full] back with a 60 s look-ahead, updating every 10 s. Like the controller, the pool is
      * only asked while the chosen subtitle's [tracker] (when given) has not locked.

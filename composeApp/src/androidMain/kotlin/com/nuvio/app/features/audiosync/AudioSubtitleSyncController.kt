@@ -745,10 +745,18 @@ internal class AudioSubtitleSyncController(
      */
     private fun startPool(current: Session) {
         if (!enabled || released || session !== current || current.key in switchedAway) return
-        val language = SubtitleCandidatePool.languageKey(candidates.firstOrNull { it.url == current.key }?.language)
+        val chosen = candidates.firstOrNull { it.url == current.key }
+        val language = SubtitleCandidatePool.languageKey(chosen?.language, chosen?.label)
             ?: return
         val alternatives = candidates
-            .filter { it.url != current.key && SubtitleCandidatePool.languageKey(it.language) == language }
+            .filter {
+                it.url != current.key && SubtitleCandidatePool.samePoolLanguage(
+                    candidateLanguage = it.language,
+                    candidateLabel = it.label,
+                    chosenLanguage = chosen?.language,
+                    chosenLabel = chosen?.label,
+                )
+            }
             .distinctBy { it.url }
             .take(MAX_ALTERNATIVES)
         if (alternatives.isEmpty()) return

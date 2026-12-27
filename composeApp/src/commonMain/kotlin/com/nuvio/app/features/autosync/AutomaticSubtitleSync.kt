@@ -1,7 +1,7 @@
 package com.nuvio.app.features.autosync
 
 import com.nuvio.app.features.addons.RawHttpResponse
-import com.nuvio.app.features.player.SubtitleLanguageMatching
+import com.nuvio.app.features.audiosync.SubtitleCandidatePool
 import com.nuvio.app.features.player.SubtitleSyncCue
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -393,23 +393,21 @@ internal object AutomaticSubtitleSync {
                 val snapshot =
                     (alternativeSubtitlesProvider?.invoke() ?: alternativeSubtitles)
                         .distinctBy(::candidateKey)
-                val language =
-                    snapshot.firstOrNull { candidateKey(it) == selectedKey }
-                        ?.language
-                        ?.takeIf { it.isNotBlank() }
-                        ?: snapshot.firstOrNull { it.url == selectedSubtitleUrl }
-                            ?.language
-                            ?.takeIf { it.isNotBlank() }
-                        ?: preferredLanguage?.takeIf { it.isNotBlank() }
+                val selected = snapshot.firstOrNull { candidateKey(it) == selectedKey }
+                    ?: snapshot.firstOrNull { it.url == selectedSubtitleUrl }
+                val language = selected?.language?.takeIf { it.isNotBlank() }
+                    ?: preferredLanguage?.takeIf { it.isNotBlank() }
 
                 return snapshot
                     .asSequence()
                     .filter { it.url.isNotBlank() && candidateKey(it) != selectedKey }
                     .filter { candidate ->
                         language.isNullOrBlank() ||
-                            SubtitleLanguageMatching.matchesLanguageCode(
-                                candidate.language,
-                                language,
+                            SubtitleCandidatePool.samePoolLanguage(
+                                candidateLanguage = candidate.language,
+                                candidateLabel = candidate.name,
+                                chosenLanguage = language,
+                                chosenLabel = selected?.name,
                             )
                     }
                     .distinctBy(::candidateKey)
@@ -464,29 +462,35 @@ internal object AutomaticSubtitleSync {
                 (alternativeSubtitlesProvider?.invoke() ?: alternativeSubtitles)
                     .distinctBy(::candidateKey)
 
+            fun selectedCandidate(
+                candidates: List<AutoSyncSubtitleCandidate>,
+            ): AutoSyncSubtitleCandidate? =
+                candidates.firstOrNull { candidateKey(it) == selectedKey }
+                    ?: candidates.firstOrNull { it.url == selectedSubtitleUrl }
+
             fun selectedLanguage(
                 candidates: List<AutoSyncSubtitleCandidate>,
             ): String? =
-                candidates.firstOrNull { candidateKey(it) == selectedKey }
-                    ?.language
-                    ?.takeIf { it.isNotBlank() }
-                    ?: candidates.firstOrNull { it.url == selectedSubtitleUrl }
-                        ?.language
-                        ?.takeIf { it.isNotBlank() }
+                selectedCandidate(candidates)?.language?.takeIf { it.isNotBlank() }
                     ?: preferredLanguage?.takeIf { it.isNotBlank() }
 
+            // Same language and same declared regional variant: a pt-PT file never joins a
+            // pt-BR pool (and vice versa), so the winner saved for the viewer is their variant.
             fun sameLanguageAlternatives(
                 candidates: List<AutoSyncSubtitleCandidate>,
                 language: String?,
+                selectedName: String?,
             ): List<AutoSyncSubtitleCandidate> =
                 candidates
                     .asSequence()
                     .filter { it.url.isNotBlank() && candidateKey(it) != selectedKey }
                     .filter { candidate ->
                         language.isNullOrBlank() ||
-                            SubtitleLanguageMatching.matchesLanguageCode(
-                                candidate.language,
-                                language,
+                            SubtitleCandidatePool.samePoolLanguage(
+                                candidateLanguage = candidate.language,
+                                candidateLabel = candidate.name,
+                                chosenLanguage = language,
+                                chosenLabel = selectedName,
                             )
                     }
                     .distinctBy(::candidateKey)
@@ -494,7 +498,8 @@ internal object AutomaticSubtitleSync {
 
             var availableCandidates = currentExternalCandidates()
             var language = selectedLanguage(availableCandidates)
-            var alternatives = sameLanguageAlternatives(availableCandidates, language)
+            var selectedName = selectedCandidate(availableCandidates)?.name
+            var alternatives = sameLanguageAlternatives(availableCandidates, language, selectedName)
             // Providers emit incrementally. Reuse one shared grace budget across retries/formats
             // while a fetch is actually in progress; never add a fixed wait after completion.
             val candidateDeadline = sharedCandidateDeadlineMs ?: (clockMs() + FALLBACK_CANDIDATE_WAIT_MS)
@@ -517,7 +522,8 @@ internal object AutomaticSubtitleSync {
                 while (alternatives.isEmpty() && selected == null) {
                     availableCandidates = currentExternalCandidates()
                     language = selectedLanguage(availableCandidates)
-                    alternatives = sameLanguageAlternatives(availableCandidates, language)
+                    selectedName = selectedCandidate(availableCandidates)?.name
+                    alternatives = sameLanguageAlternatives(availableCandidates, language, selectedName)
                     if (alternatives.isNotEmpty()) break
                     if (consumeSelectedIfCompleted() && selected != null) break
 
@@ -573,7 +579,7 @@ internal object AutomaticSubtitleSync {
                     if (pendingSeedLoads.isEmpty()) {
                         val waitMs = remainingCandidateWait()
                         availableCandidates = currentExternalCandidates()
-                        alternatives = sameLanguageAlternatives(availableCandidates, language)
+                        alternatives = sameLanguageAlternatives(availableCandidates, language, selectedName)
                         remaining = alternatives.filterNot { candidateKey(it) in prefetchedAlternativeLoads }.iterator()
                         if (!remaining.hasNext()) {
                             if (waitMs == 0L) break
@@ -712,8 +718,9 @@ internal object AutomaticSubtitleSync {
                 if (alternativeSubtitlesProvider == null) return
                 availableCandidates = currentExternalCandidates()
                 language = selectedLanguage(availableCandidates)
+                selectedName = selectedCandidate(availableCandidates)?.name
                 val refreshed =
-                    sameLanguageAlternatives(availableCandidates, language) +
+                    sameLanguageAlternatives(availableCandidates, language, selectedName) +
                         selectedCandidateMetadata
                 refreshed.distinctBy(::candidateKey).forEach(::registerCandidate)
             }

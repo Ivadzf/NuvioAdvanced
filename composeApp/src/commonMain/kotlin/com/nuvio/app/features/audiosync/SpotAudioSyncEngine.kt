@@ -31,6 +31,8 @@ internal class AudioSyncReference(
     val url: String,
     val language: String,
     val headers: Map<String, String>,
+    /** Name shown to the user; may declare the regional variant the language field omits. */
+    val label: String = "",
 )
 
 internal class AudioSyncSpotRequest(
@@ -535,10 +537,18 @@ internal class SpotAudioSyncEngine(
     private fun startPool(current: Session) {
         if (!enabled || released || session !== current) return
         if (synchronized(poolLock) { current.key in switchedAway }) return
-        val language = SubtitleCandidatePool.languageKey(candidates.firstOrNull { it.url == current.key }?.language)
+        val chosen = candidates.firstOrNull { it.url == current.key }
+        val language = SubtitleCandidatePool.languageKey(chosen?.language, chosen?.label)
             ?: return
         val alternatives = candidates
-            .filter { it.url != current.key && SubtitleCandidatePool.languageKey(it.language) == language }
+            .filter {
+                it.url != current.key && SubtitleCandidatePool.samePoolLanguage(
+                    candidateLanguage = it.language,
+                    candidateLabel = it.label,
+                    chosenLanguage = chosen?.language,
+                    chosenLabel = chosen?.label,
+                )
+            }
             .distinctBy { it.url }
             .take(MAX_ALTERNATIVES)
         if (alternatives.isEmpty()) return

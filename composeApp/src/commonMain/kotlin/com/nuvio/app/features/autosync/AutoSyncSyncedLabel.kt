@@ -38,9 +38,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.nuvio
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import nuvio.composeapp.generated.resources.Res
@@ -138,9 +144,39 @@ internal object AutoSyncSyncedSubtitle {
         _details.value = details
     }
 
+    /**
+     * Safety net for the spinning indicator: an IN_PROGRESS status that nothing resolves,
+     * cancels or fails within this long clears itself instead of spinning for the rest of the
+     * film. Legitimate runs finish far sooner (downloads and reference waits are bounded in
+     * seconds; the audio search reports failure after 90 s of playback), and a run that is
+     * still going afterwards only loses its indicator, never its result: the terminal mark
+     * still lands when it finishes.
+     */
+    internal var inProgressTimeoutMs: Long = DEFAULT_IN_PROGRESS_TIMEOUT_MS
+
+    private val expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var expiryJob: Job? = null
+
+    private fun scheduleExpiry(run: Status) {
+        expiryJob?.cancel()
+        val timeoutMs = inProgressTimeoutMs
+        expiryJob = expiryScope.launch {
+            delay(timeoutMs)
+            _status.compareAndSet(run, null)
+        }
+    }
+
+    private fun cancelExpiry() {
+        expiryJob?.cancel()
+        expiryJob = null
+    }
+
     fun start(subtitleUrl: String, via: AutoSyncVia = AutoSyncVia.EMBEDDED): Status {
         _details.value = null
-        return Status(subtitleUrl, AutoSyncState.IN_PROGRESS, via).also { _status.value = it }
+        return Status(subtitleUrl, AutoSyncState.IN_PROGRESS, via).also {
+            _status.value = it
+            scheduleExpiry(it)
+        }
     }
 
     fun mark(
@@ -150,6 +186,7 @@ internal object AutoSyncSyncedSubtitle {
     ): Status {
         val next = Status(subtitleUrl, state, via)
         _status.value = next
+        if (state == AutoSyncState.IN_PROGRESS) scheduleExpiry(next) else cancelExpiry()
         if (
             via == AutoSyncVia.EMBEDDED &&
             (state == AutoSyncState.SYNCED || state == AutoSyncState.PARTIAL || state == AutoSyncState.NOT_NEEDED)
@@ -160,17 +197,24 @@ internal object AutoSyncSyncedSubtitle {
     }
 
     fun fail(run: Status?) {
-        if (run != null) _status.compareAndSet(run, Status(run.url, AutoSyncState.FAILED, run.via))
+        // Only the run that owned the indicator may stop its expiry; a stale run ending late
+        // must not disarm the safety net of the run that replaced it.
+        if (run != null && _status.compareAndSet(run, Status(run.url, AutoSyncState.FAILED, run.via))) {
+            cancelExpiry()
+        }
     }
 
     fun end(run: Status?) {
-        if (run != null) _status.compareAndSet(run, null)
+        if (run != null && _status.compareAndSet(run, null)) cancelExpiry()
     }
 
     fun clear() {
+        cancelExpiry()
         _status.value = null
         _details.value = null
     }
+
+    private const val DEFAULT_IN_PROGRESS_TIMEOUT_MS = 10 * 60_000L
 }
 
 /** "Auto synced" chip for the selected add-on subtitle in the subtitle panel; empty otherwise. */

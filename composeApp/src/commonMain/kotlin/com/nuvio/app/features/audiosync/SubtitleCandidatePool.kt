@@ -487,31 +487,151 @@ internal class SubtitleCandidatePool(
             "zht" to "zho-Hant", "zhs" to "zho",
         )
         private val brazilian = setOf("br", "bra", "brazil", "brasil", "brazilian", "brasileiro")
+        private val europeanPortuguese = setOf("pt", "prt", "portugal", "european", "europeu", "iberian")
         private val latinAmerican = setOf("419", "la", "lat", "latam", "latin", "latino", "latinoamericano", "mx")
+        private val castilian = setOf("es", "esp", "spain", "castilian", "castellano")
         private val traditionalChinese = setOf("hant", "tw", "hk", "mo", "taiwan", "hong", "traditional", "cht")
         private val simplifiedChinese = setOf("hans", "cn", "simplified")
+        private val unknownLanguages = setOf("unknown", "und", "mul", "zxx", "mis")
+
+        // A subtitle's display name is weaker evidence than its language field (a film title can
+        // contain "Brazil"), so only explicit variant tags in the name count.
+        private val brazilianLabelTags = listOf(
+            "pt-br", "pt_br", "pob", "brazilian", "brasileiro", "brasileira",
+            "português brasileiro", "portugues brasileiro", "(br)", "[br]",
+        )
+        private val europeanLabelTags = listOf(
+            "pt-pt", "pt_pt", "portugal", "european portuguese", "português europeu",
+            "portugues europeu", "iberian portuguese", "(eu)", "[eu]",
+        )
+        private val latinAmericanLabelTags = listOf(
+            "es-419", "es_419", "latino", "latina", "latinoamericano", "latinoamericana",
+            "latam", "latin america", "américa latina", "america latina", "(419)", "[419]",
+        )
+        private val castilianLabelTags = listOf(
+            "es-es", "es_es", "castilian", "castellano", "español de españa", "espanol de espana",
+        )
+        private val traditionalLabelTags = listOf(
+            "zh-hant", "zh-tw", "zh-hk", "traditional chinese", "chinese traditional", "cht",
+        )
+        private val simplifiedLabelTags = listOf(
+            "zh-hans", "zh-cn", "simplified chinese", "chinese simplified", "chs",
+        )
+
+        /** A pool language: canonical base plus its declared variant, when one is declared. */
+        private class PoolLanguage(val base: String, val variant: String?)
 
         /**
          * ISO 639-2/T code for a language code or English name ("ro", "rum", "Romanian" -> "ron").
          * Brazilian Portuguese, Latin American Spanish and Traditional Chinese are separate
          * translations and keep a suffix ("pt-BR" -> "por-BR", "es-419" -> "spa-419",
          * "zh-Hant" -> "zho-Hant"). Without a region, these languages count as the European and
-         * Simplified variants.
+         * Simplified variants. [label] is the subtitle's display name, read only for explicit
+         * variant tags when the language field itself declares none.
          */
-        fun languageKey(language: String?): String? {
-            val value = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-            val words = value.split('-', '_', ' ', '(', ')', ',', '/').filter { it.isNotEmpty() }
-            val code = words.firstOrNull() ?: return value
-            variantCodes[code]?.let { return it }
-            val base = baseLanguageKey(value, code)
-            val variant = when (base) {
-                "por" -> "BR".takeIf { words.any { it in brazilian } }
-                "spa" -> "419".takeIf { words.any { it in latinAmerican } }
-                "zho" -> "Hant".takeIf { words.any { it in traditionalChinese } && words.none { it in simplifiedChinese } }
+        fun languageKey(language: String?, label: String? = null): String? {
+            val parsed = poolLanguage(language, label) ?: return null
+            val variant = when (parsed.base) {
+                "por" -> "BR".takeIf { parsed.variant == "BR" }
+                "spa" -> "419".takeIf { parsed.variant == "419" }
+                "zho" -> "Hant".takeIf { parsed.variant == "HANT" }
                 else -> null
             }
-            return if (variant == null) base else "$base-$variant"
+            return if (variant == null) parsed.base else "${parsed.base}-$variant"
         }
+
+        /**
+         * Whether a candidate subtitle may join the chosen subtitle's sync pool: same language,
+         * and never a different declared regional variant ("pt-PT" is not a candidate for
+         * "pt-BR", "en-GB" is not one for "en-US", "es-ES" is not one for "es-419"). Portuguese,
+         * Spanish and Chinese without a region count as their European/Simplified variant, so a
+         * generic "pt" file does not enter a "pt-BR" pool either. For other languages a generic
+         * file (no region declared) may join any regional pool, since nothing declares it to be
+         * the wrong variant; two different declared regions never mix.
+         */
+        fun samePoolLanguage(
+            candidateLanguage: String?,
+            candidateLabel: String?,
+            chosenLanguage: String?,
+            chosenLabel: String?,
+        ): Boolean {
+            val candidate = poolLanguage(candidateLanguage, candidateLabel) ?: return false
+            val chosen = poolLanguage(chosenLanguage, chosenLabel) ?: return false
+            if (candidate.base != chosen.base) return false
+            val candidateVariant = candidate.variant
+            val chosenVariant = chosen.variant
+            return candidateVariant == null || chosenVariant == null || candidateVariant == chosenVariant
+        }
+
+        private fun poolLanguage(language: String?, label: String?): PoolLanguage? {
+            val value = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            val words = value.split('-', '_', ' ', '(', ')', ',', '/').filter { it.isNotEmpty() }
+            val code = words.firstOrNull() ?: return null
+            if (code in unknownLanguages) return null
+            val labelText = label?.lowercase().orEmpty()
+            variantCodes[code]?.let { key ->
+                val base = key.substringBefore('-')
+                return PoolLanguage(base, defaultVariant(base, key.substringAfter('-', "").ifEmpty { null }))
+            }
+            val base = baseLanguageKey(value, code)
+            val rest = words.drop(1)
+            val variant = when (base) {
+                "por" -> variantFromEvidence(
+                    declared = rest.any { it in brazilian } || labelText.hasAnyTag(brazilianLabelTags),
+                    other = rest.any { it in europeanPortuguese } || labelText.hasAnyTag(europeanLabelTags),
+                    declaredVariant = "BR",
+                    otherVariant = "PT",
+                )
+                "spa" -> variantFromEvidence(
+                    declared = rest.any { it in latinAmerican } || labelText.hasAnyTag(latinAmericanLabelTags),
+                    other = rest.any { it in castilian } || labelText.hasAnyTag(castilianLabelTags),
+                    declaredVariant = "419",
+                    otherVariant = "ES",
+                )
+                "zho" -> variantFromEvidence(
+                    declared = rest.any { it in traditionalChinese } || labelText.hasAnyTag(traditionalLabelTags),
+                    other = rest.any { it in simplifiedChinese } || labelText.hasAnyTag(simplifiedLabelTags),
+                    declaredVariant = "HANT",
+                    otherVariant = "HANS",
+                )
+                else -> declaredVariant(rest)
+            }
+            return PoolLanguage(base, variant)
+        }
+
+        /** The variant a generic code counts as, for the languages that have a default one. */
+        private fun defaultVariant(base: String, declared: String?): String? = when {
+            declared != null -> declared.uppercase()
+            base == "por" -> "PT"
+            base == "spa" -> "ES"
+            base == "zho" -> "HANS"
+            else -> null
+        }
+
+        /**
+         * One side's evidence wins; evidence for both variants is ambiguous and matches neither
+         * pool, and no evidence counts as the default ([otherVariant]) translation.
+         */
+        private fun variantFromEvidence(
+            declared: Boolean,
+            other: Boolean,
+            declaredVariant: String,
+            otherVariant: String,
+        ): String = when {
+            declared && other -> "AMBIGUOUS"
+            declared -> declaredVariant
+            else -> otherVariant
+        }
+
+        /** First script (4 letters) or region (2 letters / 3 digits) subtag, uppercased. */
+        private fun declaredVariant(subtags: List<String>): String? =
+            subtags.firstOrNull { subtag ->
+                (subtag.length == 4 && subtag.all { it.isLetter() }) ||
+                    (subtag.length == 2 && subtag.all { it.isLetter() }) ||
+                    (subtag.length == 3 && subtag.all { it.isDigit() })
+            }?.uppercase()
+
+        private fun String.hasAnyTag(tags: List<String>): Boolean = tags.any { contains(it) }
 
         private fun baseLanguageKey(value: String, code: String): String {
             bibliographic[code]?.let { return it }

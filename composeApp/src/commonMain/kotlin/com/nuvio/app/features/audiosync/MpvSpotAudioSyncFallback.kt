@@ -215,6 +215,7 @@ internal class MpvSpotAudioSyncFallback(
                 url = subtitle.url,
                 language = subtitle.language,
                 headers = subtitle.headers.ifEmpty { getSubtitleHeaders(subtitle.url) },
+                label = subtitle.name.orEmpty(),
             )
         }
 

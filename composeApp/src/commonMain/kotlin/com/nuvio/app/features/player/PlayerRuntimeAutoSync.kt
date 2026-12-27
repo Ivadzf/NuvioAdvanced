@@ -25,7 +25,13 @@ private fun List<AddonSubtitle>.toAutoSyncCandidates(
         AutoSyncSubtitleCandidate(
             url = subtitle.url,
             language = subtitle.language,
-            name = subtitle.addonName?.takeIf { it.isNotBlank() } ?: subtitle.display,
+            // Title/label carry the regional variant ("Português (Brasil)") when the language
+            // field only declares the base language; the sync pool reads it from here.
+            name = listOfNotNull(subtitle.title, subtitle.label, subtitle.display, subtitle.addonName)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" · ")
+                .takeIf { it.isNotBlank() },
             headers = headersByUrl[subtitle.url].orEmpty(),
         )
     }
