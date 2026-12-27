@@ -43,10 +43,13 @@ actual fun LockPlayerToLandscape() {
     }
 
     DisposableEffect(activity) {
-        val previousOrientation = activity.requestedOrientation
-
         onDispose {
-            activity.requestedOrientation = previousOrientation
+            // Always release to UNSPECIFIED instead of restoring the orientation
+            // captured on entry: if Android killed the app while the player had
+            // locked landscape, the restored activity still carries that lock,
+            // so "previous" would be the player's own landscape and the whole
+            // app would stay sideways after closing the player (#3012).
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             PlayerOrientationPreference.reset()
         }
     }
