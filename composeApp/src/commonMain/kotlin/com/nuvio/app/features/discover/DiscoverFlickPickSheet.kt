@@ -44,6 +44,8 @@ import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.components.PosterGridRow
 import kotlinx.coroutines.launch
@@ -143,7 +145,14 @@ internal fun DiscoverFlickPickSheet(
         if (tab == DiscoverTab.DISCOVER) {
             discoverResult = DiscoverUiResult.Loading
             discoverResult = when (val result = TmdbDiscoverRepository.discover(filters, page = 1)) {
-                is DiscoverResult.Page -> DiscoverUiResult.Loaded(result.items, result.totalPages, page = 1)
+                is DiscoverResult.Page -> DiscoverUiResult.Loaded(
+                    // Titulo do cofre nao aparece em recomendacao fora dele.
+                    result.items.metaPreviewsFilteredForPrivate(
+                        PrivateHomeRepository.state.value,
+                    ),
+                    result.totalPages,
+                    page = 1,
+                )
                 DiscoverResult.NeedsKey -> DiscoverUiResult.NeedsKey
                 DiscoverResult.Failed -> DiscoverUiResult.Failed
             }
@@ -164,7 +173,13 @@ internal fun DiscoverFlickPickSheet(
                     result.items.firstOrNull()?.let { picked ->
                         pickSeen = pickSeen + "${picked.type}:${picked.id}"
                     }
-                    DiscoverUiResult.Loaded(result.items, result.totalPages, page = 1)
+                    DiscoverUiResult.Loaded(
+                        result.items.metaPreviewsFilteredForPrivate(
+                            PrivateHomeRepository.state.value,
+                        ),
+                        result.totalPages,
+                        page = 1,
+                    )
                 }
                 DiscoverResult.NeedsKey -> DiscoverUiResult.NeedsKey
                 DiscoverResult.Failed -> DiscoverUiResult.Failed

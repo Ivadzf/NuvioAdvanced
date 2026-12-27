@@ -960,6 +960,7 @@ private fun MobileSettingsScreen(
                 )
                 SettingsPage.WebDav -> webDavSettingsContent(isTablet = false)
                 SettingsPage.KidsMode -> kidsModeSettingsContent(isTablet = false)
+                SettingsPage.PrivateHome -> privateHomeSettingsContent(isTablet = false)
             }
         }
         }
@@ -1470,6 +1471,7 @@ private fun TabletSettingsScreen(
                     )
                     SettingsPage.WebDav -> webDavSettingsContent(isTablet = true)
                     SettingsPage.KidsMode -> kidsModeSettingsContent(isTablet = true)
+                    SettingsPage.PrivateHome -> privateHomeSettingsContent(isTablet = true)
                 }
             }
             }

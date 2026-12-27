@@ -4,6 +4,9 @@ import androidx.compose.ui.graphics.Color
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
 import com.nuvio.app.features.kids.sectionsFilteredForKids
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
+import com.nuvio.app.features.privatehome.sectionsFilteredForPrivate
 import com.nuvio.app.core.ui.background.appBackgroundCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -151,32 +154,43 @@ fun SearchScreen(
         KidsModeRepository.ensureLoaded()
         KidsModeRepository.state
     }.collectAsStateWithLifecycle()
-    // Busca e descobrir filtrados no modo infantil (exibicao; o
-    // repository mantem o resultado completo).
-    val uiState = remember(rawUiState, kidsState.config) {
-        if (!kidsState.isActive) {
-            rawUiState
-        } else {
-            rawUiState.copy(
-                sections = rawUiState.sections.sectionsFilteredForKids(kidsState.config),
-            )
-        }
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Busca e descobrir filtrados no modo infantil e sem titulo do
+    // cofre da home privada (exibicao; o repository mantem tudo).
+    val uiState = remember(rawUiState, kidsState.config, privateState) {
+        rawUiState.copy(
+            sections = rawUiState.sections
+                .sectionsFilteredForKids(kidsState.config)
+                .sectionsFilteredForPrivate(privateState),
+        )
     }
-    val discoverUiState = remember(rawDiscoverUiState, kidsState.config) {
-        if (!kidsState.isActive) {
-            rawDiscoverUiState
-        } else {
-            rawDiscoverUiState.copy(
-                items = rawDiscoverUiState.items
-                    .metaPreviewsFilteredForKids(kidsState.config),
-            )
-        }
+    val discoverUiState = remember(rawDiscoverUiState, kidsState.config, privateState) {
+        rawDiscoverUiState.copy(
+            items = rawDiscoverUiState.items
+                .metaPreviewsFilteredForKids(kidsState.config)
+                .metaPreviewsFilteredForPrivate(privateState),
+        )
     }
     val homeCatalogSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val recentSearches by SearchHistoryRepository.uiState.collectAsStateWithLifecycle()
+    val rawRecentSearches by SearchHistoryRepository.uiState.collectAsStateWithLifecycle()
+    // Busca recente que e o nome de um titulo do cofre nao aparece fora
+    // da home privada (o historico em si nao e apagado).
+    val recentSearches = remember(rawRecentSearches, privateState) {
+        if (!privateState.isActive || privateState.items.isEmpty()) {
+            rawRecentSearches
+        } else {
+            val vaultNames = privateState.items.map { it.name.trim().lowercase() }
+            rawRecentSearches.filterNot { recent ->
+                recent.trim().lowercase() in vaultNames
+            }
+        }
+    }
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()

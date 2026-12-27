@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_home_title">Home privada</string>
+    <string name="private_home_description">Cofre com PIN deste perfil: escondido da home, pesquisa e biblioteca</string>
+    <string name="private_home_status_on">A home privada está ligada neste perfil. Título no cofre não aparece na home normal, na pesquisa, no continuar a ver, na biblioteca, nos catálogos, nas recomendações, nas transferências nem nas notificações de episódio — só dentro da home privada, depois do PIN.</string>
+    <string name="private_home_status_off">A home privada está desligada. Defina um PIN para criar o cofre deste perfil. Nada fica escondido até mover títulos para dentro dele.</string>
+    <string name="private_home_honest_notice">O cofre esconde os títulos nesta app, neste perfil. Não apaga histórico nem biblioteca, e a sincronização da conta e os trackers (Trakt, Simkl e semelhantes) continuam a receber progresso e biblioteca como antes — o que vir pode aparecer noutro aparelho ou serviço. Se esquecer o PIN, não há recuperação na app: os títulos do cofre continuam escondidos.</string>
+    <string name="private_home_create_pin">Definir PIN e ligar</string>
+    <string name="private_home_enable">Ligar a home privada</string>
+    <string name="private_home_disable">Desligar a home privada</string>
+    <string name="private_home_disable_notice">Desligar faz os títulos do cofre voltarem a aparecer fora dele. O PIN e a lista do cofre ficam guardados, por isso religar esconde outra vez.</string>
+    <string name="private_home_open">Abrir a home privada</string>
+    <string name="private_home_open_with_pin">Abrir a home privada (PIN)</string>
+    <string name="private_home_lock_now">Bloquear agora</string>
+    <string name="private_home_change_pin">Alterar o PIN</string>
+    <string name="private_home_pin_create_title">Crie o PIN da home privada</string>
+    <string name="private_home_pin_confirm_title">Introduza o PIN outra vez</string>
+    <string name="private_home_pin_enter_title">Introduza o PIN da home privada</string>
+    <string name="private_home_pin_mismatch">Os PINs não coincidem. Tente outra vez.</string>
+    <string name="private_home_pin_wrong">PIN incorreto</string>
+    <string name="private_home_pin_wait">Demasiadas tentativas. Aguarde %1$ds e tente outra vez.</string>
+    <string name="private_home_forgot_pin_notice">Esqueceu o PIN? Não há recuperação na app. Os títulos do cofre continuam escondidos até apagar os dados da app ou remover este perfil.</string>
+    <string name="private_home_gesture_title">Entrada por gesto</string>
+    <string name="private_home_gesture_description">Prima sem soltar o cartão do seu perfil no topo das Definições para abrir a home privada (o PIN continua a ser pedido).</string>
+    <string name="private_home_hide_entry_title">Esconder entrada nas definições</string>
+    <string name="private_home_hide_entry_description">Remove a linha da home privada das Definições. A entrada fica só pelo gesto acima, que continua ligado enquanto isto estiver ligado.</string>
+    <string name="private_home_lock_on_leave_title">Bloquear ao sair</string>
+    <string name="private_home_lock_on_leave_description">Pede o PIN outra vez sempre que sair da home privada. Desligado mantém esta sessão desbloqueada até fechar a app ou trocar de perfil.</string>
+    <string name="private_home_count">%1$d títulos no cofre</string>
+    <string name="private_home_add_action">Mover para a home privada</string>
+    <string name="private_home_added">Movido para a home privada</string>
+    <string name="private_home_removed">Removido da home privada</string>
+    <string name="private_home_remove_action">Remover da home privada</string>
+    <string name="private_home_empty_title">O cofre está vazio</string>
+    <string name="private_home_empty_message">Prima sem soltar um póster fora daqui e escolha “Mover para a home privada”, adicione títulos da sua biblioteca abaixo, ou veja algo estando aqui dentro — entra no cofre automaticamente.</string>
+    <string name="private_home_continue_title">Continuar a ver</string>
+    <string name="private_home_library_title">Na sua biblioteca</string>
+    <string name="private_home_all_title">Todos os títulos privados</string>
+    <string name="private_home_add_from_library_title">Adicionar da biblioteca</string>
+    <string name="private_home_search_hint">Pesquisar no cofre</string>
+    <string name="private_home_blocked_title">Título privado</string>
+    <string name="private_home_blocked_message">Este título está na home privada. Abra a home privada com o PIN para o ver.</string>
+    <string name="private_home_locked_title">Home privada bloqueada</string>
+    <string name="private_home_locked_message">Introduza o PIN para abrir a home privada deste perfil.</string>
+</resources>

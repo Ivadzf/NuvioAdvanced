@@ -5,6 +5,10 @@ import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.kidsAllows
 import com.nuvio.app.features.kids.kidsContent
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
+import com.nuvio.app.features.privatehome.PrivateHomeItem
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
+import com.nuvio.app.features.privatehome.privateKeys
 import com.nuvio.app.features.tracking.providerId
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
@@ -250,27 +254,48 @@ fun MetaDetailsScreen(
         KidsModeRepository.ensureLoaded()
         KidsModeRepository.state
     }.collectAsStateWithLifecycle()
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
     val rawDisplayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
         ?: MetaDetailsRepository.peek(type, id)
     // The catalog preview shown while details load: render it, but do not
     // let it drive writes (play/library/watched) until the real meta lands.
     val isPreviewSeed = uiState.isPreviewSeed && uiState.meta?.id == id && uiState.meta?.type == type
-    // Modo infantil: semelhantes/colecao filtrados; o titulo em si e
-    // conferido na exibicao (bloqueado nao mostra play nem episodios).
-    val displayedMeta = remember(rawDisplayedMeta, kidsState.config) {
-        if (rawDisplayedMeta == null || !kidsState.isActive) {
-            rawDisplayedMeta
-        } else {
-            rawDisplayedMeta.copy(
-                moreLikeThis = rawDisplayedMeta.moreLikeThis
-                    .metaPreviewsFilteredForKids(kidsState.config),
-                collectionItems = rawDisplayedMeta.collectionItems
-                    .metaPreviewsFilteredForKids(kidsState.config),
-            )
-        }
+    // Modo infantil e cofre: semelhantes/colecao filtrados; o titulo
+    // em si e conferido na exibicao (bloqueado nao mostra play nem
+    // episodios). Titulo do cofre com a sessao travada nao abre nem
+    // por link direto; destravado (vindo da home privada) abre normal.
+    val displayedMeta = remember(rawDisplayedMeta, kidsState.config, privateState) {
+        rawDisplayedMeta?.copy(
+            moreLikeThis = rawDisplayedMeta.moreLikeThis
+                .metaPreviewsFilteredForKids(kidsState.config)
+                .metaPreviewsFilteredForPrivate(privateState),
+            collectionItems = rawDisplayedMeta.collectionItems
+                .metaPreviewsFilteredForKids(kidsState.config)
+                .metaPreviewsFilteredForPrivate(privateState),
+        )
     }
     val kidsBlocked = kidsState.isActive && rawDisplayedMeta != null &&
         !kidsAllows(kidsState.config, rawDisplayedMeta.kidsContent())
+    val privateBlocked = privateState.isLocked && rawDisplayedMeta != null &&
+        privateState.isPrivate(rawDisplayedMeta.privateKeys())
+    // Detalhes revelam IMDb do titulo ja privado: completa os aliases
+    // do cofre pra ele casar tambem nas superficies que so conhecem o
+    // outro id.
+    LaunchedEffect(rawDisplayedMeta?.id, rawDisplayedMeta?.imdbId, privateState.isActive) {
+        val meta = rawDisplayedMeta ?: return@LaunchedEffect
+        PrivateHomeRepository.enrichAliases(
+            PrivateHomeItem(
+                type = meta.type,
+                id = meta.id,
+                name = meta.name,
+                poster = meta.poster,
+                keys = meta.privateKeys(),
+            ),
+        )
+    }
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
@@ -536,6 +561,27 @@ fun MetaDetailsScreen(
                     ) {
                         Text(stringResource(Res.string.action_retry))
                     }
+                }
+            }
+
+            privateBlocked -> {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.private_home_blocked_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = stringResource(Res.string.private_home_blocked_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -1950,7 +1996,7 @@ fun MetaDetailsScreen(
             }
         }
 
-        if (displayedMeta == null || kidsBlocked) {
+        if (displayedMeta == null || kidsBlocked || privateBlocked) {
             NuvioBackButton(
                 onClick = onBack,
                 modifier = Modifier.padding(
@@ -1973,7 +2019,7 @@ fun MetaDetailsScreen(
         val meta = displayedMeta
         val selectedEpisode = selectedEpisodeForActions
         val zoomAnchor = selectedEpisodeZoomAnchor
-        if (meta != null && !kidsBlocked && selectedEpisode != null && zoomAnchor != null) {
+        if (meta != null && !kidsBlocked && !privateBlocked && selectedEpisode != null && zoomAnchor != null) {
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, progressByVideoId) {
                 isEpisodeWatchedForActions(

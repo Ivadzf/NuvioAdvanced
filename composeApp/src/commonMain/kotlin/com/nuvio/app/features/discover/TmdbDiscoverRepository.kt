@@ -5,6 +5,8 @@ import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryRepository
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.privateKeys
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
@@ -131,7 +133,10 @@ object TmdbDiscoverRepository {
         LibraryRepository.ensureLoaded()
         val todayIso = isoDateToday()
         val currentYear = todayIso.take(4).toIntOrNull() ?: return FavoriteReleasesResult.Failed
+        // Filme do cofre nao entra na agenda fora da home privada.
+        val privateState = PrivateHomeRepository.state.value
         val candidates = LibraryRepository.uiState.value.items
+            .filterNot { privateState.isPrivate(it.privateKeys()) }
             .filter { it.type.equals("movie", ignoreCase = true) }
             .filter { item ->
                 val year = item.releaseInfo?.let { YEAR_PATTERN.find(it)?.value?.toIntOrNull() }

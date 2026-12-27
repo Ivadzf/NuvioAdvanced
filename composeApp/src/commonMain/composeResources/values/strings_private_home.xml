@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_home_title">Private home</string>
+    <string name="private_home_description">PIN vault for this profile: hidden from home, search and library</string>
+    <string name="private_home_status_on">Private home is on for this profile. Titles in the vault do not show on the normal home, in search, continue watching, library, catalogs, recommendations, downloads or episode notifications — they only appear inside the private home, after the PIN.</string>
+    <string name="private_home_status_off">Private home is off. Set a PIN to create a vault for this profile. Nothing is hidden until you move titles into it.</string>
+    <string name="private_home_honest_notice">The vault hides titles in this app, on this profile. It does not erase history or library entries, and account sync or trackers (Trakt, Simkl and similar) still receive progress and library changes as before — what you watch can still show on other devices or services. If you forget the PIN there is no recovery in the app: vault titles stay hidden.</string>
+    <string name="private_home_create_pin">Set PIN and turn on</string>
+    <string name="private_home_enable">Turn on private home</string>
+    <string name="private_home_disable">Turn off private home</string>
+    <string name="private_home_disable_notice">Turning it off makes vault titles visible outside again. The PIN and the vault list are kept, so turning it back on hides them again.</string>
+    <string name="private_home_open">Open private home</string>
+    <string name="private_home_open_with_pin">Open private home (PIN)</string>
+    <string name="private_home_lock_now">Lock now</string>
+    <string name="private_home_change_pin">Change PIN</string>
+    <string name="private_home_pin_create_title">Create the private home PIN</string>
+    <string name="private_home_pin_confirm_title">Enter the PIN again</string>
+    <string name="private_home_pin_enter_title">Enter the private home PIN</string>
+    <string name="private_home_pin_mismatch">PINs do not match. Try again.</string>
+    <string name="private_home_pin_wrong">Incorrect PIN</string>
+    <string name="private_home_pin_wait">Too many attempts. Wait %1$ds and try again.</string>
+    <string name="private_home_forgot_pin_notice">Forgot the PIN? There is no recovery in the app. Vault titles stay hidden until the app data or this profile is removed.</string>
+    <string name="private_home_gesture_title">Gesture entry</string>
+    <string name="private_home_gesture_description">Long-press your profile card at the top of Settings to open the private home (PIN still required).</string>
+    <string name="private_home_hide_entry_title">Hide settings entry</string>
+    <string name="private_home_hide_entry_description">Remove the Private home row from Settings. Entry is only by the gesture above, which stays on while this is on.</string>
+    <string name="private_home_lock_on_leave_title">Lock when leaving</string>
+    <string name="private_home_lock_on_leave_description">Ask for the PIN again every time you leave the private home. Off keeps this session unlocked until the app closes or the profile changes.</string>
+    <string name="private_home_count">%1$d titles in the vault</string>
+    <string name="private_home_add_action">Move to private home</string>
+    <string name="private_home_added">Moved to private home</string>
+    <string name="private_home_removed">Removed from private home</string>
+    <string name="private_home_remove_action">Remove from private home</string>
+    <string name="private_home_empty_title">The vault is empty</string>
+    <string name="private_home_empty_message">Long-press a poster outside and choose “Move to private home”, add titles from your library below, or play something while you are in here — it joins the vault automatically.</string>
+    <string name="private_home_continue_title">Continue watching</string>
+    <string name="private_home_library_title">In your library</string>
+    <string name="private_home_all_title">All private titles</string>
+    <string name="private_home_add_from_library_title">Add from library</string>
+    <string name="private_home_search_hint">Search the vault</string>
+    <string name="private_home_blocked_title">Private title</string>
+    <string name="private_home_blocked_message">This title is in the private home. Open the private home with the PIN to see it.</string>
+    <string name="private_home_locked_title">Private home is locked</string>
+    <string name="private_home_locked_message">Enter the PIN to open the private home for this profile.</string>
+</resources>

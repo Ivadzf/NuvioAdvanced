@@ -327,6 +327,11 @@ internal enum class SettingsPage(
         category = SettingsCategory.You,
         parentPage = Root,
     ),
+    PrivateHome(
+        titleRes = Res.string.private_home_title,
+        category = SettingsCategory.You,
+        parentPage = Root,
+    ),
 }
 
 internal val SettingsPage.opensInlineOnTablet: Boolean
@@ -395,5 +400,6 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.LiveTv -> Icons.Default.LiveTv
         SettingsPage.WebDav -> Icons.Default.FolderShared
         SettingsPage.KidsMode -> Icons.Rounded.Lock
+        SettingsPage.PrivateHome -> Icons.Rounded.Lock
         SettingsPage.DiscordRpc -> Icons.Default.Link
     }

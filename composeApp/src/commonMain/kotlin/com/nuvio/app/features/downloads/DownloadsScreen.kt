@@ -2,6 +2,8 @@ package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.downloadsFilteredForKids
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.downloadsFilteredForPrivate
 import com.nuvio.app.core.ui.NativeToolbarActionsEffect
 import com.nuvio.app.core.ui.NativeToolbarAction
 import androidx.compose.foundation.background
@@ -114,8 +116,15 @@ fun DownloadsScreen(
     }.collectAsStateWithLifecycle()
     // Modo infantil: download sem classificacao/genero segue a regra
     // do desconhecido + packs; apagar/exportar some travado.
-    val visibleItems = remember(uiState.items, kidsState.config) {
-        uiState.items.downloadsFilteredForKids(kidsState.config)
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Download de titulo do cofre nao aparece fora da home privada.
+    val visibleItems = remember(uiState.items, kidsState.config, privateState) {
+        uiState.items
+            .downloadsFilteredForKids(kidsState.config)
+            .downloadsFilteredForPrivate(privateState)
     }
     // Only surface the per-series opt-ins while Smart Downloads is globally on.
     val activeSmartSeriesIds = if (smartDownloadsPreferences.enabled) smartSeriesEnabledIds else emptySet()

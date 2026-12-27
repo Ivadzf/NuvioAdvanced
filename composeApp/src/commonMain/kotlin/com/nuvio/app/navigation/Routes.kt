@@ -103,6 +103,9 @@ data class DownloadsSettingsRoute(override val title: String = "") : SettingsDes
 }
 
 @Serializable
+data class PrivateHomeRoute(override val title: String = "") : AppRoute
+
+@Serializable
 data class DownloadShowRoute(
     val showId: String,
     override val title: String,

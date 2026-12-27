@@ -63,6 +63,9 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.canOpenCatalog
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
+import com.nuvio.app.features.privatehome.sectionsFilteredForPrivate
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -84,7 +87,19 @@ fun FolderDetailScreen(
     onPosterClick: (MetaPreview) -> Unit,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
 ) {
-    val uiState by FolderDetailRepository.uiState.collectAsState()
+    val rawUiState by FolderDetailRepository.uiState.collectAsState()
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsState()
+    // Colecao/pasta sem titulo do cofre fora da home privada.
+    val uiState = remember(rawUiState, privateState) {
+        rawUiState.copy(
+            tabs = rawUiState.tabs.map { tab ->
+                tab.copy(items = tab.items.metaPreviewsFilteredForPrivate(privateState))
+            },
+        )
+    }
     val watchedUiState by remember {
         WatchedRepository.ensureLoaded()
         WatchedRepository.uiState
@@ -345,7 +360,14 @@ private fun RowsContent(
     onPosterClick: (MetaPreview) -> Unit,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
 ) {
-    val sections = FolderDetailRepository.getCatalogSectionsForRows()
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsState()
+    val sections = remember(uiState, privateState) {
+        FolderDetailRepository.getCatalogSectionsForRows()
+            .sectionsFilteredForPrivate(privateState)
+    }
 
     if (uiState.isLoading && sections.isEmpty()) {
         LoadingIndicator()

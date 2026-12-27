@@ -3,6 +3,7 @@ package com.nuvio.app.features.settings
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +32,7 @@ import com.nuvio.app.AppLoadingProfileAvatar
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Groups
@@ -94,6 +97,10 @@ internal fun LazyListScope.settingsRootContent(
                         SettingsPageRow(
                             page = SettingsPage.KidsMode,
                             description = Res.string.kids_mode_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        PrivateHomeSettingsRow(
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )
@@ -196,6 +203,31 @@ internal fun LazyListScope.settingsRootContent(
     settingsFooterContent(isTablet = isTablet)
 }
 
+/**
+ * Linha da home privada: some se o dono escondeu a entrada nas
+ * configuracoes (a entrada fica so pelo gesto no cartao do perfil).
+ */
+@Composable
+private fun PrivateHomeSettingsRow(
+    isTablet: Boolean,
+    onPageClick: (SettingsPage) -> Unit,
+) {
+    val privateHomeState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    if (privateHomeState.isActive && privateHomeState.config.hideSettingsEntry) {
+        return
+    }
+    SettingsGroupDivider(isTablet = isTablet)
+    SettingsPageRow(
+        page = SettingsPage.PrivateHome,
+        description = Res.string.private_home_description,
+        isTablet = isTablet,
+        onPageClick = onPageClick,
+    )
+}
+
 @Composable
 private fun SettingsPageRow(
     page: SettingsPage,
@@ -218,6 +250,10 @@ private fun SettingsProfileCard(
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val privateHomeState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val profile = profileState.activeProfile
     val avatarSize = if (isTablet) 84.dp else 72.dp
@@ -228,7 +264,20 @@ private fun SettingsProfileCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .combinedClickable(
+                    onClick = onClick,
+                    // Gesto da home privada: segurar o cartao do perfil
+                    // pede a entrada (a casca exige o PIN). Desligado ou
+                    // sem gesto, segurar nao faz nada.
+                    onLongClick = if (
+                        privateHomeState.isActive &&
+                        privateHomeState.config.gestureEnabled
+                    ) {
+                        { PrivateHomeRepository.requestEntry() }
+                    } else {
+                        null
+                    },
+                )
                 .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

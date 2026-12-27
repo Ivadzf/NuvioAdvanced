@@ -232,6 +232,8 @@ open class MainActivity : AppCompatActivity() {
         SmartStreamSettingsStorage.initialize(applicationContext)
         com.nuvio.app.features.kids.KidsModeStorage.initialize(applicationContext)
         com.nuvio.app.features.kids.KidsModeRepository.ensureLoaded()
+        com.nuvio.app.features.privatehome.PrivateHomeStorage.initialize(applicationContext)
+        com.nuvio.app.features.privatehome.PrivateHomeRepository.ensureLoaded()
         WatchedThresholdStorage.initialize(applicationContext)
         StreamBadgeSettingsStorage.initialize(applicationContext)
         BingeGroupCacheStorage.initialize(applicationContext)

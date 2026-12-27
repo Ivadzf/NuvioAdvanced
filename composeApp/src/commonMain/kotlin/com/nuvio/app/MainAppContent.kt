@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.MaterialTheme
@@ -139,6 +140,12 @@ import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibrarySection
 import com.nuvio.app.features.library.rememberLibrarySectionTitleResolver
 import com.nuvio.app.features.library.LibrarySortOption
+import com.nuvio.app.features.privatehome.PrivateHomeItem
+import com.nuvio.app.features.privatehome.PrivateHomePinDialog
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.PrivateHomeScreen
+import com.nuvio.app.features.privatehome.privateKeys
+import com.nuvio.app.features.privatehome.toPrivateHomeItem
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibraryStatusAutomation
 import com.nuvio.app.features.library.PendingTrackingMembershipRemoval
@@ -333,6 +340,29 @@ internal fun MainAppContent(
         val liquidGlassNativeTabBarSupported = remember { isLiquidGlassNativeTabBarSupported() }
         var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
         var selectedPosterActionTarget by remember { mutableStateOf<PosterActionTarget?>(null) }
+        // Home privada: entrada pedida (configuracoes/gesto) e titulo
+        // aguardando PIN pra entrar no cofre sem destravar a sessao.
+        val privateHomeState by remember {
+            PrivateHomeRepository.ensureLoaded()
+            PrivateHomeRepository.state
+        }.collectAsStateWithLifecycle()
+        var privateEntryPinVisible by remember { mutableStateOf(false) }
+        var pendingPrivateAdd by remember { mutableStateOf<PrivateHomeItem?>(null) }
+        val privateHomeAddedMessage = stringResource(Res.string.private_home_added)
+        val privateHomeTitle = stringResource(Res.string.private_home_title)
+        LaunchedEffect(privateHomeState.entryRequested, privateHomeState.sessionUnlocked) {
+            if (!privateHomeState.entryRequested) return@LaunchedEffect
+            if (privateHomeState.sessionUnlocked) {
+                PrivateHomeRepository.consumeEntryRequest()
+                if (currentRoute !is PrivateHomeRoute) {
+                    navController.navigate(
+                        PrivateHomeRoute(title = privateHomeTitle),
+                    )
+                }
+            } else {
+                privateEntryPinVisible = true
+            }
+        }
         var selectedPosterAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val posterOverlayBackdrop = rememberNuvioBackdrop()
         var selectedContinueWatchingForActions by remember { mutableStateOf<ContinueWatchingItem?>(null) }
@@ -1295,6 +1325,20 @@ internal fun MainAppContent(
             startFromBeginning: Boolean,
             forceExternalPlayer: Boolean = false,
         ) {
+            // Assistir estando dentro da home privada guarda o titulo
+            // no cofre: o progresso que nascer daqui nao aparece fora.
+            if (privateHomeState.sessionUnlocked &&
+                navBackStack.any { it is PrivateHomeRoute }
+            ) {
+                PrivateHomeRepository.addItem(
+                    PrivateHomeItem(
+                        type = parentMetaType,
+                        id = parentMetaId,
+                        name = title,
+                        poster = poster,
+                    ),
+                )
+            }
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
 
@@ -2203,6 +2247,23 @@ internal fun MainAppContent(
                         onPosterLongClick = openPosterActions,
                     )
                 }
+                entry<PrivateHomeRoute> { route ->
+                    OpaqueAppSurfaces {
+                        PrivateHomeScreen(
+                            isTop = currentRoute == route,
+                            onBack = { navController.popBackStack() },
+                            onOpenMeta = { preview ->
+                                navController.navigate(
+                                    DetailRoute(
+                                        type = preview.type,
+                                        id = preview.id,
+                                        title = preview.name,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
                 entry<HomescreenSettingsRoute> { route ->
                     SettingsDestination(route, navController) { onBack ->
                         HomescreenSettingsScreen(onBack = onBack)
@@ -2568,6 +2629,35 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                        ) + listOfNotNull(
+                            // Guardar no cofre: destravado guarda direto;
+                            // travado pede o PIN so pra esta acao, sem
+                            // destravar a sessao.
+                            if (privateHomeState.isActive &&
+                                !privateHomeState.isPrivate(preview.privateKeys())
+                            ) {
+                                PosterZoomOverlayAction(
+                                    icon = Icons.Default.Lock,
+                                    label = stringResource(
+                                        Res.string.private_home_add_action,
+                                    ),
+                                    onSelected = {
+                                        val item = posterActionTarget.libraryItem
+                                            ?.toPrivateHomeItem()
+                                            ?: preview.toPrivateHomeItem()
+                                        if (privateHomeState.sessionUnlocked) {
+                                            PrivateHomeRepository.addItem(item)
+                                            NuvioToastController.show(
+                                                privateHomeAddedMessage,
+                                            )
+                                        } else {
+                                            pendingPrivateAdd = item
+                                        }
+                                    },
+                                )
+                            } else {
+                                null
+                            },
                         ),
                         backdrop = posterOverlayBackdrop,
                         onDismissed = {
@@ -2633,6 +2723,31 @@ internal fun MainAppContent(
                                         ),
                                     )
                                 }
+                                if (privateHomeState.isActive &&
+                                    !privateHomeState.isPrivate(item.privateKeys())
+                                ) {
+                                    add(
+                                        PosterZoomOverlayAction(
+                                            icon = Icons.Default.Lock,
+                                            label = stringResource(
+                                                Res.string.private_home_add_action,
+                                            ),
+                                            onSelected = {
+                                                if (privateHomeState.sessionUnlocked) {
+                                                    PrivateHomeRepository.addItem(
+                                                        item.toPrivateHomeItem(),
+                                                    )
+                                                    NuvioToastController.show(
+                                                        privateHomeAddedMessage,
+                                                    )
+                                                } else {
+                                                    pendingPrivateAdd =
+                                                        item.toPrivateHomeItem()
+                                                }
+                                            },
+                                        ),
+                                    )
+                                }
                                 add(
                                     PosterZoomOverlayAction(
                                         icon = Icons.Default.DeleteOutline,
@@ -2675,6 +2790,32 @@ internal fun MainAppContent(
                     selectedContinueWatchingForActions?.let(onContinueWatchingRemove)
                 },
             )
+
+            if (privateEntryPinVisible) {
+                PrivateHomePinDialog(
+                    onDismiss = {
+                        privateEntryPinVisible = false
+                        PrivateHomeRepository.consumeEntryRequest()
+                    },
+                    onVerified = {
+                        privateEntryPinVisible = false
+                        // entryRequested segue ligado: o efeito acima
+                        // navega agora que a sessao destravou.
+                    },
+                )
+            }
+
+            pendingPrivateAdd?.let { itemToAdd ->
+                PrivateHomePinDialog(
+                    unlockSession = false,
+                    onDismiss = { pendingPrivateAdd = null },
+                    onVerified = {
+                        PrivateHomeRepository.addItem(itemToAdd, pinVerified = true)
+                        NuvioToastController.show(privateHomeAddedMessage)
+                        pendingPrivateAdd = null
+                    },
+                )
+            }
 
             TrackingListPickerDialog(
                 visible = showLibraryListPicker,

@@ -113,6 +113,11 @@ import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.continueWatchingFilteredForKids
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
 import com.nuvio.app.features.kids.sectionsFilteredForKids
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.continueWatchingFilteredForPrivate
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
+import com.nuvio.app.features.privatehome.privateTitleKeys
+import com.nuvio.app.features.privatehome.sectionsFilteredForPrivate
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
 import kotlinx.coroutines.Dispatchers
@@ -171,19 +176,22 @@ fun HomeScreen(
         KidsModeRepository.ensureLoaded()
         KidsModeRepository.state
     }.collectAsStateWithLifecycle()
-    // Modo infantil: hero e fileiras filtrados na exibicao (o
-    // repository guarda tudo; sair do modo volta sem recarregar).
-    val homeUiState = remember(rawHomeUiState, kidsState.config) {
-        if (!kidsState.isActive) {
-            rawHomeUiState
-        } else {
-            rawHomeUiState.copy(
-                heroItems = rawHomeUiState.heroItems
-                    .metaPreviewsFilteredForKids(kidsState.config),
-                sections = rawHomeUiState.sections
-                    .sectionsFilteredForKids(kidsState.config),
-            )
-        }
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Modo infantil e cofre da home privada: hero e fileiras filtrados
+    // na exibicao (o repository guarda tudo; sair volta sem recarregar).
+    // Titulo do cofre nao aparece na home normal nem destravado.
+    val homeUiState = remember(rawHomeUiState, kidsState.config, privateState) {
+        rawHomeUiState.copy(
+            heroItems = rawHomeUiState.heroItems
+                .metaPreviewsFilteredForKids(kidsState.config)
+                .metaPreviewsFilteredForPrivate(privateState),
+            sections = rawHomeUiState.sections
+                .sectionsFilteredForKids(kidsState.config)
+                .sectionsFilteredForPrivate(privateState),
+        )
     }
     HomeHeroMetaLoadEffect(homeUiState.heroItems)
     val homeSettingsUiState by remember {
@@ -403,8 +411,23 @@ fun HomeScreen(
         TmdbSettingsRepository.snapshot()
         TmdbSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val forYouSeeds = remember(watchedUiState.items, watchProgressUiState.entries) {
-        homeForYouSeeds(watched = watchedUiState.items, progress = watchProgressUiState.entries)
+    // Titulo do cofre nao vira semente de recomendacao fora dele (o
+    // titulo da fileira e "porque voce assistiu X").
+    val forYouSeeds = remember(
+        watchedUiState.items,
+        watchProgressUiState.entries,
+        privateState,
+    ) {
+        homeForYouSeeds(
+            watched = watchedUiState.items.filterNot { item ->
+                privateState.isPrivate(privateTitleKeys(item.type, item.id))
+            },
+            progress = watchProgressUiState.entries.filterNot { entry ->
+                privateState.isPrivate(
+                    privateTitleKeys(entry.parentMetaType, entry.parentMetaId),
+                )
+            },
+        )
     }
     val forYouExcludedIds = remember(watchedUiState.items, watchProgressUiState.entries) {
         buildSet {
@@ -416,7 +439,7 @@ fun HomeScreen(
         forYouSeeds.take(6).joinToString(",") { "${it.type}:${it.id}" }
     }
     var forYouRows by remember(activeProfileId) { mutableStateOf<List<HomeForYouRow>>(emptyList()) }
-    LaunchedEffect(activeProfileId, tmdbSettings, forYouSeedKey, kidsState.isActive) {
+    LaunchedEffect(activeProfileId, tmdbSettings, forYouSeedKey, kidsState.isActive, privateState) {
         forYouRows = if (kidsState.isActive || !homeForYouEnabled(tmdbSettings)) {
             emptyList()
         } else {
@@ -425,7 +448,10 @@ fun HomeScreen(
                 settings = tmdbSettings,
                 seeds = forYouSeeds,
                 excludedIds = forYouExcludedIds,
-            )
+            ).mapNotNull { row ->
+                val items = row.items.metaPreviewsFilteredForPrivate(privateState)
+                if (items.isEmpty()) null else row.copy(items = items)
+            }
         }
     }
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
@@ -729,10 +755,12 @@ fun HomeScreen(
         shuffledContinueWatchingItems,
         continueWatchingPreferences.sortMode,
         kidsState.config,
+        privateState,
     ) {
         splitUpcomingItems(
             items = shuffledContinueWatchingItems
-                .continueWatchingFilteredForKids(kidsState.config),
+                .continueWatchingFilteredForKids(kidsState.config)
+                .continueWatchingFilteredForPrivate(privateState),
             mode = continueWatchingPreferences.sortMode,
         )
     }

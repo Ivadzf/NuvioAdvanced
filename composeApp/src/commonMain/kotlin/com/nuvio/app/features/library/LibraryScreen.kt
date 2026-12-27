@@ -158,6 +158,10 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.downloadsFilteredForPrivate
+import com.nuvio.app.features.privatehome.libraryItemsFilteredForPrivate
+import com.nuvio.app.features.privatehome.librarySectionsFilteredForPrivate
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedClock
@@ -218,10 +222,22 @@ fun LibraryScreen(
     onDownloadsClick: (() -> Unit)? = null,
     onOpenDownload: ((DownloadItem) -> Unit)? = null,
 ) {
-    val uiState by remember {
+    val rawUiState by remember {
         LibraryRepository.ensureLoaded()
         LibraryRepository.uiState
     }.collectAsStateWithLifecycle()
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Biblioteca sem titulo do cofre fora da home privada (inclusive
+    // calendario de lancamentos, que deriva daqui).
+    val uiState = remember(rawUiState, privateState) {
+        rawUiState.copy(
+            items = rawUiState.items.libraryItemsFilteredForPrivate(privateState),
+            sections = rawUiState.sections.librarySectionsFilteredForPrivate(privateState),
+        )
+    }
     val libraryPosterPattern by remember {
         CustomPosterUrlRepository.ensureLoaded()
         CustomPosterUrlRepository.pattern
@@ -247,10 +263,15 @@ fun LibraryScreen(
         LibraryDisplaySettingsRepository.ensureLoaded()
         LibraryDisplaySettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val downloadsUiState by remember {
+    val rawDownloadsUiState by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val downloadsUiState = remember(rawDownloadsUiState, privateState) {
+        rawDownloadsUiState.copy(
+            items = rawDownloadsUiState.items.downloadsFilteredForPrivate(privateState),
+        )
+    }
     var downloadPendingDeletionIds by remember { mutableStateOf<List<String>?>(null) }
     var showActiveQueuedDialog by rememberSaveable { mutableStateOf(false) }
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()

@@ -63,6 +63,8 @@ import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
@@ -94,15 +96,18 @@ fun CatalogScreen(
         KidsModeRepository.ensureLoaded()
         KidsModeRepository.state
     }.collectAsStateWithLifecycle()
-    // Catalogo de addon filtrado no modo infantil (exibicao).
-    val uiState = remember(rawUiState, kidsState.config) {
-        if (!kidsState.isActive) {
-            rawUiState
-        } else {
-            rawUiState.copy(
-                items = rawUiState.items.metaPreviewsFilteredForKids(kidsState.config),
-            )
-        }
+    val privateState by remember {
+        PrivateHomeRepository.ensureLoaded()
+        PrivateHomeRepository.state
+    }.collectAsStateWithLifecycle()
+    // Catalogo filtrado no modo infantil e sem titulo do cofre da
+    // home privada (exibicao; o repository mantem tudo).
+    val uiState = remember(rawUiState, kidsState.config, privateState) {
+        rawUiState.copy(
+            items = rawUiState.items
+                .metaPreviewsFilteredForKids(kidsState.config)
+                .metaPreviewsFilteredForPrivate(privateState),
+        )
     }
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
     val posterCardStyle = rememberPosterCardStyleUiState()

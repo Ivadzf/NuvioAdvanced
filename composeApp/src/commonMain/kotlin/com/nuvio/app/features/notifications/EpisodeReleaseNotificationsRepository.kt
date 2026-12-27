@@ -8,6 +8,8 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibraryUiState
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
+import com.nuvio.app.features.privatehome.privateKeys
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -73,6 +75,20 @@ object EpisodeReleaseNotificationsRepository {
                 if (!hasLoaded) return@collectLatest
 
                 val changed = reconcileTrackedShows(state)
+                if (changed) {
+                    persist()
+                    if (_uiState.value.isEnabled) {
+                        requestRefresh()
+                    }
+                }
+            }
+        }
+        // Titulo que entra/sai do cofre da home privada reconcilia na
+        // hora: notificacao fora do app nunca anuncia titulo privado.
+        scope.launch {
+            PrivateHomeRepository.state.collectLatest {
+                if (!hasLoaded) return@collectLatest
+                val changed = reconcileTrackedShows(LibraryRepository.uiState.value)
                 if (changed) {
                     persist()
                     if (_uiState.value.isEnabled) {
@@ -324,7 +340,11 @@ object EpisodeReleaseNotificationsRepository {
     private fun reconcileTrackedShows(state: LibraryUiState): Boolean {
         if (!state.isLoaded) return false
 
-        val seriesItems = state.items.filter { item -> isSeriesLibraryType(item.type) }
+        val privateState = PrivateHomeRepository.state.value
+        val seriesItems = state.items.filter { item ->
+            isSeriesLibraryType(item.type) &&
+                !privateState.isPrivate(item.privateKeys())
+        }
         val nextTrackedShows = linkedMapOf<String, TrackedFollowedShow>()
 
         seriesItems.forEach { item ->

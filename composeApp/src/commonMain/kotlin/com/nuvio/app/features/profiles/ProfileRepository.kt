@@ -24,6 +24,7 @@ import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.privatehome.PrivateHomeRepository
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.features.library.LibraryRepository
@@ -228,6 +229,7 @@ object ProfileRepository {
         profileStep("PinnedStreamSourcesRepository") { PinnedStreamSourcesRepository.onProfileChanged() }
         profileStep("SmartStreamSettingsRepository") { SmartStreamSettingsRepository.onProfileChanged() }
         profileStep("KidsModeRepository") { KidsModeRepository.onProfileChanged() }
+        profileStep("PrivateHomeRepository") { PrivateHomeRepository.onProfileChanged() }
         profileStep("P2pSettingsRepository") { P2pSettingsRepository.onProfileChanged() }
         profileStep("UsenetRepository") { UsenetRepository.onProfileChanged() }
         profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }
