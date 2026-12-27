@@ -3483,14 +3483,7 @@ private class NuvioLibmpvView(
         executeMpv {
             applyShaderPathsLocked()
             mpv.setPropertyString("deband", if (deband) "yes" else "no")
-            // hwdec direto (mediacodec sem copy) entrega o frame a
-            // superficie e o VO ignora user shaders/deband em
-            // silencio: com shader ativo, forca mediacodec-copy.
-            val wantCopy = paths.isNotEmpty() || deband
-            mpv.setPropertyString(
-                "hwdec",
-                if (wantCopy) "mediacodec-copy" else if (hardwareDecodingEnabled) "auto" else "no",
-            )
+            updateHwdecForShadersLocked()
             InAppLogger.info(
                 "MPV/Android",
                 "glsl-shaders applied=${mpv.getPropertyString("glsl-shaders")
@@ -3572,6 +3565,12 @@ private class NuvioLibmpvView(
                 mpv.command("change-list", "glsl-shaders", "append", newPath)
             }
             activeDaltonizeShaderPath = daltonizePath
+            // Daltonizacao tambem e user shader: sem mediacodec-copy o
+            // hwdec direto ignora, igual aos presets/Anime4K.
+            updateHwdecForShadersLocked()
+            if (mpv.getPropertyBoolean("pause") == true) {
+                mpv.command("seek", "0", "relative+exact")
+            }
         }
         // Confirma o que o vo aceitou: equalizer sem suporte no vo atual
         // ignora a escrita em silêncio e o log precisa dizer isso em vez
@@ -3610,6 +3609,28 @@ private class NuvioLibmpvView(
         paths.forEach { path ->
             mpv.command("change-list", "glsl-shaders", "append", path)
         }
+    }
+
+    /**
+     * hwdec direto (mediacodec sem copy) entrega o frame a superficie e
+     * o VO ignora user shaders/deband em silencio (bug 10104: preset e
+     * Anime4K ligados sem mudar nada). Com qualquer shader/deband ativo
+     * forca mediacodec-copy; sem nada, volta ao hwdec escolhido. Com
+     * decodificacao por hardware desligada fica em software ("no"),
+     * onde o shader tambem roda.
+     */
+    private fun updateHwdecForShadersLocked() {
+        val wantCopy = activeAnimeShaderPaths.isNotEmpty() ||
+            activeMpvDeband ||
+            activeDaltonizeShaderPath != null
+        mpv.setPropertyString(
+            "hwdec",
+            when {
+                !hardwareDecodingEnabled -> "no"
+                wantCopy -> "mediacodec-copy"
+                else -> "auto"
+            },
+        )
     }
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
@@ -3820,7 +3841,13 @@ private class NuvioLibmpvView(
         mpv.command("apply-profile", "fast")
         // Com shader/deband ativo desde a abertura, mediacodec-copy:
         // o caminho direto ignora user shaders no gpu-next/GLES.
-        val shadersAtStart = animeShaderPaths.isNotEmpty() || AnimeShaders.mpvDebandEnabled()
+        // Daltonizacao pre-selecionada conta igual (o shader dela entra
+        // logo apos a abertura, pelo collect de videoColor).
+        val daltonizeAtStart =
+            PlayerSettingsRepository.uiState.value.videoColor.colorBlindMode != VideoColorBlindMode.Off
+        val shadersAtStart = animeShaderPaths.isNotEmpty() ||
+            AnimeShaders.mpvDebandEnabled() ||
+            daltonizeAtStart
         mpv.setOptionString(
             "hwdec",
             when {
@@ -3828,6 +3855,13 @@ private class NuvioLibmpvView(
                 shadersAtStart -> "mediacodec-copy"
                 else -> "auto"
             },
+        )
+        // Deband pre-selecionado precisa nascer ligado: sem isto, o
+        // setAnimeShaderPaths inicial via paths/deband iguais aos
+        // ativos e retornava sem nunca gravar deband=yes.
+        mpv.setOptionString(
+            "deband",
+            if (AnimeShaders.mpvDebandEnabled()) "yes" else "no",
         )
         if (yuv420pEnabled) {
             mpv.setOptionString("vf", "format=yuv420p")
