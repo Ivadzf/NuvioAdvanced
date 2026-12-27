@@ -122,10 +122,16 @@ internal class WebRtcMeshVoiceEngine(
             baseMuted = true
             pushToTalkHeld = false
             sessionNonce = newVoiceSessionNonce()
+            // Breadcrumbs em Warn: flush imediato no arquivo do log,
+            // p/ crash nativo (SIGTRAP/SIGSEGV, sem stack Java) deixar
+            // rastro da etapa exata em que morreu.
+            log.w { "voice join start listenOnly=$listenOnly iceServers=${iceServers.size}" }
             try {
                 ensureFactory()
+                log.w { "voice factory ready" }
                 if (!listenOnly) {
                     ensureLocalTrack()
+                    log.w { "voice local track ready" }
                 }
             } catch (error: Throwable) {
                 // Error de JNI/lib nativa tambem libera e sobe p/ o
@@ -737,13 +743,16 @@ internal class WebRtcMeshVoiceEngine(
         if (factory != null) return
         synchronized(Companion) {
             if (!initialized) {
+                log.w { "voice PeerConnectionFactory.initialize start" }
                 PeerConnectionFactory.initialize(
                     PeerConnectionFactory.InitializationOptions.builder(appContext)
                         .createInitializationOptions(),
                 )
                 initialized = true
+                log.w { "voice PeerConnectionFactory.initialize done" }
             }
         }
+        log.w { "voice JavaAudioDeviceModule create start" }
         val module = JavaAudioDeviceModule.builder(appContext)
             // VOICE_COMMUNICATION + AEC/NS de hardware: cancela a voz dos
             // pares; o filme (outro fluxo) é mitigado com ducking, PTT e
@@ -760,9 +769,11 @@ internal class WebRtcMeshVoiceEngine(
             )
             .createAudioDeviceModule()
         audioDeviceModule = module
+        log.w { "voice JavaAudioDeviceModule created, factory create start" }
         factory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(module)
             .createPeerConnectionFactory()
+        log.w { "voice factory created" }
     }
 
     private fun ensureLocalTrack() {

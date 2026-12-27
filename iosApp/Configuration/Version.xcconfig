@@ -130,5 +130,12 @@
 // URL do coturn na VPS pre-preenchida sem nada salvo, relay proprio
 // salvo manda, apagar volta ao padrao, desligar explicito e STUN-only.
 // Texto do painel sem Worker. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10036
+// 10037: crash nativo ao ligar a voz de novo (10036, log sem stack):
+// o AAR do WebRTC tambem traz org.jni_zero e nao traz consumer
+// proguard; o keep so cobria org.webrtc, R8 renomeava
+// org/jni_zero/JniInit e o JNI_OnLoad morria em SIGTRAP nativo,
+// escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
+// Warn (flush imediato) em cada etapa da inicializacao da voz.
+// 1.0.1 mantido.
+CURRENT_PROJECT_VERSION=10037
 MARKETING_VERSION=1.0.1

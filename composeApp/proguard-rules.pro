@@ -70,11 +70,18 @@
 
 # Party voice WebRTC: native libjingle_peerconnection calls org.webrtc
 # classes/methods by name from JNI; without keep, R8 renames them in
-# release and PeerConnectionFactory.initialize dies with
-# UnsatisfiedLinkError/NoSuchMethodError on Ligar voz (10034 crash).
+# release and PeerConnectionFactory.initialize dies on Ligar voz
+# (10034 crash). The AAR also ships org.jni_zero (20 classes, no
+# consumer proguard rules in the artifact): JNI_OnLoad does
+# FindClass("org/jni_zero/JniInit") and a miss is a native SIGTRAP
+# with no Java stack, escaping every catch (10035/10036 crash even
+# with the org.webrtc keep + catch Throwable). Keep both packages.
 -keep class org.webrtc.** { *; }
 -keep interface org.webrtc.** { *; }
 -dontwarn org.webrtc.**
+-keep class org.jni_zero.** { *; }
+-keep interface org.jni_zero.** { *; }
+-dontwarn org.jni_zero.**
 
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }

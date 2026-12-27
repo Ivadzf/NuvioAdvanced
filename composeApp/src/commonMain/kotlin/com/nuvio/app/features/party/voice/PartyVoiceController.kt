@@ -87,17 +87,24 @@ internal object PartyVoiceController {
             )
         }
         scope.launch {
+            // Warn = flush imediato: crash nativo nao deixa stack,
+            // a ultima etapa logada e o diagnostico.
+            log.w { "voice join requested listenOnly=$listenOnly" }
             try {
                 val current = ensureEngine(party.id, party.memberId)
                     ?: error("voice engine unavailable")
+                log.w { "voice engine ready, fetching TURN credential" }
                 // Relay opcional: pede a credencial curta ao Worker
                 // configurado (timeout curto dentro do cliente).
                 // Qualquer falha entra só com STUN, como na fase 1;
                 // o motivo fica no estado p/ UI mostrar.
                 val turn = TurnCredentialsClient.fetch(party.id, party.memberId)
                 applyTurnResult(turn)
+                log.w { "voice TURN fetch done status=${turn.status}, engine join start" }
                 current.join(listenOnly, turn.iceServers)
+                log.w { "voice engine joined, starting foreground service" }
                 partyVoiceForegroundStart(listenOnly)
+                log.w { "voice join complete" }
                 _state.update {
                     it.copy(
                         joined = true,
