@@ -7,6 +7,7 @@ import com.nuvio.app.features.downloads.RECORDING_MAX_CONCURRENT
 import com.nuvio.app.features.downloads.RecordingAlternateSource
 import com.nuvio.app.features.downloads.RecordingStartResult
 import com.nuvio.app.features.downloads.liveRecordingSourceKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -251,7 +252,14 @@ internal object LiveTvRecordingRulesRepository {
     fun ensureLoaded() {
         if (hasLoaded) return
         hasLoaded = true
-        val decoded = decodeLiveTvRecordingRules(LiveTvStorage.loadRecordingRulesBlob().orEmpty())
+        // Blob de regras corrompido/storage que falha: abre sem
+        // regras (log), nunca derruba abertura nem troca de perfil.
+        // O blob gravado nao e sobrescrito aqui.
+        val decoded = runCatching {
+            decodeLiveTvRecordingRules(LiveTvStorage.loadRecordingRulesBlob().orEmpty())
+        }.onFailure { error ->
+            InAppLogger.warn("LiveTvRecordingRules", "rules load failed: ${error::class.simpleName}")
+        }.getOrDefault(LiveTvRecordingRulesBlob())
         firedKeys = decoded.firedKeys
         _state.value = LiveTvRecordingRulesState(
             rules = decoded.rules,
@@ -261,7 +269,10 @@ internal object LiveTvRecordingRulesRepository {
             loopStarted = true
             scope.launch {
                 while (true) {
-                    runCatching { tick() }
+                    runCatching { tick() }.onFailure { error ->
+                        if (error is CancellationException) throw error
+                        InAppLogger.warn("LiveTvRecordingRules", "tick failed: ${error::class.simpleName}")
+                    }
                     delay(30_000L)
                 }
             }
@@ -586,13 +597,17 @@ internal object LiveTvRecordingRulesRepository {
     }
 
     private fun persist() {
-        LiveTvStorage.saveRecordingRulesBlob(
-            encodeLiveTvRecordingRules(
-                rules = _state.value.rules,
-                firedKeys = firedKeys,
-                notices = _state.value.notices,
-            ),
-        )
+        runCatching {
+            LiveTvStorage.saveRecordingRulesBlob(
+                encodeLiveTvRecordingRules(
+                    rules = _state.value.rules,
+                    firedKeys = firedKeys,
+                    notices = _state.value.notices,
+                ),
+            )
+        }.onFailure { error ->
+            InAppLogger.warn("LiveTvRecordingRules", "rules persist failed: ${error::class.simpleName}")
+        }
     }
 
     private const val MAX_NOTICES = 20

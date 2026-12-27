@@ -48,23 +48,34 @@ internal actual object LiveTvRecordingRulePlatform {
 
     actual fun scheduleNext(triggerMillis: Long?): Boolean {
         val context = appContext ?: return false
-        val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-        if (triggerMillis == null) {
-            preferences.edit().remove(nextTriggerKey).apply()
-            alarmManager(context)?.cancel(alarmPendingIntent(context))
-            return true
-        }
-        preferences.edit().putLong(nextTriggerKey, triggerMillis).apply()
-        return scheduleAlarm(context, triggerMillis)
+        // Alarme/prefs que falham viram "nao agendado" (o vigia de
+        // 30s com o app aberto continua), nunca crash de quem chama.
+        return runCatching {
+            val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            if (triggerMillis == null) {
+                preferences.edit().remove(nextTriggerKey).apply()
+                alarmManager(context)?.cancel(alarmPendingIntent(context))
+                true
+            } else {
+                preferences.edit().putLong(nextTriggerKey, triggerMillis).apply()
+                scheduleAlarm(context, triggerMillis)
+            }
+        }.getOrDefault(false)
     }
 
     internal fun rescheduleStored(context: Context) {
-        initialize(context)
-        val triggerMillis = context
-            .getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-            .getLong(nextTriggerKey, 0L)
-        if (triggerMillis > System.currentTimeMillis()) {
-            scheduleAlarm(context, triggerMillis)
+        runCatching {
+            initialize(context)
+            // Tipo corrompido na pref (ClassCast) le como 0: sem
+            // alarme ate o proximo tick reagendar, receiver nao cai.
+            val triggerMillis = runCatching {
+                context
+                    .getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+                    .getLong(nextTriggerKey, 0L)
+            }.getOrDefault(0L)
+            if (triggerMillis > System.currentTimeMillis()) {
+                scheduleAlarm(context, triggerMillis)
+            }
         }
     }
 
@@ -91,7 +102,7 @@ internal actual object LiveTvRecordingRulePlatform {
                 )
             }
             true
-        } catch (error: SecurityException) {
+        } catch (error: Throwable) {
             runCatching {
                 alarmManager.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
@@ -128,14 +139,15 @@ internal actual object LiveTvRecordingRulePlatform {
         runCatching { AddonStorage.initialize(appContext) }
         runCatching { AddonHttpClientProvider.initialize(appContext) }
         runCatching { DownloadsStorage.initialize(appContext) }
+        runCatching { LiveTvPlaylistFilePlatform.initialize(appContext) }
         runCatching { DownloadsStoragePlatform.initialize(appContext) }
         runCatching { DownloadsPlatformDownloader.initialize(appContext) }
         runCatching { DownloadsSettingsStorage.initialize(appContext) }
         runCatching { DownloadNetworkGuard.initialize(appContext) }
         runCatching { ProfileRepository.loadCachedProfiles() }
         runCatching { AddonRepository.initialize() }
-        LiveTvRepository.ensureChannelsLoaded()
-        LiveTvRecordingRulesRepository.wake()
+        runCatching { LiveTvRepository.ensureChannelsLoaded() }
+        runCatching { LiveTvRecordingRulesRepository.wake() }
         // Espera canais/grade chegarem p/ o disparo nao morrer com o
         // receiver; o vigia de 30s continua enquanto o processo viver.
         withTimeoutOrNull(25_000L) {
@@ -145,7 +157,7 @@ internal actual object LiveTvRecordingRulePlatform {
                 delay(500L)
             }
         }
-        LiveTvRecordingRulesRepository.wake()
+        runCatching { LiveTvRecordingRulesRepository.wake() }
         delay(1_000L)
     }
 }

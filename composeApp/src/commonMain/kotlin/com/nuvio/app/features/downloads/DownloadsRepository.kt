@@ -49,14 +49,19 @@ object DownloadsRepository {
 
     fun ensureLoaded() {
         if (hasLoaded) return
-        loadFromDisk()
-        observeInputs()
+        // Estado de download/gravacao corrompido ou storage que falha
+        // vira log + lista degradada, nunca crash na abertura/perfil.
+        // loadFromDisk marca hasLoaded antes de ler; se falhar, o
+        // payload gravado nao e tocado (sem persist de lista vazia).
+        runCatching { loadFromDisk() }
+            .onFailure { error -> log.e(error) { "Downloads load failed; opening degraded" } }
+        runCatching { observeInputs() }
+            .onFailure { error -> log.e(error) { "Downloads observers failed" } }
     }
 
     /** Restarts queued downloads when limits or network transport allow them again. */
     private fun observeInputs() {
         if (isObservingInputs) return
-        isObservingInputs = true
         var lastAllowMobile: Boolean? = null
         combine(DownloadsSettingsRepository.concurrencyLimits, DownloadsSettingsRepository.allowMobileDataDownloads, DownloadNetworkGuard.transportState) { limits, allowMobile, _ ->
             Triple(limits, allowMobile, isDownloadNetworkAllowed())
@@ -83,11 +88,14 @@ object DownloadsRepository {
         AppForegroundMonitor.events()
             .onEach { visibility -> if (visibility == AppVisibility.Foreground && hasLoaded) advanceDownloadQueue() }
             .launchIn(scope)
+        isObservingInputs = true
     }
 
     fun onProfileChanged() {
-        SmartSeriesDownloads.onProfileChanged()
-        loadFromDisk()
+        runCatching { SmartSeriesDownloads.onProfileChanged() }
+            .onFailure { error -> log.e(error) { "Smart downloads profile change failed" } }
+        runCatching { loadFromDisk() }
+            .onFailure { error -> log.e(error) { "Downloads load failed on profile change" } }
     }
 
     fun markCompletedSeen() {
@@ -789,7 +797,9 @@ object DownloadsRepository {
     /** Starts queued downloads until the concurrency limits or network policy stop it. */
     fun advanceDownloadQueue() {
         ensureLoaded()
-        val policy = DownloadQueuePolicy.current()
+        val policy = runCatching { DownloadQueuePolicy.current() }
+            .onFailure { error -> log.e(error) { "Download queue policy failed" } }
+            .getOrNull() ?: return
         val items = _uiState.value.items.toMutableList()
         val started = mutableListOf<DownloadItem>()
         while (true) {
@@ -801,9 +811,14 @@ object DownloadsRepository {
             started += replacement
         }
         if (started.isNotEmpty()) {
-            publish(items)
-            persist()
-            started.forEach(::startDownload)
+            runCatching { publish(items) }
+                .onFailure { error -> log.e(error) { "Download queue publish failed" } }
+            runCatching { persist() }
+                .onFailure { error -> log.e(error) { "Download queue persist failed" } }
+            started.forEach { item ->
+                runCatching { startDownload(item) }
+                    .onFailure { error -> log.e(error) { "Queued download start failed" } }
+            }
         }
     }
 
@@ -957,20 +972,27 @@ object DownloadsRepository {
     }
 
     private fun loadFromDisk() {
-        OfflineMetadataRepository.reload()
+        runCatching { OfflineMetadataRepository.reload() }
+            .onFailure { error -> log.e(error) { "Offline metadata reload failed" } }
         _hasUnseenCompleted.value = false
         hasLoaded = true
-        val payload = DownloadsStorage.loadPayload().orEmpty().trim()
+        // Leitura que falha nao e lista vazia: mantem o estado atual
+        // e nao deixa um persist posterior apagar o payload gravado.
+        val payload = runCatching { DownloadsStorage.loadPayload() }
+            .onFailure { error -> log.e(error) { "Downloads payload read failed" } }
+            .getOrElse { return }
+            .orEmpty().trim()
         if (payload.isEmpty()) {
-            OfflineMetadataRepository.ensureLoaded()
+            runCatching { OfflineMetadataRepository.ensureLoaded() }
             _uiState.value = DownloadsUiState()
-            OfflineMetadataRepository.setDownloads(emptyList())
+            runCatching { OfflineMetadataRepository.setDownloads(emptyList()) }
             notifyLiveStatusPlatform()
             return
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
-        OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
+        runCatching { OfflineMetadataRepository.migrateLegacy(decoded.showMetadata) }
+            .onFailure { error -> log.e(error) { "Offline metadata migration failed" } }
 
         var shouldPersistNormalized = false
         val normalized = decoded.items
@@ -981,21 +1003,45 @@ object DownloadsRepository {
                     DownloadsPlatformDownloader.restoreItem(item)
                 }.onFailure { error ->
                     log.e(error) { "Download restore failed for item" }
-                }.getOrDefault(item)
+                }.getOrElse {
+                    // Restore que explode num item ativo (gravacao
+                    // inclusive) fecha o item como Failed: nao volta
+                    // como Downloading fantasma nem derruba a abertura.
+                    if (item.isActive) {
+                        item.copy(
+                            status = DownloadStatus.Failed,
+                            errorMessage = runBlocking {
+                                getString(Res.string.download_failed)
+                            },
+                            recordingEndedAtEpochMs = if (item.isRecording) {
+                                item.recordingEndedAtEpochMs ?: DownloadsClock.nowEpochMs()
+                            } else {
+                                item.recordingEndedAtEpochMs
+                            },
+                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        )
+                    } else {
+                        item
+                    }
+                }
 
-                val localUriNormalized = normalizeCompletedLocalFileUri(statusNormalized)
+                val localUriNormalized = runCatching {
+                    normalizeCompletedLocalFileUri(statusNormalized)
+                }.getOrDefault(statusNormalized)
                 if (localUriNormalized != item) {
                     shouldPersistNormalized = true
                 }
                 localUriNormalized
             }
 
-        val restorePolicy = DownloadQueuePolicy.current()
+        val restorePolicy = runCatching { DownloadQueuePolicy.current() }
+            .onFailure { error -> log.e(error) { "Download queue policy failed" } }
+            .getOrNull()
         val keptDownloading = mutableListOf<DownloadItem>()
 
         val queuedNormalized = normalized.map { item ->
             if (item.status == DownloadStatus.Downloading) {
-                if (item.isRecording || restorePolicy.canStart(item.showKey, keptDownloading)) {
+                if (item.isRecording || restorePolicy?.canStart(item.showKey, keptDownloading) == true) {
                     keptDownloading += item
                     item
                 } else {
@@ -1010,19 +1056,38 @@ object DownloadsRepository {
         }
 
         _uiState.value = DownloadsUiState(queuedNormalized)
-        OfflineMetadataRepository.setDownloads(queuedNormalized)
+        runCatching { OfflineMetadataRepository.setDownloads(queuedNormalized) }
+            .onFailure { error -> log.e(error) { "Offline metadata publish failed" } }
         notifyLiveStatusPlatform()
         if (shouldPersistNormalized) {
-            persist()
+            runCatching { persist() }
+                .onFailure { error -> log.e(error) { "Downloads persist after restore failed" } }
         }
         queuedNormalized
             .filter { it.status == DownloadStatus.Downloading && it.id !in activeHandles }
-            .forEach(::startDownload)
-        advanceDownloadQueue()
+            .forEach { item ->
+                runCatching { startDownload(item) }
+                    .onFailure { error -> log.e(error) { "Restored download start failed" } }
+            }
+        runCatching { advanceDownloadQueue() }
+            .onFailure { error -> log.e(error) { "Download queue advance failed" } }
     }
 
     private fun startDownload(item: DownloadItem) {
-        val request = DownloadPlatformRequest(item)
+        val request = runCatching { DownloadPlatformRequest(item) }
+            .getOrElse { error ->
+                log.e(error) { "Download request build failed for item" }
+                runCatching {
+                    mutateItem(item.id) { current ->
+                        current.copy(
+                            status = DownloadStatus.Failed,
+                            errorMessage = runBlocking { getString(Res.string.download_failed) },
+                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                        )
+                    }
+                }
+                return
+            }
 
         // Falha sincrona da plataforma (scheduler/store) vira item Failed,
         // nunca crash de quem chamou (entrada no perfil, fila).
@@ -1135,13 +1200,15 @@ object DownloadsRepository {
             )
         }.getOrElse { error ->
             log.e(error) { "Download start failed for item" }
-            mutateItem(item.id) { current ->
-                current.copy(
-                    status = DownloadStatus.Failed,
-                    errorMessage = runBlocking { getString(Res.string.download_failed) },
-                    updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                )
-            }
+            runCatching {
+                mutateItem(item.id) { current ->
+                    current.copy(
+                        status = DownloadStatus.Failed,
+                        errorMessage = runBlocking { getString(Res.string.download_failed) },
+                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                    )
+                }
+            }.onFailure { markError -> log.e(markError) { "Marking download failed also failed" } }
             return
         }
 
@@ -1195,7 +1262,8 @@ object DownloadsRepository {
         _uiState.value = DownloadsUiState(
             items = items,
         )
-        OfflineMetadataRepository.setDownloads(items)
+        runCatching { OfflineMetadataRepository.setDownloads(items) }
+            .onFailure { error -> log.e(error) { "Offline metadata publish failed" } }
         notifyLiveStatusPlatform()
     }
 

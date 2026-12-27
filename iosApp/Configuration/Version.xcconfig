@@ -68,5 +68,11 @@
 // com cache persistente e seed do preview (#477), AutoSync em video
 // baixado offline/online (#524) e escolher audio/legenda no download
 // HLS dual (#547). MARKETING_VERSION stays 1.0.1.
-CURRENT_PROJECT_VERSION=10017
+// 10018: frente 5 (2026-12-26): gravacao nunca trava a abertura
+// (elos de startup de downloads/gravacao/regras/alarme protegidos,
+// restore corrompido vira Failed, splash com teto) e M3U/M3U8 de
+// arquivo local via SAF na TV ao vivo e no VOD (referencia
+// persistente por perfil, atualizar rele o arquivo, erro claro se
+// o arquivo sumir). MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10018
 MARKETING_VERSION=1.0.1

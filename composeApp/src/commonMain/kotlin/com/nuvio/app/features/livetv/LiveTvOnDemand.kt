@@ -87,6 +87,7 @@ import nuvio.composeapp.generated.resources.live_tv_on_demand_season
 import nuvio.composeapp.generated.resources.live_tv_vod_download
 import nuvio.composeapp.generated.resources.live_tv_vod_error_empty_catalog
 import nuvio.composeapp.generated.resources.live_tv_vod_error_invalid_list
+import nuvio.composeapp.generated.resources.live_tv_vod_error_local_file_missing
 import nuvio.composeapp.generated.resources.live_tv_vod_error_login_refused
 import nuvio.composeapp.generated.resources.live_tv_vod_error_no_stream
 import nuvio.composeapp.generated.resources.live_tv_vod_error_source_failed
@@ -333,8 +334,21 @@ object LiveTvOnDemandRepository {
                     ),
                     loadedAtMillis = now,
                 )
-                LiveTvVodSourceType.M3uUrl -> {
-                    val payload = httpGetTextWithHeaders(source.url, liveTvVodRequestHeaders)
+                LiveTvVodSourceType.M3uUrl,
+                LiveTvVodSourceType.M3uLocalFile,
+                -> {
+                    // Arquivo local: atualizar rele o arquivo escolhido;
+                    // sumiu/moveu vira erro claro, cache em disco (se
+                    // houver) continua aparecendo com o aviso.
+                    val payload = if (source.type == LiveTvVodSourceType.M3uLocalFile) {
+                        try {
+                            readLiveTvLocalPlaylistFile(source.url)
+                        } catch (error: LiveTvLocalPlaylistFileMissingException) {
+                            throw LiveTvVodException(LiveTvVodError.LocalFileMissing, source.name)
+                        }
+                    } else {
+                        httpGetTextWithHeaders(source.url, liveTvVodRequestHeaders)
+                    }
                     val parsed = parseLiveTvVodM3u(payload, source.id, source.name)
                     // A lista traz filmes e series juntos: os dois
                     // catalogos entram no cache de uma vez.
@@ -423,7 +437,9 @@ object LiveTvOnDemandRepository {
                 seriesId = series.remoteId,
                 sourceName = source.name,
             )
-            LiveTvVodSourceType.M3uUrl -> {
+            LiveTvVodSourceType.M3uUrl,
+            LiveTvVodSourceType.M3uLocalFile,
+            -> {
                 val cached = fetchSourceCatalog(source, LiveTvVodKind.Series, force = false)
                 cached.episodesBySeriesId[series.id].orEmpty()
             }
@@ -684,6 +700,8 @@ private suspend fun vodErrorText(error: Throwable, sourceName: String): String {
             getString(Res.string.live_tv_vod_error_no_stream, sourceName)
         vodError == LiveTvVodError.SourceUnavailable ->
             getString(Res.string.live_tv_vod_error_source_unavailable, sourceName)
+        vodError == LiveTvVodError.LocalFileMissing ->
+            getString(Res.string.live_tv_vod_error_local_file_missing, sourceName)
         else -> getString(
             Res.string.live_tv_vod_error_source_failed,
             sourceName,

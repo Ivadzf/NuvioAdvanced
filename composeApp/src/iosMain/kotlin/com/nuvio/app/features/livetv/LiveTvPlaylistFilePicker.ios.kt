@@ -14,7 +14,7 @@ import platform.darwin.NSObject
 
 @Composable
 internal actual fun rememberLiveTvPlaylistFilePicker(
-    onPlaylistLoaded: (fileName: String?, content: String) -> Unit,
+    onPlaylistLoaded: (fileName: String?, content: String, reference: String?) -> Unit,
     onError: (String) -> Unit,
 ): LiveTvPlaylistFilePicker {
     val delegateHolder = remember { mutableStateOf<LiveTvPlaylistDocumentPickerDelegate?>(null) }
@@ -44,7 +44,9 @@ internal actual fun rememberLiveTvPlaylistFilePicker(
                         onError("Unable to resolve selected M3U file path.")
                     } else {
                         val content = readUtf8File(path)
-                        onPlaylistLoaded(url.lastPathComponent, content)
+                        // Import copia p/ o sandbox do app: o caminho
+                        // e a referencia p/ reler na atualizacao.
+                        onPlaylistLoaded(url.lastPathComponent, content, path)
                     }
                 } catch (error: Throwable) {
                     onError(error.message ?: "Failed to read M3U file.")
@@ -76,6 +78,9 @@ private fun readUtf8File(path: String): String {
             val value = platform.posix.fgetc(file)
             if (value < 0) break
             bytes += value.toByte()
+            if (bytes.size > LIVE_TV_LOCAL_PLAYLIST_MAX_BYTES) {
+                error("M3U file is too large.")
+            }
         }
         bytes.toByteArray().decodeToString().removePrefix("\uFEFF")
     } finally {
@@ -111,3 +116,10 @@ private fun topViewController(): UIViewController? {
     }
     return controller
 }
+
+internal actual fun readLiveTvLocalPlaylistFile(reference: String): String =
+    try {
+        readUtf8File(reference)
+    } catch (error: Throwable) {
+        throw LiveTvLocalPlaylistFileMissingException()
+    }

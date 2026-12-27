@@ -32,8 +32,11 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         // Log completo desde o comeco: arquivo + crash + ponte Kermit.
-        InAppLogPlatform.initialize(this)
-        DnsPlatform.initialize(this)
+        // Elo protegido: falha aqui nao pode impedir o app de abrir.
+        runCatching { InAppLogPlatform.initialize(this) }
+            .onFailure { error -> android.util.Log.w("NuvioApplication", "Log init failed", error) }
+        runCatching { DnsPlatform.initialize(this) }
+            .onFailure { error -> android.util.Log.w("NuvioApplication", "DNS init failed", error) }
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {

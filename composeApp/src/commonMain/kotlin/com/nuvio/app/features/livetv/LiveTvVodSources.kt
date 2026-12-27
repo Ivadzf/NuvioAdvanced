@@ -19,6 +19,7 @@ internal enum class LiveTvVodError {
     EmptyCatalog,
     NoStream,
     SourceUnavailable,
+    LocalFileMissing,
 }
 
 internal class LiveTvVodException(

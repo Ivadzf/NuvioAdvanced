@@ -28,6 +28,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlin.random.Random
 import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_local_playlist_file_missing
 import nuvio.composeapp.generated.resources.live_tv_no_channels_found
 import nuvio.composeapp.generated.resources.live_tv_playlist_load_failed
 import nuvio.composeapp.generated.resources.live_tv_playlist_repair_kept
@@ -165,14 +166,15 @@ object LiveTvRepository {
         refresh()
     }
 
-    fun addLocalPlaylist(fileName: String?, content: String) {
-        addLocalPlaylist(name = null, fileName = fileName, content = content)
+    fun addLocalPlaylist(fileName: String?, content: String, reference: String? = null) {
+        addLocalPlaylist(name = null, fileName = fileName, content = content, reference = reference)
     }
 
-    fun addLocalPlaylist(name: String?, fileName: String?, content: String) {
+    fun addLocalPlaylist(name: String?, fileName: String?, content: String, reference: String? = null) {
         ensureLoaded()
         val normalizedContent = content.trim()
         if (normalizedContent.isBlank()) return
+        val normalizedReference = reference?.trim()?.takeIf(String::isNotBlank)
 
         val fallbackName = name?.trim()?.takeIf(String::isNotBlank)
             ?: fileName
@@ -180,14 +182,27 @@ object LiveTvRepository {
                 ?.trim()
                 ?.takeIf(String::isNotBlank)
             ?: "Local playlist"
+        // Mesmo arquivo escolhido outra vez: atualiza a lista que ja
+        // existe (conteudo + referencia) em vez de duplicar.
+        val existing = normalizedReference?.let { ref ->
+            _uiState.value.playlists.firstOrNull {
+                it.type == LiveTvPlaylistType.LocalFile && it.localFileReference == ref
+            }
+        }
         val playlist = LiveTvPlaylist(
-            id = stablePlaylistId("local:${fallbackName}:${normalizedContent.hashCode()}:${Random.nextInt()}", _uiState.value.playlists.size),
+            id = existing?.id
+                ?: stablePlaylistId("local:${fallbackName}:${normalizedContent.hashCode()}:${Random.nextInt()}", _uiState.value.playlists.size),
             name = fallbackName,
             type = LiveTvPlaylistType.LocalFile,
             source = normalizedContent,
             isEnabled = true,
+            localFileReference = normalizedReference,
         )
-        val playlists = _uiState.value.playlists + playlist
+        val playlists = if (existing != null) {
+            _uiState.value.playlists.map { if (it.id == existing.id) playlist else it }
+        } else {
+            _uiState.value.playlists + playlist
+        }
         persistPlaylists(playlists)
         _uiState.value = _uiState.value.copy(
             playlistUrl = playlists.firstEnabledUrlSource(),
@@ -203,7 +218,13 @@ object LiveTvRepository {
         val current = _uiState.value.playlists
         val existing = current.firstOrNull { it.id == playlistId } ?: return
         val normalizedName = name.trim().ifBlank { existing.name }
-        val normalizedSource = source.trim()
+        // Lista local: editar e so o nome; conteudo/referencia do
+        // arquivo ficam (a tela nem carrega o conteudo no rascunho).
+        val normalizedSource = if (existing.type == LiveTvPlaylistType.LocalFile) {
+            existing.source
+        } else {
+            source.trim()
+        }
         if (normalizedSource.isBlank()) return
         if (existing.type == LiveTvPlaylistType.Url && current.any {
                 it.id != playlistId &&
@@ -347,6 +368,38 @@ object LiveTvRepository {
             password = password.trim(),
         )
         if (!source.isConfigured) return false
+        val current = _uiState.value.vodSources
+        if (current.any { it.id == source.id }) return false
+        val sources = current + source
+        LiveTvStorage.saveVodSourcesBlob(encodeLiveTvVodSources(sources))
+        _uiState.value = _uiState.value.copy(vodSources = sources)
+        publishNavigationVisibility()
+        LiveTvOnDemandRepository.onSourcesChanged()
+        return true
+    }
+
+    /**
+     * Fonte VOD de arquivo M3U/M3U8 local: guarda a referencia
+     * persistente do arquivo (por perfil, como as demais fontes) e
+     * o Sob demanda rele o arquivo a cada atualizacao. O conteudo
+     * lido na escolha so valida que o arquivo tem algo.
+     */
+    fun addVodLocalSource(name: String?, fileName: String?, reference: String?, content: String): Boolean {
+        ensureLoaded()
+        val normalizedReference = reference?.trim().orEmpty()
+        if (normalizedReference.isBlank() || content.isBlank()) return false
+        val fallbackName = name?.trim()?.takeIf(String::isNotBlank)
+            ?: fileName
+                ?.let { file -> file.substringBeforeLast('.', missingDelimiterValue = file) }
+                ?.trim()
+                ?.takeIf(String::isNotBlank)
+            ?: "Local playlist"
+        val source = LiveTvVodSource(
+            id = stableLiveTvVodSourceId(LiveTvVodSourceType.M3uLocalFile, normalizedReference, ""),
+            name = fallbackName,
+            type = LiveTvVodSourceType.M3uLocalFile,
+            url = normalizedReference,
+        )
         val current = _uiState.value.vodSources
         if (current.any { it.id == source.id }) return false
         val sources = current + source
@@ -687,19 +740,39 @@ object LiveTvRepository {
         refreshJob = scope.launch {
             val loadedChannels = mutableListOf<LiveTvChannel>()
             val failedPlaylistNames = mutableListOf<String>()
+            val missingLocalFileNames = mutableListOf<String>()
             val failedSourceIds = mutableListOf<String>()
             val playlistEpgUrls = mutableListOf<String>()
+            // Conteudo novo relido do arquivo local, p/ persistir como
+            // ultimo conteudo bom (cache/assinatura acompanham).
+            val refreshedLocalContent = mutableMapOf<String, String>()
 
             val playlistResults = enabledPlaylists.map { playlist ->
                 async {
                     runCatching {
                         val payload = when (playlist.type) {
                             LiveTvPlaylistType.Url -> httpGetText(playlist.source)
-                            LiveTvPlaylistType.LocalFile -> playlist.source
+                            LiveTvPlaylistType.LocalFile -> {
+                                val reference = playlist.localFileReference
+                                if (reference.isNullOrBlank()) {
+                                    // Lista local antiga, so conteudo guardado.
+                                    playlist.source
+                                } else {
+                                    // Atualizar = reler o arquivo escolhido.
+                                    withContext(Dispatchers.Default) {
+                                        readLiveTvLocalPlaylistFile(reference)
+                                    }.trim().also { reread ->
+                                        if (reread.isBlank()) {
+                                            throw LiveTvLocalPlaylistFileMissingException()
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        withContext(Dispatchers.Default) {
+                        val parsed = withContext(Dispatchers.Default) {
                             parseM3uEpgUrls(payload) to parseM3uPlaylist(payload, playlist)
                         }
+                        Triple(parsed.first, parsed.second, payload)
                     }
                 }
             }
@@ -716,14 +789,22 @@ object LiveTvRepository {
 
             enabledPlaylists.zip(playlistResults.awaitAll()).forEach { (playlist, result) ->
                 result.fold(
-                    onSuccess = { (epgUrls, channels) ->
+                    onSuccess = { (epgUrls, channels, payload) ->
                         playlistEpgUrls += epgUrls
                         loadedChannels += channels
+                        if (playlist.type == LiveTvPlaylistType.LocalFile &&
+                            payload != playlist.source
+                        ) {
+                            refreshedLocalContent[playlist.id] = payload
+                        }
                     },
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         failedPlaylistNames += playlist.name
                         failedSourceIds += playlist.id
+                        if (error is LiveTvLocalPlaylistFileMissingException) {
+                            missingLocalFileNames += playlist.name
+                        }
                         log.w(error) { "Failed to load live TV playlist ${playlist.name}" }
                     },
                 )
@@ -770,6 +851,11 @@ object LiveTvRepository {
             val keptLastGood = keptChannels.isNotEmpty()
             playlistChannelsRaw = fetchedChannels
             val errorMessage = when {
+                missingLocalFileNames.isNotEmpty() ->
+                    getString(
+                        Res.string.live_tv_local_playlist_file_missing,
+                        missingLocalFileNames.joinToString(),
+                    )
                 fetchedChannels.isEmpty() && addonChannels.isEmpty() &&
                     failedPlaylistNames.isNotEmpty() ->
                     getString(Res.string.live_tv_playlist_load_failed)
@@ -784,9 +870,21 @@ object LiveTvRepository {
                     getString(Res.string.live_tv_playlist_load_failed)
                 else -> null
             }
+            val publishedPlaylists = if (refreshedLocalContent.isEmpty()) {
+                playlists
+            } else {
+                playlists.map { playlist ->
+                    refreshedLocalContent[playlist.id]?.let { content ->
+                        playlist.copy(source = content)
+                    } ?: playlist
+                }.also { updated ->
+                    runCatching { persistPlaylists(updated) }
+                        .onFailure { error -> log.w(error) { "Persist refreshed local playlist failed" } }
+                }
+            }
             _uiState.value = _uiState.value.copy(
-                playlistUrl = playlists.firstEnabledUrlSource(),
-                playlists = playlists,
+                playlistUrl = publishedPlaylists.firstEnabledUrlSource(),
+                playlists = publishedPlaylists,
                 isLoading = false,
                 errorMessage = errorMessage,
             )
@@ -1585,6 +1683,7 @@ private fun encodePlaylists(playlists: List<LiveTvPlaylist>): String =
             playlist.type.name,
             playlist.source,
             playlist.isEnabled.toString(),
+            playlist.localFileReference.orEmpty(),
         ).joinToString(playlistFieldSeparator) { escapePlaylistField(it) }
     }
 
@@ -1603,6 +1702,7 @@ private fun decodePlaylists(blob: String): List<LiveTvPlaylist> =
                 type = type,
                 source = fields.getOrNull(3)?.takeIf(String::isNotBlank) ?: return@mapNotNull null,
                 isEnabled = decodePlaylistEnabled(fields.getOrNull(4)),
+                localFileReference = fields.getOrNull(5)?.takeIf(String::isNotBlank),
             )
         }
 

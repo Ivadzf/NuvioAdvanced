@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.compose.setContent
 
 import androidx.activity.enableEdgeToEdge
@@ -114,6 +115,16 @@ open class MainActivity : AppCompatActivity() {
     private val startupScope = MainScope()
     private var contentReady = false
 
+    // Elo protegido (padrao do crash de perfil): inicializacao de
+    // downloads/gravacao/regras que falha vira log e o app abre
+    // degradado — item de gravacao afetado vira Failed no restore,
+    // nunca crash nem splash preso na abertura.
+    private fun initializeSafely(name: String, block: () -> Unit) {
+        runCatching(block).onFailure { error ->
+            Log.w("MainActivity", "Startup init failed: $name", error)
+        }
+    }
+
     private fun applyEdgeToEdge(lightTheme: Boolean = false) {
         // Tema claro pede icones escuros na barra de status/navegacao.
         if (lightTheme) {
@@ -160,7 +171,7 @@ open class MainActivity : AppCompatActivity() {
         AuthStorage.initialize(applicationContext)
         ServerConfigurationStorage.initialize(applicationContext)
         LibraryStorage.initialize(applicationContext)
-        LiveTvStorage.initialize(applicationContext)
+        initializeSafely("liveTvStorage") { LiveTvStorage.initialize(applicationContext) }
         AppFileCache.initialize(applicationContext)
         WatchedStorage.initialize(applicationContext)
         MetaScreenSettingsStorage.initialize(applicationContext)
@@ -228,19 +239,20 @@ open class MainActivity : AppCompatActivity() {
         PluginStorage.initialize(applicationContext)
         CollectionMobileSettingsStorage.initialize(applicationContext)
         CollectionStorage.initialize(applicationContext)
-        DownloadsStorage.initialize(applicationContext)
-        DownloadsStoragePlatform.initialize(applicationContext)
-        DownloadsPlatformDownloader.initialize(applicationContext)
-        DownloadsLiveStatusPlatform.initialize(applicationContext)
-        DownloadsSettingsStorage.initialize(applicationContext)
-        DownloadNetworkGuard.initialize(applicationContext)
+        initializeSafely("downloadsStorage") { DownloadsStorage.initialize(applicationContext) }
+        initializeSafely("downloadsStoragePlatform") { DownloadsStoragePlatform.initialize(applicationContext) }
+        initializeSafely("downloadsPlatformDownloader") { DownloadsPlatformDownloader.initialize(applicationContext) }
+        initializeSafely("downloadsLiveStatus") { DownloadsLiveStatusPlatform.initialize(applicationContext) }
+        initializeSafely("downloadsSettings") { DownloadsSettingsStorage.initialize(applicationContext) }
+        initializeSafely("downloadNetworkGuard") { DownloadNetworkGuard.initialize(applicationContext) }
+        initializeSafely("liveTvPlaylistFile") { com.nuvio.app.features.livetv.LiveTvPlaylistFilePlatform.initialize(applicationContext) }
         AndroidAppUpdaterPlatform.initialize(applicationContext)
         PlatformLocalAccountDataCleaner.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.initialize(applicationContext)
         EpisodeReleaseNotificationPlatform.bindActivity(this)
-        LiveTvReminderPlatform.initialize(applicationContext)
-        LiveTvRecordingRulePlatform.initialize(applicationContext)
-        LiveTvReminderPlatform.bindActivity(this)
+        initializeSafely("liveTvReminders") { LiveTvReminderPlatform.initialize(applicationContext) }
+        initializeSafely("liveTvRecordingRules") { LiveTvRecordingRulePlatform.initialize(applicationContext) }
+        initializeSafely("liveTvRemindersBind") { LiveTvReminderPlatform.bindActivity(this) }
         splashScreen.setKeepOnScreenCondition { !contentReady }
         splashScreen.setOnExitAnimationListener {
             it.remove()
@@ -251,7 +263,8 @@ open class MainActivity : AppCompatActivity() {
             showContent()
         } else {
             startupScope.launch {
-                StartupPreloader.awaitReady()
+                runCatching { StartupPreloader.awaitReady() }
+                    .onFailure { error -> Log.w("MainActivity", "Startup preload failed", error) }
                 if (!isFinishing && !isDestroyed) showContent()
             }
         }

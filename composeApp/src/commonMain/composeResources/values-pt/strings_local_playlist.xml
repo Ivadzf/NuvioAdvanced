@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_local_playlist_file_missing">%1$s: o ficheiro local da lista não foi encontrado ou não pôde ser lido. Pode ter sido movido ou apagado — escolha o ficheiro outra vez nas definições de TV ao vivo. A última lista carregada foi mantida quando disponível.</string>
+    <string name="live_tv_vod_settings_type_m3u_file">Ficheiro M3U</string>
+    <string name="live_tv_vod_settings_pick_file">Escolher ficheiro M3U</string>
+    <string name="live_tv_vod_error_local_file_missing">%1$s: o ficheiro local da lista não foi encontrado ou não pôde ser lido. Pode ter sido movido ou apagado — escolha o ficheiro outra vez nas definições de TV ao vivo.</string>
+</resources>

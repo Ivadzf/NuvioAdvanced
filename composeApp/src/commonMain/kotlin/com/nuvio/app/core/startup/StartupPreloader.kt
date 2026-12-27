@@ -27,6 +27,10 @@ import kotlin.time.TimeSource
 
 private const val LogTag = "App/StartupPreload"
 private const val SlowPreloadWarningMs = 6_000L
+// Teto da espera na splash: preload (inclusive regras de gravacao)
+// nunca trava a abertura; o job segue em segundo plano e cada
+// repositorio continua idempotente p/ quem chamar ensureLoaded.
+private const val MaxPreloadWaitMs = 20_000L
 
 object StartupPreloader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -37,9 +41,18 @@ object StartupPreloader {
 
     suspend fun awaitReady() {
         val active = job ?: start()
-        if (withTimeoutOrNull(SlowPreloadWarningMs) { active.await() } == null) {
-            InAppLogger.warn(LogTag, "preload slower than ${SlowPreloadWarningMs}ms, still waiting")
-            active.await()
+        try {
+            if (withTimeoutOrNull(SlowPreloadWarningMs) { active.await() } == null) {
+                InAppLogger.warn(LogTag, "preload slower than ${SlowPreloadWarningMs}ms, still waiting")
+                if (withTimeoutOrNull(MaxPreloadWaitMs - SlowPreloadWarningMs) { active.await() } == null) {
+                    InAppLogger.warn(LogTag, "preload exceeded ${MaxPreloadWaitMs}ms, opening anyway")
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            // Falha fora dos steps protegidos tambem nao trava a splash.
+            InAppLogger.warn(LogTag, "preload failed: ${error::class.simpleName}: ${error.message}")
         }
     }
 

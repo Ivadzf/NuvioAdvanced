@@ -120,7 +120,9 @@ import nuvio.composeapp.generated.resources.live_tv_vod_settings_invalid
 import nuvio.composeapp.generated.resources.live_tv_vod_settings_m3u_url
 import nuvio.composeapp.generated.resources.live_tv_vod_settings_none
 import nuvio.composeapp.generated.resources.live_tv_vod_settings_section
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_pick_file
 import nuvio.composeapp.generated.resources.live_tv_vod_settings_type_m3u
+import nuvio.composeapp.generated.resources.live_tv_vod_settings_type_m3u_file
 import nuvio.composeapp.generated.resources.live_tv_vod_settings_type_xtream
 import nuvio.composeapp.generated.resources.live_tv_xtream_title
 import com.nuvio.app.features.addons.AddonRepository
@@ -951,7 +953,7 @@ private fun LiveTvPlaylistSourcesRow(
     isTablet: Boolean,
     uiState: LiveTvUiState,
     onUrlAdded: (String?, String) -> Unit,
-    onLocalPlaylistAdded: (String?, String?, String) -> Unit,
+    onLocalPlaylistAdded: (String?, String?, String, String?) -> Unit,
     onPlaylistUpdated: (playlistId: String, name: String, source: String) -> Unit,
     onPlaylistEnabledChanged: (playlistId: String, isEnabled: Boolean) -> Unit,
     onPlaylistRemoved: (String) -> Unit,
@@ -965,9 +967,14 @@ private fun LiveTvPlaylistSourcesRow(
     val normalizedUrl = draftUrl.trim()
     val fallbackPickFileFailed = stringResource(Res.string.live_tv_settings_pick_file_failed)
     val filePicker = rememberLiveTvPlaylistFilePicker(
-        onPlaylistLoaded = { fileName, content ->
+        onPlaylistLoaded = { fileName, content, reference ->
             filePickerError = null
-            onLocalPlaylistAdded(normalizedName.takeIf(String::isNotBlank), fileName, content)
+            onLocalPlaylistAdded(
+                normalizedName.takeIf(String::isNotBlank),
+                fileName,
+                content,
+                reference,
+            )
             draftName = ""
         },
         onError = { message ->
@@ -1083,7 +1090,11 @@ private fun LiveTvPlaylistRow(
     var isEditing by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var draftName by rememberSaveable(playlist.id) { mutableStateOf(playlist.name) }
-    var draftSource by rememberSaveable(playlist.id) { mutableStateOf(playlist.source) }
+    // Local: rascunho sem o conteudo inteiro da lista (estado salvo
+    // gigante); editar lista local e so o nome.
+    var draftSource by rememberSaveable(playlist.id) {
+        mutableStateOf(if (playlist.type == LiveTvPlaylistType.Url) playlist.source else "")
+    }
     val sourceLabel = when (playlist.type) {
         LiveTvPlaylistType.Url -> playlist.source
         LiveTvPlaylistType.LocalFile -> stringResource(Res.string.live_tv_settings_playlist_source_local)
@@ -1131,14 +1142,17 @@ private fun LiveTvPlaylistRow(
                         onUpdate(draftName, draftSource)
                         isEditing = false
                     },
-                    enabled = draftName.trim().isNotBlank() && draftSource.trim().isNotBlank(),
+                    enabled = draftName.trim().isNotBlank() &&
+                        (playlist.type == LiveTvPlaylistType.LocalFile ||
+                            draftSource.trim().isNotBlank()),
                 ) {
                     Text(stringResource(Res.string.live_tv_settings_save_playlist))
                 }
                 OutlinedButton(
                     onClick = {
                         draftName = playlist.name
-                        draftSource = playlist.source
+                        draftSource =
+                            if (playlist.type == LiveTvPlaylistType.Url) playlist.source else ""
                         isEditing = false
                     },
                 ) {
@@ -1415,6 +1429,30 @@ private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
     var draftError by rememberSaveable { mutableStateOf<String?>(null) }
     val invalidMessage = stringResource(Res.string.live_tv_vod_settings_invalid)
     val duplicateMessage = stringResource(Res.string.live_tv_vod_settings_duplicate)
+    val pickFileFailedMessage = stringResource(Res.string.live_tv_settings_pick_file_failed)
+    val vodFilePicker = rememberLiveTvPlaylistFilePicker(
+        onPlaylistLoaded = { fileName, content, reference ->
+            val added = LiveTvRepository.addVodLocalSource(
+                name = draftName.trim().takeIf(String::isNotBlank),
+                fileName = fileName,
+                reference = reference,
+                content = content,
+            )
+            if (added) {
+                draftError = null
+                draftName = ""
+            } else {
+                draftError = if (content.isBlank() || reference.isNullOrBlank()) {
+                    invalidMessage
+                } else {
+                    duplicateMessage
+                }
+            }
+        },
+        onError = { message ->
+            draftError = message.ifBlank { pickFileFailedMessage }
+        },
+    )
 
     Column(
         modifier = Modifier
@@ -1447,6 +1485,15 @@ private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
                     Text(stringResource(Res.string.live_tv_vod_settings_type_xtream))
                 }
             }
+            if (draftType == LiveTvVodSourceType.M3uLocalFile) {
+                Button(onClick = { draftType = LiveTvVodSourceType.M3uLocalFile }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_m3u_file))
+                }
+            } else {
+                OutlinedButton(onClick = { draftType = LiveTvVodSourceType.M3uLocalFile }) {
+                    Text(stringResource(Res.string.live_tv_vod_settings_type_m3u_file))
+                }
+            }
         }
 
         OutlinedTextField(
@@ -1457,24 +1504,26 @@ private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
             label = { Text(stringResource(Res.string.live_tv_settings_playlist_name_placeholder)) },
             colors = liveTvOutlinedTextFieldColors(),
         )
-        OutlinedTextField(
-            value = draftUrl,
-            onValueChange = { draftUrl = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = {
-                Text(
-                    stringResource(
-                        if (draftType == LiveTvVodSourceType.M3uUrl) {
-                            Res.string.live_tv_vod_settings_m3u_url
-                        } else {
-                            Res.string.live_tv_xtream_server
-                        },
-                    ),
-                )
-            },
-            colors = liveTvOutlinedTextFieldColors(),
-        )
+        if (draftType != LiveTvVodSourceType.M3uLocalFile) {
+            OutlinedTextField(
+                value = draftUrl,
+                onValueChange = { draftUrl = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = {
+                    Text(
+                        stringResource(
+                            if (draftType == LiveTvVodSourceType.M3uUrl) {
+                                Res.string.live_tv_vod_settings_m3u_url
+                            } else {
+                                Res.string.live_tv_xtream_server
+                            },
+                        ),
+                    )
+                },
+                colors = liveTvOutlinedTextFieldColors(),
+            )
+        }
         if (draftType == LiveTvVodSourceType.Xtream) {
             OutlinedTextField(
                 value = draftUser,
@@ -1495,7 +1544,15 @@ private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
             )
         }
 
-        Button(
+        if (draftType == LiveTvVodSourceType.M3uLocalFile) {
+            Button(
+                onClick = vodFilePicker::launch,
+                enabled = vodFilePicker.canPickFiles,
+            ) {
+                Text(stringResource(Res.string.live_tv_vod_settings_pick_file))
+            }
+        }
+        if (draftType != LiveTvVodSourceType.M3uLocalFile) Button(
             onClick = {
                 val url = draftUrl.trim()
                 val validUrl = url.startsWith("http://", ignoreCase = true) ||
@@ -1504,6 +1561,8 @@ private fun LiveTvVodSourcesRow(isTablet: Boolean, uiState: LiveTvUiState) {
                     LiveTvVodSourceType.M3uUrl -> true
                     LiveTvVodSourceType.Xtream ->
                         draftUser.isNotBlank() && draftPassword.isNotBlank()
+                    // Arquivo local entra pelo seletor, nao por este botao.
+                    LiveTvVodSourceType.M3uLocalFile -> false
                 }
                 if (!validFields) {
                     draftError = invalidMessage
@@ -1580,6 +1639,7 @@ private fun LiveTvVodSourceRow(
         when (source.type) {
             LiveTvVodSourceType.M3uUrl -> Res.string.live_tv_vod_settings_type_m3u
             LiveTvVodSourceType.Xtream -> Res.string.live_tv_vod_settings_type_xtream
+            LiveTvVodSourceType.M3uLocalFile -> Res.string.live_tv_vod_settings_type_m3u_file
         },
     )
     Column(
@@ -1604,8 +1664,13 @@ private fun LiveTvVodSourceRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 // So tipo + host: a URL pode carregar a credencial.
+                // Arquivo local nao mostra a referencia (URI do aparelho).
                 Text(
-                    text = "$typeLabel · ${liveTvVodSourceHostLabel(source.url)}",
+                    text = if (source.type == LiveTvVodSourceType.M3uLocalFile) {
+                        typeLabel
+                    } else {
+                        "$typeLabel · ${liveTvVodSourceHostLabel(source.url)}"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="live_tv_vod_settings_section">Filmes e séries (sua lista VOD)</string>
-    <string name="live_tv_vod_settings_description">Adicione sua própria lista de filmes/séries: uma URL M3U ou um servidor Xtream com seu usuário e senha. Nada vem embutido — só as fontes que você adicionar aqui aparecem no Sob demanda, guardadas por perfil.</string>
+    <string name="live_tv_vod_settings_description">Adicione sua própria lista de filmes/séries: uma URL M3U, um arquivo M3U local ou um servidor Xtream com seu usuário e senha. Nada vem embutido — só as fontes que você adicionar aqui aparecem no Sob demanda, guardadas por perfil.</string>
     <string name="live_tv_vod_settings_type_m3u">Lista M3U</string>
     <string name="live_tv_vod_settings_type_xtream">Xtream</string>
     <string name="live_tv_vod_settings_m3u_url">URL M3U (filmes/séries)</string>

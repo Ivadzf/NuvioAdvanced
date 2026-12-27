@@ -109,8 +109,14 @@ data class LiveTvPlaylist(
     val id: String,
     val name: String,
     val type: LiveTvPlaylistType,
+    // Url: a URL. LocalFile: ultimo conteudo lido do arquivo (cache
+    // p/ o guia nao esvaziar se o arquivo sumir).
     val source: String,
     val isEnabled: Boolean = true,
+    // LocalFile: referencia persistente do arquivo escolhido (URI
+    // SAF/caminho) p/ atualizar relendo o mesmo arquivo. Null em
+    // listas locais antigas, so com o conteudo guardado.
+    val localFileReference: String? = null,
 )
 
 /**
@@ -123,13 +129,17 @@ data class LiveTvPlaylist(
 enum class LiveTvVodSourceType {
     M3uUrl,
     Xtream,
+    // Arquivo M3U/M3U8 local escolhido pela pessoa; url guarda a
+    // referencia persistente do arquivo (URI SAF/caminho).
+    M3uLocalFile,
 }
 
 data class LiveTvVodSource(
     val id: String,
     val name: String,
     val type: LiveTvVodSourceType,
-    // M3uUrl: URL da lista. Xtream: URL do servidor.
+    // M3uUrl: URL da lista. Xtream: URL do servidor. M3uLocalFile:
+    // referencia persistente do arquivo local.
     val url: String,
     val username: String = "",
     val password: String = "",
@@ -137,7 +147,9 @@ data class LiveTvVodSource(
 ) {
     val isConfigured: Boolean
         get() = when (type) {
-            LiveTvVodSourceType.M3uUrl -> url.isNotBlank()
+            LiveTvVodSourceType.M3uUrl,
+            LiveTvVodSourceType.M3uLocalFile,
+            -> url.isNotBlank()
             LiveTvVodSourceType.Xtream ->
                 url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
         }

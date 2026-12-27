@@ -231,7 +231,8 @@ internal fun liveTvChannelSourceSignature(state: LiveTvUiState): String = buildS
     append("v").append(ChannelsCacheFormat).append(';')
     state.playlists.filter { it.isEnabled }.forEach { playlist ->
         append(playlist.id).append('|').append(playlist.type.name).append('|')
-        append(playlist.source.length).append(':').append(playlist.source.hashCode()).append(';')
+        append(playlist.source.length).append(':').append(playlist.source.hashCode())
+        append('|').append(playlist.localFileReference.orEmpty()).append(';')
     }
     val xtream = state.xtreamSettings
     if (xtream.isConfigured && xtream.isEnabled) {
