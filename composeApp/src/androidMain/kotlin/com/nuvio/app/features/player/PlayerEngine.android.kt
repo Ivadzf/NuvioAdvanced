@@ -1572,7 +1572,14 @@ private fun ExoPlayerSurface(
                 }
             }
 
+            // Este listener é por instância de player (DisposableEffect(exoPlayer)):
+            // ao disparar o rebuild ASS, o player velho não pode consumir as
+            // seleções pendentes (áudio/legenda) que são do player novo.
+            private var isBeingReplaced = false
+
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // The pending selections are for the next player.
+                if (isBeingReplaced) return
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 InAppLogger.info("ExoPlayer/Android", "tracksChanged groups=${tracks.groups.size}")
                 val selectedTextTrackKey = selectedTextTrackKey(tracks)
@@ -1711,7 +1718,13 @@ private fun ExoPlayerSurface(
                             pendingSubtitleTrackIndex.clear()
                             pendingSubtitleTrackIndex.add(selectedSubIdx)
                         }
+                        // Mesmo preserve dos rebuilds de anime/cor: sem isto o
+                        // player novo volta pro áudio padrão e perde o escolhido
+                        // (ex.: dublado). A cor já entra no mesmo rebuild pelo
+                        // builder (anime + cor + ASS), nada muda aqui.
+                        preserveAudioSelectionForReload("ASS video effect")
                         fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        isBeingReplaced = true
                         videoEffectsNeeded = true
                     }
                 }
