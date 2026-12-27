@@ -59,6 +59,50 @@ class ParentalGuideRepositoryTest {
     }
 
     @Test
+    fun `content warning puts metadata age rating first and keeps guide lines`() {
+        val warnings = buildContentWarnings(
+            guide = ParentalGuideResult(violence = "severe"),
+            ageRating = " 16 ",
+            labels = ParentalGuideLabels(
+                nudity = "Nudity",
+                violence = "Violence",
+                profanity = "Profanity",
+                alcohol = "Alcohol/Drugs",
+                frightening = "Frightening",
+                severe = "Severe",
+                moderate = "Moderate",
+                mild = "Mild",
+                ageRating = "Age rating",
+            ),
+        )
+
+        assertEquals(listOf("Age rating", "Violence"), warnings.map { it.label })
+        assertEquals(listOf("16", "Severe"), warnings.map { it.severity })
+    }
+
+    @Test
+    fun `content warning invents nothing without rating or guide`() {
+        val labels = ParentalGuideLabels(
+            nudity = "Nudity",
+            violence = "Violence",
+            profanity = "Profanity",
+            alcohol = "Alcohol/Drugs",
+            frightening = "Frightening",
+            severe = "Severe",
+            moderate = "Moderate",
+            mild = "Mild",
+            ageRating = "Age rating",
+        )
+
+        assertEquals(emptyList(), buildContentWarnings(null, null, labels))
+        assertEquals(emptyList(), buildContentWarnings(null, "  ", labels))
+        assertEquals(
+            listOf("TV-MA"),
+            buildContentWarnings(null, "TV-MA", labels).map { it.severity },
+        )
+    }
+
+    @Test
     fun `ids are extracted from common player id shapes`() {
         assertEquals("tt15398776", extractParentalGuideImdbId("tt15398776:1:2"))
         assertEquals("tt15398776", extractParentalGuideImdbId("series:tt15398776:1:2"))

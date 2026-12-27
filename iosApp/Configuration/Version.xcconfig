@@ -137,8 +137,14 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10103
+CURRENT_PROJECT_VERSION=10104
 MARKETING_VERSION=1.1.0
+// 10104: lote 3 descoberta frente C (2026-12-27): franquia ja existia
+// (colecao TMDB nos detalhes, secao Collection) e ganhou selo Franquia
+// na fileira; aviso de conteudo no inicio ja existia (guia parental +
+// interruptor por perfil) e agora inclui a classificacao indicativa do
+// metadado como primeira linha, mesmo offline/sem guia, sem inventar
+// quando o metadado nao traz. MARKETING_VERSION fica 1.1.0.
 // 10103: crash no aparelho de quem ouve quando o par faz som alto
 // (2026-12-27): quem-fala ligava o ducking a partir de thread de
 // fundo (stats WebRTC -> controller Dispatchers.Default) e o

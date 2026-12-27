@@ -33,6 +33,7 @@ internal data class ParentalGuideLabels(
     val severe: String,
     val moderate: String,
     val mild: String,
+    val ageRating: String = "",
 )
 
 internal object ParentalGuideRepository {
@@ -138,6 +139,27 @@ internal fun buildParentalWarnings(
             )
         }
         .take(5)
+}
+
+/**
+ * Content warning shown when playback starts: the metadata age rating
+ * (verbatim, only when the title metadata actually carries one) first,
+ * then the parental-guide categories when available. Nothing is invented:
+ * no rating in the metadata and no guide means no warning at all.
+ */
+internal fun buildContentWarnings(
+    guide: ParentalGuideResult?,
+    ageRating: String?,
+    labels: ParentalGuideLabels,
+): List<ParentalWarning> {
+    val rating = ageRating?.trim()?.takeIf(String::isNotBlank)
+    val ageWarning = if (rating != null && labels.ageRating.isNotBlank()) {
+        listOf(ParentalWarning(label = labels.ageRating, severity = rating))
+    } else {
+        emptyList()
+    }
+    val guideWarnings = guide?.let { buildParentalWarnings(it, labels) }.orEmpty()
+    return ageWarning + guideWarnings
 }
 
 internal fun extractParentalGuideImdbId(value: String?): String? =

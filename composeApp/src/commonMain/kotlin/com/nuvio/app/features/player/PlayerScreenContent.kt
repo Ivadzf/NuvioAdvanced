@@ -39,6 +39,7 @@ import nuvio.composeapp.generated.resources.compose_player_resize_fill
 import nuvio.composeapp.generated.resources.compose_player_resize_fit
 import nuvio.composeapp.generated.resources.compose_player_resize_zoom
 import nuvio.composeapp.generated.resources.generic_unknown
+import nuvio.composeapp.generated.resources.content_warning_age_rating
 import nuvio.composeapp.generated.resources.parental_alcohol
 import nuvio.composeapp.generated.resources.parental_frightening
 import nuvio.composeapp.generated.resources.parental_nudity
@@ -190,6 +191,7 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
             severe = stringResource(Res.string.parental_severity_severe),
             moderate = stringResource(Res.string.parental_severity_moderate),
             mild = stringResource(Res.string.parental_severity_mild),
+            ageRating = stringResource(Res.string.content_warning_age_rating),
         )
         if (runtime.playerMetaVideos.isEmpty()) {
             runtime.playerMetaVideos = MetaDetailsRepository.peek(

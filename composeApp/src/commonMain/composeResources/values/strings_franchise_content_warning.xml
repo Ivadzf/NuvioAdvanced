@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_franchise_label">Franchise</string>
+    <string name="content_warning_age_rating">Age rating</string>
+</resources>

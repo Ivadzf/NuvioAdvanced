@@ -813,13 +813,26 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         parentalGuideHasShown = false
         playbackStartedForParentalGuide = false
 
-        // The guide is only shown when the setting is enabled, and it needs the network.
+        // The warning is only shown when the setting is enabled (per profile).
         if (!playerSettingsUiState.showParentalGuide) return@LaunchedEffect
-        if (networkCondition != NetworkCondition.Online) return@LaunchedEffect
 
-        val imdbId = resolveParentalGuideImdbId() ?: return@LaunchedEffect
-        val guide = ParentalGuideRepository.getParentalGuide(imdbId) ?: return@LaunchedEffect
-        parentalWarnings = buildParentalWarnings(guide, parentalGuideLabels)
+        // Age rating comes from the title metadata already loaded for the
+        // details/player, so it shows even offline or without a parental
+        // guide; absent rating means no line is invented.
+        val ageRating = (metaUiState.meta ?: playerMeta)
+            ?.takeIf { it.id == parentMetaId }
+            ?.ageRating
+            ?: MetaDetailsRepository.peek(parentMetaType, parentMetaId)?.ageRating
+
+        // The parental guide itself needs the network and an IMDb id.
+        val guide = if (networkCondition == NetworkCondition.Online) {
+            resolveParentalGuideImdbId()?.let { imdbId ->
+                ParentalGuideRepository.getParentalGuide(imdbId)
+            }
+        } else {
+            null
+        }
+        parentalWarnings = buildContentWarnings(guide, ageRating, parentalGuideLabels)
 
         if (playbackSnapshot.isPlaying) {
             tryShowParentalGuide()

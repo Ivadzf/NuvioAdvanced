@@ -2854,6 +2854,7 @@ private fun ConfiguredMetaSections(
                     DetailPosterRailSection(
                         title = meta.collectionName.orEmpty(),
                         items = meta.collectionItems,
+                        sourceLabel = stringResource(Res.string.detail_franchise_label),
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         showHeader = showHeader,
