@@ -22,8 +22,9 @@ import java.util.concurrent.TimeoutException
  * Gives HLS media playlists the init segment from [HlsParameterSetInit] when their segments need
  * it. Playlists are read whole and handed on, rewritten or not. Everything else passes straight
  * through, including the `data:` init segment, which [upstream] must therefore be able to open
- * (a DefaultDataSource can). An address named like a playlist may answer with the video file
- * itself; that is handed on unread, as holding a whole film would exhaust the memory.
+ * (a DefaultDataSource can). An address named like a playlist may answer with a file instead,
+ * the video itself or anything else; only an answer that starts as a playlist is read whole,
+ * as holding a whole film would exhaust the memory.
  */
 @OptIn(UnstableApi::class)
 internal class HlsParameterSetInitDataSource(
@@ -47,13 +48,20 @@ internal class HlsParameterSetInitDataSource(
         if (dataSpec.position != 0L || !isPlaylist(dataSpec.uri, upstream.responseHeaders)) return length
 
         val head = readHead(upstream)
-        videoFileMimeType(head)?.let { mimeType ->
-            if (videoFiles.size >= MAX_VIDEO_FILES) videoFiles.clear()
-            videoFiles[dataSpec.uri.toString()] = mimeType
+        if (!startsPlaylist(head)) {
+            // Not a playlist, whatever file it is: hand it on unread past the head. A known
+            // video container is remembered, so the player can ask for it as that file.
+            videoFileMimeType(head)?.let { mimeType ->
+                if (videoFiles.size >= MAX_VIDEO_FILES) videoFiles.clear()
+                videoFiles[dataSpec.uri.toString()] = mimeType
+            }
             playlist = head
             followedByUpstream = true
             return length
         }
+        // The address answers as a playlist now, so a type remembered from when it answered
+        // with a file no longer holds.
+        videoFiles.remove(dataSpec.uri.toString())
         val body = head + readAll(upstream)
         val baseUri = (upstream.uri ?: dataSpec.uri).toString()
         // Healthy streams pay for this check too, so a slow segment host must not hold up the start.
@@ -182,6 +190,31 @@ internal fun <T : Any> resultWithin(timeoutMs: Long, block: () -> T?): T? {
         Thread.currentThread().interrupt()
         throw InterruptedIOException()
     }
+}
+
+/**
+ * Whether the first bytes start as a playlist: `#EXTM3U`, allowing the byte order mark and
+ * blank space some hosts put before it, as the mime probe already allows.
+ */
+internal fun startsPlaylist(head: ByteArray): Boolean {
+    var index = 0
+    while (index < head.size) {
+        val byte = head[index]
+        if (byte == ' '.code.toByte() || byte == '\t'.code.toByte() ||
+            byte == '\r'.code.toByte() || byte == '\n'.code.toByte()
+        ) {
+            index++
+        } else if (byte == 0xEF.toByte() && index + 2 < head.size &&
+            head[index + 1] == 0xBB.toByte() && head[index + 2] == 0xBF.toByte()
+        ) {
+            index += 3
+        } else {
+            break
+        }
+    }
+    val header = "#EXTM3U"
+    if (head.size - index < header.length) return false
+    return header.indices.all { head[index + it].toInt().toChar().equals(header[it], ignoreCase = true) }
 }
 
 /** The container the first bytes of a video file name; null for a playlist or anything else. */

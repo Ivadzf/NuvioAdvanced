@@ -60,6 +60,48 @@ class PlaylistAnsweredByFileTest {
         assertNull(HlsParameterSetInitDataSource.videoFiles["https://example.test/mux/2/playlist.m3u8"])
     }
 
+    /** A container nobody named is still a file, not a playlist to hold whole. */
+    @Test
+    fun anUnknownFileBehindAPlaylistAddressIsNotReadWhole() {
+        val unknown = "https://example.test/mux/3/playlist.m3u8"
+        val film = Upstream(size = 9_340_000_000L) { if (it < 4) AVI[it.toInt()] else (it % 251).toByte() }
+        val source = HlsParameterSetInitDataSource(film) { film }
+
+        assertEquals(film.size, source.open(DataSpec(Uri.parse(unknown))))
+        assertTrue("read ${film.served} bytes just to open", film.served < 64 * 1024)
+        assertArrayEquals(ByteArray(3_000) { film.at(it.toLong()) }, source.readBytes(3_000))
+        assertNull(HlsParameterSetInitDataSource.videoFiles[unknown])
+    }
+
+    /** The same address can answer with a file once and a playlist later. */
+    @Test
+    fun aRememberedFileTypeDropsWhenTheAddressAnswersAsAPlaylist() {
+        val changing = "https://example.test/mux/4/playlist.m3u8"
+        val film = Upstream(size = 9_340_000_000L) { if (it < 4) MKV[it.toInt()] else 1 }
+        HlsParameterSetInitDataSource(film) { film }.open(DataSpec(Uri.parse(changing)))
+        assertEquals(MimeTypes.VIDEO_MATROSKA, HlsParameterSetInitDataSource.videoFiles[changing])
+
+        val text = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-ENDLIST\n".toByteArray()
+        val playlist = Upstream(text.size.toLong()) { text[it.toInt()] }
+        val source = HlsParameterSetInitDataSource(playlist) { playlist }
+
+        assertEquals(text.size.toLong(), source.open(DataSpec(Uri.parse(changing))))
+        assertArrayEquals(text, source.readBytes(text.size))
+        assertNull(HlsParameterSetInitDataSource.videoFiles[changing])
+    }
+
+    /** A byte order mark or blank space before the header is still a playlist. */
+    @Test
+    fun aPlaylistBehindABomStillArrivesWhole() {
+        val text = ("\uFEFF \n#EXTM3U\n#EXT-X-VERSION:3\n" + "# line\n".repeat(400) + "#EXT-X-ENDLIST\n").toByteArray()
+        val playlist = Upstream(text.size.toLong()) { text[it.toInt()] }
+        val source = HlsParameterSetInitDataSource(playlist) { playlist }
+
+        assertEquals(text.size.toLong(), source.open(DataSpec(Uri.parse("https://example.test/mux/5/playlist.m3u8"))))
+        assertArrayEquals(text, source.readBytes(text.size))
+        assertEquals(C.RESULT_END_OF_INPUT, source.read(ByteArray(8), 0, 8))
+    }
+
     private fun DataSource.readBytes(count: Int): ByteArray {
         val out = ByteArray(count)
         var filled = 0
@@ -90,5 +132,6 @@ class PlaylistAnsweredByFileTest {
 
     private companion object {
         val MKV = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte())
+        val AVI = byteArrayOf('R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte())
     }
 }
