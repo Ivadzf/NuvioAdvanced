@@ -581,6 +581,8 @@ kotlin {
                 implementation("com.google.guava:guava:33.3.1-android")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
+                // Voz da sessao em grupo: mesh WebRTC audio so (org.webrtc).
+                implementation(libs.webrtc.android)
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))

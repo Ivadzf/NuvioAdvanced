@@ -110,5 +110,11 @@
 // configuracoes (antes destravava e ia direto pro cofre; com bloquear
 // ao sair, as opcoes nunca ficavam acessiveis). Cofre so pelo botao
 // "Abrir a home privada" ja destravado ou pelo gesto. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10032
+// 10033: voz na sessao em grupo fase 1 (2026-12-27): mesh WebRTC P2P
+// audio so, opt-in, entra mutado, mute/PTT, so-ouvir sem permissao,
+// sinalizada por evento novo voice no canal Supabase existente (cliente
+// antigo ignora), STUN-only sem TURN (decisao pendente), ducking do
+// filme, FGS mediaPlayback|microphone, iOS indisponivel honesto.
+// MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10033
 MARKETING_VERSION=1.0.1

@@ -21,6 +21,8 @@ expect object AppFeaturePolicy {
     val inAppUpdaterEnabled: Boolean
     val imdbRatingLogoEnabled: Boolean
     val mediaPlaybackForegroundServiceEnabled: Boolean
+    /** FGS mediaPlayback|microphone da voz da sessao (full; playstore sem FGS). */
+    val partyVoiceForegroundServiceEnabled: Boolean
     val downloadForegroundServiceEnabled: Boolean
     val customServerConnectionsEnabled: Boolean
 }

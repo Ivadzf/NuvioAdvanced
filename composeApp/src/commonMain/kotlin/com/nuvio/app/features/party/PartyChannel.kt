@@ -79,7 +79,9 @@ internal class PartyChannel(
     }
 
     companion object {
-        val PARTY_EVENTS = listOf("state", "state_request", "status", "control", "member_joined", "member_left", "ended", "media", "stream", "chat")
+        // "voice" e evento novo da voz em grupo: cliente antigo/fork nao
+        // assina esse nome e ignora por construcao. Companion nao assina.
+        val PARTY_EVENTS = listOf("state", "state_request", "status", "control", "member_joined", "member_left", "ended", "media", "stream", "chat", "voice")
         val COMPANION_EVENTS = listOf("chat", "media", "member_left", "ended")
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import com.nuvio.app.features.party.voice.VoiceAudioSession
 import com.nuvio.app.features.streams.redactedForLogs
 import com.nuvio.app.features.usenet.UsenetPlayback
 import kotlinx.coroutines.runBlocking
@@ -475,22 +476,30 @@ private fun ExoPlayerSurface(
         mutableStateOf<ExoDesiredSecondarySubtitle?>(null)
     }
     var embeddedCuesGoToSecondary by remember(playerSourceKey) { mutableStateOf(false) }
-    // Narração TTS da legenda: ducking pelo volume do ExoPlayer (o
-    // boost do usuário fica no processor, intocado).
+    // Narração TTS da legenda + voz da sessão: ducking pelo volume do
+    // ExoPlayer (o boost do usuário fica no processor, intocado). Quem
+    // decide a fração é o VoiceAudioSession: voz da sala falando
+    // abaixa mais que a narração, que abaixa mais que o filme sozinho.
     val subtitleTtsSpeaker = remember(playerSourceKey) {
         SubtitleTtsSpeaker(context) { speaking ->
-            val player = playerViewRef?.player
-            if (player != null) {
-                player.volume = if (speaking) {
-                    SubtitleTtsRepository.current().duckFraction
-                } else {
-                    1f
-                }
-            }
+            VoiceAudioSession.setNarrationSpeaking(
+                speaking,
+                SubtitleTtsRepository.current().duckFraction,
+            )
         }
     }
     DisposableEffect(subtitleTtsSpeaker) {
-        onDispose { subtitleTtsSpeaker.release() }
+        val unregisterDuck = VoiceAudioSession.addFilmDuckListener { fraction ->
+            playerViewRef?.player?.volume = fraction
+        }
+        onDispose {
+            unregisterDuck()
+            VoiceAudioSession.setNarrationSpeaking(
+                false,
+                SubtitleTtsRepository.current().duckFraction,
+            )
+            subtitleTtsSpeaker.release()
+        }
     }
     fun speakSubtitleCues(cues: List<Cue>) {
         if (playerViewRef?.player?.isPlaying != true) return
@@ -2315,11 +2324,7 @@ private fun ExoPlayerSurface(
                     val target = level.coerceIn(0f, 2f)
                     if (target != lastAppliedVolume) {
                         lastAppliedVolume = target
-                        exoPlayer.volume = if (subtitleTtsSpeaker.isSpeaking) {
-                            SubtitleTtsRepository.current().duckFraction
-                        } else {
-                            1f
-                        }
+                        exoPlayer.volume = VoiceAudioSession.filmDuckFraction.value
                         volumeBoostAudioProcessor.level = target
                     }
                     return PlayerAudioLevel(
@@ -3573,21 +3578,30 @@ private class NuvioLibmpvView(
     @Volatile
     private var libmpvVolumeLevel = 1f
 
-    // Narração TTS da legenda: ducking multiplica a propriedade volume
-    // do mpv; o nível do usuário (libmpvVolumeLevel) fica intocado.
+    // Narração TTS da legenda + voz da sessão: ducking multiplica a
+    // propriedade volume do mpv; o nível do usuário (libmpvVolumeLevel)
+    // fica intocado. A fração vem do VoiceAudioSession (voz da sala >
+    // narração > filme).
     private val subtitleTtsSpeaker = SubtitleTtsSpeaker(context) { speaking ->
-        applySubtitleTtsDucking(speaking)
+        VoiceAudioSession.setNarrationSpeaking(
+            speaking,
+            SubtitleTtsRepository.current().duckFraction,
+        )
     }
 
-    private fun mpvVolumeProperty(level: Float, ducked: Boolean): Double {
+    private val unregisterFilmDuck = VoiceAudioSession.addFilmDuckListener {
+        applyFilmDucking()
+    }
+
+    private fun mpvVolumeProperty(level: Float): Double {
         val base = 100.0 * playerBoostLinearGain(level).toDouble().pow(1.0 / 3.0)
-        val duck = if (ducked) SubtitleTtsRepository.current().duckFraction.toDouble() else 1.0
+        val duck = VoiceAudioSession.filmDuckFraction.value.toDouble()
         return (base * duck).coerceIn(0.0, LIBMPV_VOLUME_MAX.toDouble())
     }
 
-    private fun applySubtitleTtsDucking(speaking: Boolean) {
+    private fun applyFilmDucking() {
         executeMpv {
-            mpv.setPropertyDouble("volume", mpvVolumeProperty(libmpvVolumeLevel, speaking))
+            mpv.setPropertyDouble("volume", mpvVolumeProperty(libmpvVolumeLevel))
         }
     }
 
@@ -3609,6 +3623,11 @@ private class NuvioLibmpvView(
     }
 
     fun releaseSubtitleNarration() {
+        unregisterFilmDuck()
+        VoiceAudioSession.setNarrationSpeaking(
+            false,
+            SubtitleTtsRepository.current().duckFraction,
+        )
         subtitleTtsSpeaker.release()
     }
     /** mpv has opened the current file and read its tracks. */
@@ -4672,7 +4691,7 @@ private class NuvioLibmpvView(
                 libmpvVolumeLevel = target
                 if (target != lastAppliedVolume) {
                     lastAppliedVolume = target
-                    val mpvVolume = mpvVolumeProperty(target, subtitleTtsSpeaker.isSpeaking)
+                    val mpvVolume = mpvVolumeProperty(target)
                     executeMpv { mpv.setPropertyDouble("volume", mpvVolume) }
                 }
                 return PlayerAudioLevel(

@@ -16,6 +16,7 @@ import com.nuvio.app.core.network.DnsPlatform
 import com.nuvio.app.core.network.SharedOkHttpClient
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import com.nuvio.app.features.party.voice.AndroidVoiceContext
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
 import io.ktor.client.HttpClient
@@ -37,6 +38,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .onFailure { error -> android.util.Log.w("NuvioApplication", "Log init failed", error) }
         runCatching { DnsPlatform.initialize(this) }
             .onFailure { error -> android.util.Log.w("NuvioApplication", "DNS init failed", error) }
+        runCatching { AndroidVoiceContext.initialize(this) }
+            .onFailure { error -> android.util.Log.w("NuvioApplication", "Voice context init failed", error) }
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {

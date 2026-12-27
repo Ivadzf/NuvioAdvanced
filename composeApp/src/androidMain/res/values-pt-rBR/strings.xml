@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="party_voice_notification_channel">Voz da sessão</string>
+    <string name="party_voice_notification_title">Voz da sessão ligada</string>
+    <string name="party_voice_notification_live">Microfone aberto</string>
+    <string name="party_voice_notification_muted">Microfone mutado</string>
+    <string name="party_voice_notification_listen_only">Só ouvindo</string>
+    <string name="party_voice_notification_mute">Mutar</string>
+    <string name="party_voice_notification_unmute">Desmutar</string>
+    <string name="party_voice_notification_leave">Sair da voz</string>
+</resources>

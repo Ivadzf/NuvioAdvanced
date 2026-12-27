@@ -292,6 +292,7 @@ private fun PartyContent(
             onRemove = onRemove,
             selfBehindMs = behindMs,
         )
+        PartyVoiceSection(party = party)
         if (party.isHost) {
             HostSettings(
                 party = party,

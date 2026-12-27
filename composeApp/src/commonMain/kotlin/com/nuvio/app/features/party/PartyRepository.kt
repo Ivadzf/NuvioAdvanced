@@ -8,6 +8,7 @@ import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.SyncClientIdentity
 import com.nuvio.app.features.profiles.AvatarRepository
+import com.nuvio.app.features.party.voice.PartyVoiceController
 import com.nuvio.app.features.profiles.ProfileRepository
 import io.github.jan.supabase.realtime.Presence
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,15 @@ object PartyRepository {
 
     private val _sharedStream = MutableStateFlow<PartyStream?>(null)
     val sharedStream: StateFlow<PartyStream?> = _sharedStream.asStateFlow()
+
+    // Sinalizacao da voz (evento "voice"): o motor valida e descarta
+    // tudo se a voz local estiver desligada. Cliente antigo nem assina.
+    private val _voiceSignals = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    val voiceSignals: SharedFlow<JsonObject> = _voiceSignals.asSharedFlow()
+
+    suspend fun sendVoiceSignal(payload: JsonObject) {
+        runCatching { channel?.send("voice", payload) }
+    }
 
     private val _enabled = MutableStateFlow(true)
     val available: StateFlow<Boolean> = combine(ServerConfigurationRepository.active, _enabled) { server, enabled ->
@@ -301,6 +311,7 @@ object PartyRepository {
         _sharedStream.value = null
         _state.value = PartyUiState()
         PartyChat.stop()
+        PartyVoiceController.onSessionEnded()
     }
 
     private fun finish(event: PartyEvent) {
@@ -328,6 +339,7 @@ object PartyRepository {
         if (party.isHost && party.sharing) _sharedStream.value?.let { sendStream(it) }
         requestState(party)
         PartyChat.refresh()
+        PartyVoiceController.onChannelReady()
     }
 
     private suspend fun onMessage(event: String, payload: JsonObject) {
@@ -348,7 +360,10 @@ object PartyRepository {
                 updateParty { it.copy(hostOnly = hostOnly) }
                 if (!party.isHost) _events.tryEmit(PartyEvent.ControlChanged(hostOnly))
             }
-            "member_joined" -> refreshMembers(announceMemberId = payload.string("member_id"))
+            "member_joined" -> {
+                refreshMembers(announceMemberId = payload.string("member_id"))
+                PartyVoiceController.onChannelReady()
+            }
             "member_left" -> onMemberLeft(
                 memberId = payload.string("member_id"),
                 reason = payload.string("reason"),
@@ -371,6 +386,7 @@ object PartyRepository {
                     ?.takeIf { isShareableStreamUrl(it.url) }
             }
             "chat" -> PartyChat.receive(payload)
+            "voice" -> _voiceSignals.tryEmit(payload)
         }
     }
 
@@ -386,6 +402,7 @@ object PartyRepository {
             if (decoded.status == PartyMemberStatus.Ready) ignoredWaiting.remove(key)
         }
         updateParty { it.copy(presence = presence) }
+        left.forEach { memberId -> PartyVoiceController.onMemberLeft(memberId) }
         if (left.isNotEmpty()) sessionScope?.launch { requestState(party) }
     }
 
@@ -420,6 +437,7 @@ object PartyRepository {
             )
         }
         ignoredWaiting.remove(memberId)
+        PartyVoiceController.onMemberLeft(memberId)
         if (name != null) _events.tryEmit(PartyEvent.MemberLeft(name))
     }
 
