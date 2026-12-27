@@ -689,21 +689,36 @@ internal object AutoSyncTimelineRetimer {
         }
         validationMs += elapsedMs(validationMark)
         reportTimings(if (delayOnly != null) "delay-only" else "activity")
-        return if (finalized.confident && delayOnly != null) {
-            val refinedOffsetMs = refineValidatedDelayOffset(
-                reference = reference,
-                target = target,
-                groups = finalized.groups,
-                currentOffsetMs = delayOnly.offsetMs,
+        if (!finalized.confident) return finalized
+        // Sparse target (e.g. forced track) against a much denser reference can lock through
+        // the activity path at unit scale without a delay-only candidate, leaving the offset
+        // on the 100 ms activity-bin grid. Snap it to the exact median cue-start offset like
+        // the delay-only path, but only when every target start then lands exactly on a
+        // reference start (startAgreement == 1.0): anything less keeps the DP/grouped-reply
+        // cue timing untouched instead of forcing a uniform delay over it.
+        val sparseAtUnitScale =
+            finalized.alignmentScale == 1.0 && canTrySparseTarget(reference, target)
+        if (delayOnly == null && !sparseAtUnitScale) return finalized
+        val refinedOffsetMs = refineValidatedDelayOffset(
+            reference = reference,
+            target = target,
+            groups = finalized.groups,
+            currentOffsetMs = delayOnly?.offsetMs ?: finalized.alignmentInterceptMs,
+        )
+        if (delayOnly == null) {
+            val agreement = startAgreement(
+                referenceStarts = referenceActivity.starts,
+                targetStarts = targetActivity.starts,
+                scale = 1.0,
+                interceptMs = refinedOffsetMs.roundToLong(),
             )
-            finalized.withValidatedDelayOnlyCues(
-                reference = reference,
-                target = target,
-                offsetMs = refinedOffsetMs,
-            )
-        } else {
-            finalized
+            if (agreement != 1.0) return finalized
         }
+        return finalized.withValidatedDelayOnlyCues(
+            reference = reference,
+            target = target,
+            offsetMs = refinedOffsetMs,
+        )
     }
 
     private fun finalizeDiscoveredResult(

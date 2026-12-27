@@ -352,6 +352,9 @@ class AutoSyncReliabilityAndEdgeCasesTest {
             val resolved = AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en")!!
             assertTrue(resolved.timeline.confident)
             assertTrue(abs(resolved.timeline.alignmentInterceptMs + 6_150.0) <= 30.0)
+            // Sparse target at unit scale snaps to exact reference cue starts, not the
+            // 100 ms activity-bin grid.
+            assertEquals(unflagged.map { it.startTimeMs }, resolved.timeline.cues.map { it.startTimeMs })
         }
     }
 
@@ -360,9 +363,11 @@ class AutoSyncReliabilityAndEdgeCasesTest {
         val fullRef = realisticMovieCues(1_500, startMs = 25_000L, seed = 505)
 
         // Uniform 32-cue forced delay
-        val resDelay = AutoSyncTimelineRetimer.retime(fullRef, shiftCues((0 until 32).map { fullRef[it * 45 + 12] }, -12_480L), 1.0, 0.0, discoverAlignment = true)!!
+        val forced32 = (0 until 32).map { fullRef[it * 45 + 12] }
+        val resDelay = AutoSyncTimelineRetimer.retime(fullRef, shiftCues(forced32, -12_480L), 1.0, 0.0, discoverAlignment = true)!!
         assertTrue(resDelay.confident)
         assertTrue(abs(resDelay.alignmentInterceptMs - 12_480.0) <= 35.0)
+        assertEquals(forced32.map { it.startTimeMs }, resDelay.cues.map { it.startTimeMs })
 
         // Clustered 18-cue forced with >350-cue gaps (delay + FPS drift)
         val clustered = listOf(15, 22, 31, 45, 58, 70, 450, 462, 478, 495, 510, 525, 950, 968, 985, 1_360, 1_390, 1_420).map { fullRef[it] }
