@@ -192,6 +192,10 @@ data class LiveTvUiState(
     // guia e som atuais, sem nenhuma mudanca.
     val channelOrganizer: LiveTvChannelOrganizerState = LiveTvChannelOrganizerState(),
     val channelSound: LiveTvChannelSoundState = LiveTvChannelSoundState(),
+    // Fonte de canais escolhida no seletor (hamburguer), do perfil.
+    // Null = todas as fontes, guia como sempre. Chave estavel sem
+    // URL (ver LiveTvSourceSelector.kt).
+    val selectedChannelSourceKey: String? = null,
 ) {
     val hasPlaylist: Boolean
         get() = playlists.isNotEmpty() || playlistUrl.isNotBlank() ||

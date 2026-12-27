@@ -26,6 +26,7 @@ actual object LiveTvStorage {
     private const val channelOrganizerBlobKey = "channel_organizer_blob"
     private const val channelSoundBlobKey = "channel_sound_blob"
     private const val recordingRulesBlobKey = "recording_rules_blob"
+    private const val selectedChannelSourceKeyKey = "selected_channel_source_key"
     private const val nativeNavigationVisibleKey = "NuvioLiveTvNavigationVisible"
     private const val nativeNavigationDidChangeNotification = "NuvioLiveTvNavigationVisibilityDidChange"
 
@@ -218,6 +219,13 @@ actual object LiveTvStorage {
 
     actual fun saveRecordingRulesBlob(blob: String) {
         NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(recordingRulesBlobKey))
+    }
+
+    actual fun loadSelectedChannelSourceKey(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(selectedChannelSourceKeyKey))
+
+    actual fun saveSelectedChannelSourceKey(key: String) {
+        NSUserDefaults.standardUserDefaults.setObject(key, forKey = ProfileScopedKey.of(selectedChannelSourceKeyKey))
     }
 
     actual fun hasConfigForProfile(profileId: Int): Boolean {

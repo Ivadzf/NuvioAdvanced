@@ -97,5 +97,10 @@
 // 1 = talvez, nao esconde), selo Com senha, por ultimo e so manual
 // (fora de autoplay/fallback/prefetch). Motor abre RAR/7z cifrado so com
 // a senha que o proprio NZB traz; sem campo p/ digitar. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10028
+// 10029: seletor de fonte na TV ao vivo (sugestao de usuario,
+// 2026-12-27): botao de tres linhas abre folha de addons/listas com
+// canais (+ Todas as fontes); com fonte escolhida, chips de
+// categoria/guia/lista/busca/zap ficam so nela, escolha por perfil.
+// MARKETING_VERSION stays 1.0.1.
+CURRENT_PROJECT_VERSION=10029
 MARKETING_VERSION=1.0.1

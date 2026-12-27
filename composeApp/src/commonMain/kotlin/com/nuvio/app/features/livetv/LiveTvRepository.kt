@@ -87,6 +87,8 @@ object LiveTvRepository {
             channelSound = decodeLiveTvChannelSound(
                 LiveTvStorage.loadChannelSoundBlob().orEmpty(),
             ),
+            selectedChannelSourceKey = LiveTvStorage.loadSelectedChannelSourceKey()
+                ?.trim()?.takeIf(String::isNotBlank),
         )
         publishNavigationVisibility()
     }
@@ -1137,6 +1139,14 @@ object LiveTvRepository {
         ensureLoaded()
         LiveTvStorage.saveChannelViewMode(if (enabled) "grid" else "list")
         _uiState.value = _uiState.value.copy(isChannelGridEnabled = enabled)
+    }
+
+    /** Fonte do seletor de canais; null volta p/ todas. Do perfil. */
+    fun setSelectedChannelSourceKey(sourceKey: String?) {
+        ensureLoaded()
+        val normalized = sourceKey?.trim()?.takeIf(String::isNotBlank)
+        LiveTvStorage.saveSelectedChannelSourceKey(normalized.orEmpty())
+        _uiState.value = _uiState.value.copy(selectedChannelSourceKey = normalized)
     }
 
     fun clearRecentChannels() {

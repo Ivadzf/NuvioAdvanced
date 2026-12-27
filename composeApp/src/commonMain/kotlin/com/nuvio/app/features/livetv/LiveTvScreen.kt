@@ -124,6 +124,7 @@ import nuvio.composeapp.generated.resources.live_tv_empty_setup_action
 import nuvio.composeapp.generated.resources.live_tv_empty_setup_message
 import nuvio.composeapp.generated.resources.live_tv_empty_setup_title
 import nuvio.composeapp.generated.resources.live_tv_search_placeholder
+import nuvio.composeapp.generated.resources.live_tv_source_unknown
 import nuvio.composeapp.generated.resources.live_tv_title
 import nuvio.composeapp.generated.resources.live_tv_action_clear_recents
 import nuvio.composeapp.generated.resources.live_tv_action_search
@@ -275,31 +276,98 @@ fun LiveTvScreen(
             .toSet()
     }
 
+    // Seletor de fonte (hamburguer): addons/listas com canais na
+    // folha; com fonte escolhida, chips de categoria, guia, lista,
+    // busca (canal e programa) e zap ficam so nela. Esportes e o
+    // ultimo assistido seguem em todas as fontes. A escolha e do
+    // perfil (LiveTvRepository); fonte que some de vez (addon
+    // removido, lista desligada) volta p/ todas, igual categoria
+    // que some -- mas so depois de carregar, p/ nao apagar a
+    // escolha durante a abertura.
+    val unknownSourceLabel = stringResource(Res.string.live_tv_source_unknown)
+    val channelSources = remember(organizedChannels, unknownSourceLabel) {
+        buildLiveTvChannelSources(organizedChannels, unknownSourceLabel)
+    }
+    val rawChannelSources = remember(uiState.channels, unknownSourceLabel) {
+        buildLiveTvChannelSources(uiState.channels, unknownSourceLabel)
+    }
+    val selectedSourceKey = uiState.selectedChannelSourceKey
+    // Fonte escolhida com todos os canais ocultos/infantil: continua
+    // na folha (nome/contagem brutos) p/ dar p/ voltar p/ todas.
+    val displayChannelSources = remember(channelSources, rawChannelSources, selectedSourceKey) {
+        if (selectedSourceKey == null || channelSources.any { it.key == selectedSourceKey }) {
+            channelSources
+        } else {
+            channelSources + rawChannelSources.filter { it.key == selectedSourceKey }
+        }
+    }
+    val sourceChannels = remember(organizedChannels, selectedSourceKey) {
+        liveTvChannelsForSource(organizedChannels, selectedSourceKey)
+    }
+    val groupForSelectedSource: (LiveTvChannel) -> String? = { channel ->
+        liveTvChannelGroupForSource(
+            channel = channel,
+            sourceKey = selectedSourceKey,
+            customCategoryName = uiState.channelOrganizer.categoryName(
+                uiState.channelOrganizer.entryFor(channel)?.categoryId,
+            ),
+        )
+    }
+    LaunchedEffect(
+        selectedSourceKey,
+        rawChannelSources,
+        uiState.isLoading,
+        uiState.isAddonChannelsLoading,
+        uiState.channels.isEmpty(),
+    ) {
+        if (selectedSourceKey != null &&
+            uiState.channels.isNotEmpty() &&
+            !uiState.isLoading &&
+            !uiState.isAddonChannelsLoading &&
+            rawChannelSources.none { it.key == selectedSourceKey }
+        ) {
+            LiveTvRepository.setSelectedChannelSourceKey(null)
+            filterMode = LiveTvChannelFilterMode.All
+            selectedCategoryName = null
+        }
+    }
+
     val categoryOptions = remember(
-        organizedChannels,
+        sourceChannels,
+        selectedSourceKey,
+        uiState.channelOrganizer,
         allChannelsLabel,
         favoritesLabel,
         uncategorizedLabel,
     ) {
         buildLiveTvCategoryFilterOptions(
-            channels = organizedChannels,
+            channels = sourceChannels,
             allChannelsLabel = allChannelsLabel,
             favoritesLabel = favoritesLabel,
             uncategorizedLabel = uncategorizedLabel,
+            groupForChannel = groupForSelectedSource,
         )
     }
 
-    val channelSearchHaystacks = remember(organizedChannels, uncategorizedLabel) {
-        organizedChannels.map { channel ->
+    val channelSearchHaystacks = remember(
+        sourceChannels,
+        selectedSourceKey,
+        uiState.channelOrganizer,
+        uncategorizedLabel,
+    ) {
+        sourceChannels.map { channel ->
             normalizeLiveTvSearchText(
                 channel.name + " " +
-                    categoryNameForChannel(channel, uncategorizedLabel) + " " +
-                    channel.playlistName.orEmpty(),
+                    (groupForSelectedSource(channel) ?: uncategorizedLabel) + " " +
+                    (listOf(channel) + channel.alternates)
+                        .mapNotNull { it.playlistName }
+                        .joinToString(separator = " "),
             )
         }
     }
     val visibleChannels = remember(
-        organizedChannels,
+        sourceChannels,
+        selectedSourceKey,
         uiState.channelOrganizer,
         uiState.favoriteChannelIds,
         uiState.recentChannelIds,
@@ -310,7 +378,7 @@ fun LiveTvScreen(
         channelSearchHaystacks,
     ) {
         filterLiveTvChannels(
-            channels = organizedChannels,
+            channels = sourceChannels,
             favoriteChannelIds = uiState.favoriteChannelIds,
             recentChannelIds = uiState.recentChannelIds,
             filterMode = filterMode,
@@ -319,6 +387,7 @@ fun LiveTvScreen(
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
             searchHaystacks = channelSearchHaystacks,
+            groupForChannel = groupForSelectedSource,
         )
     }
 
@@ -328,16 +397,22 @@ fun LiveTvScreen(
         }
     }
 
-    val hasRecents = remember(organizedChannels, uiState.recentChannelIds) {
+    val hasRecents = remember(sourceChannels, uiState.recentChannelIds) {
         val ids = uiState.recentChannelIds.toSet()
-        ids.isNotEmpty() && organizedChannels.any { it.id in ids }
+        ids.isNotEmpty() && sourceChannels.any { it.id in ids }
     }
-    val hasFavorites = remember(organizedChannels, uiState.favoriteChannelIds) {
+    val hasFavorites = remember(sourceChannels, uiState.favoriteChannelIds) {
         uiState.favoriteChannelIds.isNotEmpty() &&
-            organizedChannels.any { it.id in uiState.favoriteChannelIds }
+            sourceChannels.any { it.id in uiState.favoriteChannelIds }
     }
-    val categoryChips = remember(categoryOptions, organizedChannels, uncategorizedLabel) {
-        val hasUncategorized = organizedChannels.any { it.group.isNullOrBlank() }
+    val categoryChips = remember(
+        categoryOptions,
+        sourceChannels,
+        selectedSourceKey,
+        uiState.channelOrganizer,
+        uncategorizedLabel,
+    ) {
+        val hasUncategorized = sourceChannels.any { groupForSelectedSource(it).isNullOrBlank() }
         categoryOptions
             .filter { it.mode == LiveTvChannelFilterMode.Category }
             .filter { hasUncategorized || it.categoryName != uncategorizedLabel }
@@ -354,7 +429,9 @@ fun LiveTvScreen(
     }
 
     val channelChipCounts = remember(
-        organizedChannels,
+        sourceChannels,
+        selectedSourceKey,
+        uiState.channelOrganizer,
         uiState.favoriteChannelIds,
         uiState.recentChannelIds,
         searchQuery,
@@ -362,7 +439,7 @@ fun LiveTvScreen(
         channelSearchHaystacks,
     ) {
         val searched = filterLiveTvChannels(
-            channels = organizedChannels,
+            channels = sourceChannels,
             favoriteChannelIds = uiState.favoriteChannelIds,
             recentChannelIds = uiState.recentChannelIds,
             filterMode = LiveTvChannelFilterMode.All,
@@ -370,6 +447,7 @@ fun LiveTvScreen(
             searchQuery = searchQuery,
             uncategorizedGroupName = uncategorizedLabel,
             searchHaystacks = channelSearchHaystacks,
+            groupForChannel = groupForSelectedSource,
         )
         val recentIds = uiState.recentChannelIds.toSet()
         LiveTvChannelChipCounts(
@@ -377,7 +455,7 @@ fun LiveTvScreen(
             recents = searched.count { it.id in recentIds },
             favorites = searched.count { it.id in uiState.favoriteChannelIds },
             categories = searched
-                .groupingBy { categoryNameForChannel(it, uncategorizedLabel).lowercase() }
+                .groupingBy { (groupForSelectedSource(it) ?: uncategorizedLabel).lowercase() }
                 .eachCount(),
         )
     }
@@ -461,7 +539,7 @@ fun LiveTvScreen(
         (section == LiveTvSection.Channels || section == LiveTvSection.Guide)
     val programSearchIndex by produceState<LiveTvProgramSearchIndex?>(
         initialValue = null,
-        organizedChannels,
+        sourceChannels,
         uiState.epgPrograms,
         guideWindowStart,
         programSearchActive,
@@ -471,7 +549,7 @@ fun LiveTvScreen(
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
-            LiveTvProgramSearchIndex.build(organizedChannels, uiState.epgPrograms, epgNowMillis)
+            LiveTvProgramSearchIndex.build(sourceChannels, uiState.epgPrograms, epgNowMillis)
         }
     }
     val programSearchResults by produceState<List<LiveTvProgramSearchResult>>(
@@ -795,7 +873,7 @@ fun LiveTvScreen(
         }
     }
 
-    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, section, vodKind, vodCategoryId, sportsFilter) {
+    LaunchedEffect(searchQuery, filterMode, selectedCategoryName, selectedSourceKey, section, vodKind, vodCategoryId, sportsFilter) {
         listState.scrollToItem(0)
     }
 
@@ -993,6 +1071,14 @@ fun LiveTvScreen(
                             onGroupSelected = { category ->
                                 filterMode = LiveTvChannelFilterMode.Category
                                 selectedCategoryName = category
+                            },
+                            sources = displayChannelSources,
+                            selectedSourceKey = selectedSourceKey,
+                            totalChannelCount = organizedChannels.size,
+                            onSourceSelected = { sourceKey ->
+                                LiveTvRepository.setSelectedChannelSourceKey(sourceKey)
+                                filterMode = LiveTvChannelFilterMode.All
+                                selectedCategoryName = null
                             },
                         )
                     }
@@ -1348,6 +1434,7 @@ fun LiveTvScreen(
                             channels = visibleChannels,
                             favoriteChannelIds = uiState.favoriteChannelIds,
                             uncategorizedGroupName = uncategorizedLabel,
+                            groupForChannel = groupForSelectedSource,
                             onFavoriteClick = { channel -> LiveTvRepository.toggleFavoriteChannel(channel.id) },
                             onPlayClick = onChannelTap,
                             onLongClick = onChannelLongTap,
@@ -1680,6 +1767,10 @@ private fun LiveTvChannelControls(
     onClearRecents: () -> Unit,
     onFavoritesSelected: () -> Unit,
     onGroupSelected: (String) -> Unit,
+    sources: List<LiveTvChannelSource> = emptyList(),
+    selectedSourceKey: String? = null,
+    totalChannelCount: Int = 0,
+    onSourceSelected: (String?) -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     Column(
@@ -1697,7 +1788,19 @@ private fun LiveTvChannelControls(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
         ) {
+            // Hamburguer fixo: escolher addon/lista; os chips ao
+            // lado sao as categorias da fonte escolhida. Com uma
+            // fonte so (e nenhuma escolhida) nao aparece.
+            if (sources.size > 1 || selectedSourceKey != null) {
+                LiveTvSourceSelectorButton(
+                    sources = sources,
+                    selectedSourceKey = selectedSourceKey,
+                    totalChannelCount = totalChannelCount,
+                    onSourceSelected = onSourceSelected,
+                )
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -2104,6 +2207,7 @@ private fun LazyListScope.liveTvChannelList(
     channels: List<LiveTvChannel>,
     favoriteChannelIds: Set<String>,
     uncategorizedGroupName: String,
+    groupForChannel: (LiveTvChannel) -> String? = { it.group },
     onFavoriteClick: (LiveTvChannel) -> Unit,
     onPlayClick: (LiveTvChannel) -> Unit,
     epgPrograms: Map<String, List<LiveTvEpgProgram>> = emptyMap(),
@@ -2121,7 +2225,7 @@ private fun LazyListScope.liveTvChannelList(
             channel = channel,
             channelNumber = channelNumbers[channel.id],
             isHidden = channel.id in hiddenChannelIds,
-            categoryName = categoryNameForChannel(channel, uncategorizedGroupName),
+            categoryName = groupForChannel(channel)?.takeIf(String::isNotBlank) ?: uncategorizedGroupName,
             isFavorite = channel.id in favoriteChannelIds,
             onFavoriteClick = { onFavoriteClick(channel) },
             onPlayClick = { onPlayClick(channel) },
@@ -2329,9 +2433,10 @@ private fun buildLiveTvCategoryFilterOptions(
     allChannelsLabel: String,
     favoritesLabel: String,
     uncategorizedLabel: String,
+    groupForChannel: (LiveTvChannel) -> String? = { it.group },
 ): List<LiveTvCategoryFilterOption> {
     val categories = channels
-        .mapNotNull { channel -> channel.group?.trim()?.takeIf(String::isNotBlank) }
+        .mapNotNull { channel -> groupForChannel(channel)?.trim()?.takeIf(String::isNotBlank) }
         .distinctBy { it.lowercase() }
         .filterNot { category ->
             category.equals(allChannelsLabel, ignoreCase = true) ||
@@ -2360,6 +2465,7 @@ private fun filterLiveTvChannels(
     uncategorizedGroupName: String,
     searchHaystacks: List<String> = emptyList(),
     organizer: LiveTvChannelOrganizerState = LiveTvChannelOrganizerState(),
+    groupForChannel: (LiveTvChannel) -> String? = { it.group },
 ): List<LiveTvChannel> {
     val normalizedQuery = normalizeLiveTvSearchText(searchQuery)
     val recentOrder = recentChannelIds.withIndex().associate { (index, id) -> id to index }
@@ -2376,14 +2482,16 @@ private fun filterLiveTvChannels(
                 LiveTvChannelFilterMode.Recents -> channel.id in recentOrder
                 LiveTvChannelFilterMode.Favorites -> channel.id in favoriteChannelIds
                 LiveTvChannelFilterMode.Category -> selectedCategoryName == null ||
-                    categoryNameForChannel(channel, uncategorizedGroupName).equals(selectedCategoryName, ignoreCase = true)
+                    (groupForChannel(channel)?.takeIf(String::isNotBlank) ?: uncategorizedGroupName)
+                        .equals(selectedCategoryName, ignoreCase = true)
             }
         }
         .filter { channel ->
             normalizedQuery.isBlank() ||
                 (haystackByChannelId[channel.id] ?: normalizeLiveTvSearchText(
                     channel.name + " " +
-                        categoryNameForChannel(channel, uncategorizedGroupName) + " " +
+                        (groupForChannel(channel)?.takeIf(String::isNotBlank)
+                            ?: uncategorizedGroupName) + " " +
                         channel.playlistName.orEmpty(),
                 )).contains(normalizedQuery)
         }
@@ -2399,11 +2507,6 @@ private fun filterLiveTvChannels(
         )
     }
 }
-
-private fun categoryNameForChannel(
-    channel: LiveTvChannel,
-    uncategorizedGroupName: String,
-): String = channel.group?.trim()?.takeIf(String::isNotBlank) ?: uncategorizedGroupName
 
 private fun LazyListScope.liveTvProgramSearchResults(
     results: List<LiveTvProgramSearchResult>,

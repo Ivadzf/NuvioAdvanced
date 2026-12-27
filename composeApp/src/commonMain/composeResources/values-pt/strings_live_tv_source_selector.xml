@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_source_selector_title">Fonte dos canais</string>
+    <string name="live_tv_source_selector_hint">Escolhe um addon ou lista e as categorias acima viram só as dele.</string>
+    <string name="live_tv_source_selector_all">Todas as fontes</string>
+    <string name="live_tv_source_selector_action">Escolher fonte dos canais</string>
+    <string name="live_tv_source_kind_addon">Addon</string>
+    <string name="live_tv_source_kind_playlist">Lista</string>
+    <string name="live_tv_source_kind_provider">Provedor</string>
+    <string name="live_tv_source_unknown">Lista de canais</string>
+</resources>

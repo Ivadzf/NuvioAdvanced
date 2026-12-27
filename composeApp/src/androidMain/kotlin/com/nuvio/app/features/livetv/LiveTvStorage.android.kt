@@ -27,6 +27,7 @@ actual object LiveTvStorage {
     private const val channelOrganizerBlobKey = "channel_organizer_blob"
     private const val channelSoundBlobKey = "channel_sound_blob"
     private const val recordingRulesBlobKey = "recording_rules_blob"
+    private const val selectedChannelSourceKeyKey = "selected_channel_source_key"
 
     private var preferences: SharedPreferences? = null
 
@@ -258,6 +259,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(recordingRulesBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadSelectedChannelSourceKey(): String? =
+        preferences?.getString(ProfileScopedKey.of(selectedChannelSourceKeyKey), null)
+
+    actual fun saveSelectedChannelSourceKey(key: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(selectedChannelSourceKeyKey), key)
             ?.apply()
     }
 
