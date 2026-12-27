@@ -42,4 +42,13 @@
     <string name="private_home_blocked_message">Este título está na home privada. Abra a home privada com o PIN pra ver.</string>
     <string name="private_home_locked_title">Home privada bloqueada</string>
     <string name="private_home_locked_message">Digite o PIN pra abrir a home privada deste perfil.</string>
+    <string name="private_home_delete">Excluir a home privada</string>
+    <string name="private_home_delete_title">Excluir a home privada?</string>
+    <string name="private_home_delete_message">O PIN, as opções e a lista do cofre (%1$d títulos) são apagados. Os títulos não são apagados: voltam a aparecer na home, na busca, na biblioteca e no continuar assistindo, como antes. Não dá pra desfazer. O PIN vai ser pedido pra confirmar.</string>
+    <string name="private_home_delete_confirm">Excluir</string>
+    <string name="private_home_remove_pin">Remover o PIN</string>
+    <string name="private_home_remove_pin_title">Remover o PIN?</string>
+    <string name="private_home_remove_pin_message">A home privada desliga e o PIN é apagado. A lista do cofre fica guardada: definir um PIN novo religa e esconde os títulos de novo. O PIN atual vai ser pedido pra confirmar.</string>
+    <string name="private_home_remove_pin_confirm">Remover PIN</string>
+    <string name="private_home_cancel">Cancelar</string>
 </resources>

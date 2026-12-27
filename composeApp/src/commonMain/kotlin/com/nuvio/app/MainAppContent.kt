@@ -129,7 +129,11 @@ import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeHeroTrailerPlaybackController
 import com.nuvio.app.features.home.buildHomeCatalogDefinitions
 import com.nuvio.app.features.home.isRewatchRunCard
+import com.nuvio.app.features.downloads.DownloadNetworkGuard
 import com.nuvio.app.features.home.opensDetails
+import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.trailer.CardPreviewCoordinator
+import com.nuvio.app.features.trailer.CardPreviewSettingsRepository
 import com.nuvio.app.features.home.components.shouldBlurContinueWatchingArtwork
 import com.nuvio.app.features.library.refreshLibraryReleaseScheduleIfStale
 import com.nuvio.app.features.library.warmLibraryReleaseSchedule
@@ -2478,6 +2482,8 @@ internal fun MainAppContent(
                     val removesFromLibrary = isSaved
                     val libraryItem = posterActionTarget.libraryItem
                         ?: preview.toLibraryItem(savedAtEpochMs = 0L)
+                    val cardPreviewWifiMessage =
+                        stringResource(Res.string.card_preview_wifi_only)
                     NuvioPosterZoomActionOverlay(
                         imageUrl = selectedPosterAnchor?.imageUrl ?: preview.poster,
                         title = preview.name,
@@ -2630,6 +2636,30 @@ internal fun MainAppContent(
                                 },
                             ),
                         ) + listOfNotNull(
+                            // Previa do trailer: saiu do segurar (conflitava
+                            // com este menu) e virou acao aqui. So Wi-Fi:
+                            // fora dele avisa e nao baixa nada.
+                            if (CardPreviewSettingsRepository.isEnabled()) {
+                                PosterZoomOverlayAction(
+                                    icon = Icons.Default.PlayArrow,
+                                    label = stringResource(
+                                        Res.string.card_preview_action,
+                                    ),
+                                    onSelected = {
+                                        if (DownloadNetworkGuard.isOnWifi()) {
+                                            CardPreviewCoordinator.requestPreview(
+                                                preview.stableKey(),
+                                            )
+                                        } else {
+                                            NuvioToastController.show(
+                                                cardPreviewWifiMessage,
+                                            )
+                                        }
+                                    },
+                                )
+                            } else {
+                                null
+                            },
                             // Guardar no cofre: destravado guarda direto;
                             // travado pede o PIN so pra esta acao, sem
                             // destravar a sessao.

@@ -4,6 +4,9 @@
     <string name="card_preview_loading">Carregando prévia…</string>
     <string name="card_preview_actions">Ações</string>
     <string name="card_preview_close">Fechar prévia</string>
-    <string name="settings_card_preview">Segurar o card pra prévia do trailer</string>
-    <string name="settings_card_preview_description">Segure um pôster pra assistir a uma prévia do trailer sem som dentro do card. Só no Wi-Fi: nos dados móveis, segurar abre o menu de sempre, e a prévia para se o Wi-Fi cair.</string>
+    <string name="settings_card_preview">Prévia do trailer no card</string>
+    <string name="settings_card_preview_description">Segure um pôster pra abrir o menu e escolha Assistir prévia pra ver o trailer sem som dentro do card. Só no Wi-Fi: nos dados móveis avisa em vez de baixar, e a prévia para se o Wi-Fi cair.</string>
+    <string name="card_preview_action">Assistir prévia</string>
+    <string name="card_preview_wifi_only">Prévia só no Wi-Fi</string>
+    <string name="card_preview_unavailable">Sem prévia pra esse título</string>
 </resources>

@@ -34,7 +34,6 @@ fun HomePosterCard(
     CardTrailerPreviewEffect(
         controller = cardPreview,
         item = item,
-        fallbackOnLongClick = onLongClick,
     )
 
     NuvioPosterCard(
@@ -50,7 +49,7 @@ fun HomePosterCard(
         isWatched = isWatched,
         isInLibrary = isInLibrary ?: LocalLibraryMembershipLookup.current.contains(item.id, item.type),
         onClick = onClick,
-        onLongClick = { cardPreview.startOrFallback(onLongClick) },
+        onLongClick = onLongClick,
         previewOverlay = {
             CardTrailerPreviewOverlay(
                 controller = cardPreview,

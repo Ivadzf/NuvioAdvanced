@@ -337,7 +337,6 @@ private fun CatalogPosterTile(
     CardTrailerPreviewEffect(
         controller = cardPreview,
         item = item,
-        fallbackOnLongClick = onLongClick,
     )
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -354,7 +353,7 @@ private fun CatalogPosterTile(
                 )
                 .posterCardClickable(
                     onClick = onClick,
-                    onLongClick = { cardPreview.startOrFallback(onLongClick) },
+                    onLongClick = onLongClick,
                     zoomImageUrl = item.poster,
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),

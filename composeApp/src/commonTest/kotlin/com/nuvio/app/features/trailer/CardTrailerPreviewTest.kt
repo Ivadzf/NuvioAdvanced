@@ -57,4 +57,15 @@ class CardTrailerPreviewTest {
         CardPreviewCoordinator.release("movie:2")
         assertTrue(CardPreviewCoordinator.activeKey.value == null)
     }
+
+    @Test
+    fun menuRequestIsConsumedOnceByTheMatchingCard() {
+        CardPreviewCoordinator.requestPreview("movie:1")
+        // A duplicate card of another title must not steal the request,
+        // and the matching card consumes it exactly once.
+        assertFalse(CardPreviewCoordinator.consumeRequest("movie:2"))
+        assertTrue(CardPreviewCoordinator.consumeRequest("movie:1"))
+        assertFalse(CardPreviewCoordinator.consumeRequest("movie:1"))
+        assertTrue(CardPreviewCoordinator.requestedKey.value == null)
+    }
 }

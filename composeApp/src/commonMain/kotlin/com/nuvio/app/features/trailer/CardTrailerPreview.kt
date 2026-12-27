@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
@@ -55,21 +55,25 @@ import nuvio.composeapp.generated.resources.card_preview_actions
 import nuvio.composeapp.generated.resources.card_preview_close
 import nuvio.composeapp.generated.resources.card_preview_label
 import nuvio.composeapp.generated.resources.card_preview_loading
+import nuvio.composeapp.generated.resources.card_preview_unavailable
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Hold-to-preview trailer inside a poster card (Lote 3, frente 4).
+ * Trailer preview inside a poster card (Lote 3, frente 4; moved to the
+ * action menu on 2026-12-26 because long-pressing for the preview
+ * fought with long-pressing for the menu).
  *
- * A long press starts a muted trailer preview in the card itself, reusing
- * the detail hero's trailer selection and player surface. It only ever
- * starts on an unmetered connection (the same Wi-Fi rule as downloads):
- * on mobile data the long press keeps doing exactly what it did before,
- * opening the poster's action menu. The preview is cancelable at any
- * point (close button, long press again, scrolling the card away, losing
- * Wi-Fi, turning the setting off, opening another preview) and never
- * blocks navigation: tapping the card still opens the title, and the
- * action menu stays reachable from the preview's own "Actions" pill.
- * If no trailer can be resolved, the long press falls back to that menu.
+ * A long press only opens the poster's action menu, as it always did;
+ * the menu's "Preview" action asks [CardPreviewCoordinator] to start a
+ * muted trailer preview in the card itself, reusing the detail hero's
+ * trailer selection and player surface. It only ever starts on an
+ * unmetered connection (the same Wi-Fi rule as downloads): on mobile
+ * data the menu action warns instead of downloading anything. The
+ * preview is cancelable at any point (close button, scrolling the
+ * card away, losing Wi-Fi, turning the setting off, opening another
+ * preview) and never blocks navigation: tapping the card still opens
+ * the title, and the action menu stays reachable from the preview's
+ * own "Actions" pill. If no trailer can be resolved, a toast says so.
  */
 
 internal const val CARD_PREVIEW_RESOLVE_TIMEOUT_MS = 15_000L
@@ -94,6 +98,22 @@ internal object CardPreviewCoordinator {
     private val _activeKey = MutableStateFlow<String?>(null)
     val activeKey: StateFlow<String?> = _activeKey.asStateFlow()
 
+    // The action menu (shell) asks for a preview by item key; the card
+    // showing that item consumes the request and starts. Consuming is
+    // what keeps duplicate cards of the same title from all starting.
+    private val _requestedKey = MutableStateFlow<String?>(null)
+    val requestedKey: StateFlow<String?> = _requestedKey.asStateFlow()
+
+    fun requestPreview(key: String) {
+        _requestedKey.value = key
+    }
+
+    fun consumeRequest(key: String): Boolean {
+        if (_requestedKey.value != key) return false
+        _requestedKey.value = null
+        return true
+    }
+
     fun claim(key: String) {
         _activeKey.value = key
     }
@@ -113,10 +133,11 @@ internal class CardTrailerPreviewController(
     var requestId by mutableIntStateOf(0)
         private set
 
-    fun startOrFallback(fallback: (() -> Unit)?) {
+    /** Starts from the action menu. False when the rules say no. */
+    fun startFromMenu(): Boolean {
         if (phase != CardPreviewPhase.Idle) {
             cancel()
-            return
+            return true
         }
         val canStart = cardPreviewCanStart(
             enabled = CardPreviewSettingsRepository.isEnabled(),
@@ -125,14 +146,12 @@ internal class CardTrailerPreviewController(
             heroTrailerSupported = AppFeaturePolicy.heroTrailerPlaybackSupported,
             miniPlayerActive = MiniPlayerController.isActive,
         )
-        if (!canStart) {
-            fallback?.invoke()
-            return
-        }
+        if (!canStart) return false
         CardPreviewCoordinator.claim(itemKey)
         source = null
         phase = CardPreviewPhase.Loading
         requestId += 1
+        return true
     }
 
     fun onResolved(resolved: TrailerPlaybackSource) {
@@ -167,12 +186,21 @@ internal fun rememberCardTrailerPreview(item: MetaPreview): CardTrailerPreviewCo
 internal fun CardTrailerPreviewEffect(
     controller: CardTrailerPreviewController,
     item: MetaPreview,
-    fallbackOnLongClick: (() -> Unit)?,
 ) {
-    val latestFallback by rememberUpdatedState(fallbackOnLongClick)
+    val unavailableMessage = stringResource(Res.string.card_preview_unavailable)
     val onWifi by DownloadNetworkGuard.transportState.collectAsStateWithLifecycle()
     val enabled by CardPreviewSettingsRepository.enabled.collectAsStateWithLifecycle()
     val activeKey by CardPreviewCoordinator.activeKey.collectAsStateWithLifecycle()
+    val requestedKey by CardPreviewCoordinator.requestedKey.collectAsStateWithLifecycle()
+
+    LaunchedEffect(requestedKey) {
+        if (requestedKey == controller.itemKey &&
+            CardPreviewCoordinator.consumeRequest(controller.itemKey) &&
+            !controller.startFromMenu()
+        ) {
+            NuvioToastController.show(unavailableMessage)
+        }
+    }
 
     DisposableEffect(controller) {
         onDispose { controller.cancel() }
@@ -212,7 +240,9 @@ internal fun CardTrailerPreviewEffect(
             !CardPreviewSettingsRepository.isEnabled()
         ) {
             controller.cancel()
-            latestFallback?.invoke()
+            if (resolved == null) {
+                NuvioToastController.show(unavailableMessage)
+            }
         } else {
             controller.onResolved(resolved)
         }

@@ -4,6 +4,9 @@
     <string name="card_preview_loading">Loading preview…</string>
     <string name="card_preview_actions">Actions</string>
     <string name="card_preview_close">Close preview</string>
-    <string name="settings_card_preview">Hold card for trailer preview</string>
-    <string name="settings_card_preview_description">Long-press a poster to watch a muted trailer preview inside the card. Wi-Fi only: on mobile data the long press opens the usual menu instead, and the preview stops if Wi-Fi drops.</string>
+    <string name="settings_card_preview">Trailer preview in the card</string>
+    <string name="settings_card_preview_description">Long-press a poster to open its menu and choose Watch preview to see a muted trailer inside the card. Wi-Fi only: on mobile data it warns instead of downloading, and the preview stops if Wi-Fi drops.</string>
+    <string name="card_preview_action">Watch preview</string>
+    <string name="card_preview_wifi_only">Preview is Wi-Fi only</string>
+    <string name="card_preview_unavailable">No preview available for this title</string>
 </resources>

@@ -306,6 +306,45 @@ internal object PrivateHomeRepository {
         return true
     }
 
+    /**
+     * Exclui a home privada inteira: PIN, opcoes e a lista do cofre
+     * somem. Os titulos nao sao apagados de lugar nenhum — eles so
+     * estavam escondidos na exibicao, entao voltam a aparecer na home,
+     * busca, biblioteca e continuar assistindo como antes. Exige
+     * sessao destravada (a tela confirma com o PIN antes de chamar).
+     */
+    fun deleteVault(): Boolean {
+        ensureLoaded()
+        if (_state.value.isLocked) return false
+        update { PrivateHomeState() }
+        return true
+    }
+
+    /**
+     * Remove so o PIN: desliga o cofre e apaga salt/hash. A lista do
+     * cofre fica guardada; definir um PIN novo religa e esconde de
+     * novo. Exige sessao destravada (a tela confirma com o PIN atual).
+     */
+    fun removePin(): Boolean {
+        ensureLoaded()
+        if (_state.value.isLocked) return false
+        if (!_state.value.config.hasPin) return false
+        update { current ->
+            current.copy(
+                config = current.config.copy(
+                    enabled = false,
+                    pinSalt = "",
+                    pinHash = "",
+                    failedPinAttempts = 0,
+                    pinLockedUntilEpochMs = 0L,
+                ),
+                sessionUnlocked = false,
+                entryRequested = false,
+            )
+        }
+        return true
+    }
+
     /** Religa com o PIN ja definido, travado. Sem PIN, nao liga. */
     fun enable(): Boolean {
         ensureLoaded()

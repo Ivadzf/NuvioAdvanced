@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +23,12 @@ import com.nuvio.app.features.profiles.PinEntryDialog
 import com.nuvio.app.features.profiles.PinVerifyResult
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.private_home_change_pin
+import nuvio.composeapp.generated.resources.private_home_cancel
 import nuvio.composeapp.generated.resources.private_home_count
+import nuvio.composeapp.generated.resources.private_home_delete
+import nuvio.composeapp.generated.resources.private_home_delete_confirm
+import nuvio.composeapp.generated.resources.private_home_delete_message
+import nuvio.composeapp.generated.resources.private_home_delete_title
 import nuvio.composeapp.generated.resources.private_home_create_pin
 import nuvio.composeapp.generated.resources.private_home_disable
 import nuvio.composeapp.generated.resources.private_home_disable_notice
@@ -43,6 +50,10 @@ import nuvio.composeapp.generated.resources.private_home_pin_enter_title
 import nuvio.composeapp.generated.resources.private_home_pin_mismatch
 import nuvio.composeapp.generated.resources.private_home_pin_wait
 import nuvio.composeapp.generated.resources.private_home_pin_wrong
+import nuvio.composeapp.generated.resources.private_home_remove_pin
+import nuvio.composeapp.generated.resources.private_home_remove_pin_confirm
+import nuvio.composeapp.generated.resources.private_home_remove_pin_message
+import nuvio.composeapp.generated.resources.private_home_remove_pin_title
 import nuvio.composeapp.generated.resources.private_home_status_off
 import nuvio.composeapp.generated.resources.private_home_status_on
 import nuvio.composeapp.generated.resources.private_home_title
@@ -55,6 +66,8 @@ private enum class PrivatePinFlow {
     CHANGE,
     CONFIRM_CHANGE,
     OPEN,
+    DELETE,
+    REMOVE_PIN,
 }
 
 /**
@@ -64,7 +77,7 @@ private enum class PrivatePinFlow {
  * PIN (a casca do app navega) e o aviso de PIN esquecido sem
  * recuperacao — opcoes e contagem do cofre nao aparecem travado.
  * Destravada: abrir, gesto, esconder entrada, travar ao sair, trocar
- * PIN, bloquear e desligar.
+ * PIN, remover PIN, bloquear, desligar e excluir o cofre.
  */
 internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
     item(key = "private_home") {
@@ -76,6 +89,8 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
         val tokens = MaterialTheme.nuvio
         var pinFlow by remember { mutableStateOf<PrivatePinFlow?>(null) }
         var pendingPin by remember { mutableStateOf("") }
+        var confirmDelete by remember { mutableStateOf(false) }
+        var confirmRemovePin by remember { mutableStateOf(false) }
 
         val pinMismatchMessage = stringResource(Res.string.private_home_pin_mismatch)
         val pinWrongMessage = stringResource(Res.string.private_home_pin_wrong)
@@ -245,6 +260,14 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                                 isTablet = isTablet,
                                 onClick = { pinFlow = PrivatePinFlow.CHANGE },
                             )
+                            SettingsGroupDivider(isTablet = isTablet)
+                            SettingsClickableRow(
+                                title = stringResource(
+                                    Res.string.private_home_remove_pin,
+                                ),
+                                isTablet = isTablet,
+                                onClick = { confirmRemovePin = true },
+                            )
                         }
                         if (privateState.isActive) {
                             SettingsGroupDivider(isTablet = isTablet)
@@ -268,9 +291,97 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                                 onClick = { PrivateHomeRepository.disable() },
                             )
                         }
+                        if (config.hasPin || privateState.items.isNotEmpty()) {
+                            SettingsGroupDivider(isTablet = isTablet)
+                            SettingsClickableRow(
+                                title = stringResource(
+                                    Res.string.private_home_delete,
+                                ),
+                                isTablet = isTablet,
+                                onClick = { confirmDelete = true },
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = {
+                    Text(stringResource(Res.string.private_home_delete_title))
+                },
+                text = {
+                    Text(
+                        stringResource(
+                            Res.string.private_home_delete_message,
+                            privateState.items.size,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmDelete = false
+                            // Sem PIN (removido antes, lista guardada)
+                            // nao ha o que confirmar: exclui direto.
+                            if (config.hasPin) {
+                                pinFlow = PrivatePinFlow.DELETE
+                            } else {
+                                PrivateHomeRepository.deleteVault()
+                            }
+                        },
+                    ) {
+                        Text(
+                            stringResource(
+                                Res.string.private_home_delete_confirm,
+                            ),
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDelete = false }) {
+                        Text(stringResource(Res.string.private_home_cancel))
+                    }
+                },
+            )
+        }
+        if (confirmRemovePin) {
+            AlertDialog(
+                onDismissRequest = { confirmRemovePin = false },
+                title = {
+                    Text(
+                        stringResource(Res.string.private_home_remove_pin_title),
+                    )
+                },
+                text = {
+                    Text(
+                        stringResource(
+                            Res.string.private_home_remove_pin_message,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmRemovePin = false
+                            pinFlow = PrivatePinFlow.REMOVE_PIN
+                        },
+                    ) {
+                        Text(
+                            stringResource(
+                                Res.string.private_home_remove_pin_confirm,
+                            ),
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRemovePin = false }) {
+                        Text(stringResource(Res.string.private_home_cancel))
+                    }
+                },
+            )
         }
 
         val activeFlow = pinFlow
@@ -282,8 +393,10 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                             Res.string.private_home_pin_create_title
                         PrivatePinFlow.CONFIRM_CREATE, PrivatePinFlow.CONFIRM_CHANGE ->
                             Res.string.private_home_pin_confirm_title
-                        PrivatePinFlow.OPEN ->
-                            Res.string.private_home_pin_enter_title
+                        PrivatePinFlow.OPEN,
+                        PrivatePinFlow.DELETE,
+                        PrivatePinFlow.REMOVE_PIN,
+                        -> Res.string.private_home_pin_enter_title
                     },
                 ),
                 onVerify = { pin ->
@@ -301,8 +414,10 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                                     message = pinMismatchMessage,
                                 )
                             }
-                        PrivatePinFlow.OPEN ->
-                            when (PrivateHomeRepository.verifyPin(pin)) {
+                        PrivatePinFlow.OPEN,
+                        PrivatePinFlow.DELETE,
+                        PrivatePinFlow.REMOVE_PIN,
+                        -> when (PrivateHomeRepository.verifyPin(pin)) {
                                 PrivatePinResult.UNLOCKED ->
                                     PinVerifyResult(unlocked = true)
                                 PrivatePinResult.WAIT ->
@@ -342,6 +457,14 @@ internal fun LazyListScope.privateHomeSettingsContent(isTablet: Boolean) {
                         PrivatePinFlow.OPEN -> {
                             pinFlow = null
                             PrivateHomeRepository.requestEntry()
+                        }
+                        PrivatePinFlow.DELETE -> {
+                            pinFlow = null
+                            PrivateHomeRepository.deleteVault()
+                        }
+                        PrivatePinFlow.REMOVE_PIN -> {
+                            pinFlow = null
+                            PrivateHomeRepository.removePin()
                         }
                     }
                 },

@@ -42,4 +42,13 @@
     <string name="private_home_blocked_message">This title is in the private home. Open the private home with the PIN to see it.</string>
     <string name="private_home_locked_title">Private home is locked</string>
     <string name="private_home_locked_message">Enter the PIN to open the private home for this profile.</string>
+    <string name="private_home_delete">Delete private home</string>
+    <string name="private_home_delete_title">Delete the private home?</string>
+    <string name="private_home_delete_message">The PIN, the options and the vault list (%1$d titles) are deleted. The titles themselves are not deleted: they go back to showing on the home, search, library and continue watching, exactly as before. This cannot be undone. Your PIN will be asked to confirm.</string>
+    <string name="private_home_delete_confirm">Delete</string>
+    <string name="private_home_remove_pin">Remove PIN</string>
+    <string name="private_home_remove_pin_title">Remove the PIN?</string>
+    <string name="private_home_remove_pin_message">The private home turns off and the PIN is erased. The vault list stays saved: setting a new PIN turns it back on and hides the titles again. Your current PIN will be asked to confirm.</string>
+    <string name="private_home_remove_pin_confirm">Remove PIN</string>
+    <string name="private_home_cancel">Cancel</string>
 </resources>

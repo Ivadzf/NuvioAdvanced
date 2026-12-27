@@ -145,7 +145,6 @@ private fun PosterGridTile(
     CardTrailerPreviewEffect(
         controller = cardPreview,
         item = item,
-        fallbackOnLongClick = onLongClick,
     )
     Column(
         modifier = modifier,
@@ -163,7 +162,7 @@ private fun PosterGridTile(
                 )
                 .posterCardClickable(
                     onClick = onClick,
-                    onLongClick = { cardPreview.startOrFallback(onLongClick) },
+                    onLongClick = onLongClick,
                     zoomImageUrl = item.poster,
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
