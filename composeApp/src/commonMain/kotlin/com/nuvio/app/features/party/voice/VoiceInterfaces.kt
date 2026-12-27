@@ -1,6 +1,7 @@
 package com.nuvio.app.features.party.voice
 
 import androidx.compose.runtime.Composable
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +131,7 @@ interface SpeechSynthesizer {
  * volume deles, reusando o mecanismo que a narração já usava.
  */
 object VoiceAudioSession {
+    private val log = Logger.withTag("PartyVoice/Duck")
     const val VOICE_DUCK_FRACTION: Float = 0.25f
 
     private val _narrationSpeaking = MutableStateFlow(false)
@@ -153,13 +155,17 @@ object VoiceAudioSession {
     fun setVoiceSpeaking(speaking: Boolean) {
         if (_voiceSpeaking.value == speaking) return
         _voiceSpeaking.value = speaking
+        // Breadcrumb: quem-fala ligando/desligando e o gatilho do
+        // ducking; se algo morrer aqui, o log diz a etapa.
+        log.w { "voice speaking=$speaking duck recompute" }
         recompute()
     }
 
     /** Registra quem aplica a fração no player; devolve o cancelamento. */
     fun addFilmDuckListener(listener: (Float) -> Unit): () -> Unit {
         listeners.update { current -> current + listener }
-        listener(_filmDuckFraction.value)
+        runCatching { listener(_filmDuckFraction.value) }
+            .onFailure { error -> log.w(error) { "film duck listener failed on register" } }
         return {
             listeners.update { current -> current - listener }
         }
@@ -174,7 +180,12 @@ object VoiceAudioSession {
         if (_filmDuckFraction.value == fraction) return
         _filmDuckFraction.value = fraction
         val snapshot = listeners.value
-        snapshot.forEach { listener -> listener(fraction) }
+        // Listener que explode (ex.: player acessado na thread
+        // errada) nunca derruba voz/sessao/app: isola cada um.
+        snapshot.forEach { listener ->
+            runCatching { listener(fraction) }
+                .onFailure { error -> log.w(error) { "film duck listener failed fraction=$fraction" } }
+        }
     }
 }
 

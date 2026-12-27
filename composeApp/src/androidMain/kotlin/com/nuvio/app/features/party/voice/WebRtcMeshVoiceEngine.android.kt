@@ -668,9 +668,15 @@ internal class WebRtcMeshVoiceEngine(
                     changed = true
                 }
                 val peerConnection = holder.peerConnection ?: return@forEach
-                peerConnection.getStats { report ->
-                    scope.launch { applyStats(holder, report.statsMap.values.map { stat -> stat.type to stat.members }) }
-                }
+                runCatching {
+                    peerConnection.getStats { report ->
+                        scope.launch {
+                            runCatching {
+                                applyStats(holder, report.statsMap.values.map { stat -> stat.type to stat.members })
+                            }.onFailure { error -> log.w(error) { "voice applyStats failed" } }
+                        }
+                    }
+                }.onFailure { error -> log.w(error) { "voice getStats failed" } }
             }
             if (changed) publishPeers()
         }
@@ -702,6 +708,7 @@ internal class WebRtcMeshVoiceEngine(
             holder.lastLoudAtMs > 0L && !holder.locallyMuted && !holder.remoteMuted
         if (holder.speaking != speaking) {
             holder.speaking = speaking
+            log.w { "voice peer speaking=$speaking" }
             publishPeers()
         }
     }

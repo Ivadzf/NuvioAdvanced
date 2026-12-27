@@ -491,7 +491,18 @@ private fun ExoPlayerSurface(
     }
     DisposableEffect(subtitleTtsSpeaker) {
         val unregisterDuck = VoiceAudioSession.addFilmDuckListener { fraction ->
-            playerViewRef?.player?.volume = fraction
+            // O ducking da voz nasce em thread de fundo (stats do
+            // WebRTC -> controller em Dispatchers.Default): mexer no
+            // ExoPlayer fora da thread principal crasha ("Player is
+            // accessed on the wrong thread") justo quando o par faz
+            // um som alto e o quem-fala liga. Posta pra main e nunca
+            // deixa a falha derrubar o app.
+            val view = playerViewRef
+            if (view != null) {
+                view.post {
+                    runCatching { view.player?.volume = fraction }
+                }
+            }
         }
         onDispose {
             unregisterDuck()

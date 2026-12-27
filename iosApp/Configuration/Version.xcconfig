@@ -137,8 +137,14 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10102
+CURRENT_PROJECT_VERSION=10103
 MARKETING_VERSION=1.1.0
+// 10103: crash no aparelho de quem ouve quando o par faz som alto
+// (2026-12-27): quem-fala ligava o ducking a partir de thread de
+// fundo (stats WebRTC -> controller Dispatchers.Default) e o
+// listener do Exo mexia no player fora da thread principal.
+// Listener posta pra main, VoiceAudioSession isola cada listener
+// com runCatching e stats/applyStats idem. 1.1.0 mantido.
 // 10102: painel de shaders no Libmpv (2026-12-27, relato do Davi):
 // botao Configuracoes de video so existia com anime detectado; metadado
 // sem genero/pais escondia o painel mesmo com Anime4K ligado. Agora no
