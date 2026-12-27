@@ -137,8 +137,12 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10101
+CURRENT_PROJECT_VERSION=10102
 MARKETING_VERSION=1.1.0
+// 10102: painel de shaders no Libmpv (2026-12-27, relato do Davi):
+// botao Configuracoes de video so existia com anime detectado; metadado
+// sem genero/pais escondia o painel mesmo com Anime4K ligado. Agora no
+// Libmpv o botao aparece sempre (FSR/Vibrance acessiveis). 1.1.0 mantido.
 // 10100: release v1.1.0 (2026-12-27, decisao do Davi): volta ao
 // esquema major*10000+minor*100+patch. Notas em RELEASE-1.1.0.md.
 // 10101: lote 2 player miudezas (2026-12-27): Clear Dialogue por perfil

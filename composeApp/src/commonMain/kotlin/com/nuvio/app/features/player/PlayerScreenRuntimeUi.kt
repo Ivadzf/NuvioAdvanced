@@ -1073,7 +1073,13 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 { showUserRatingSheet = true }
             } else null,
             userRating = userRating,
-            onVideoSettingsClick = if (isIos || isAnimePlayback) {
+            // Painel de shaders/Anime4K: no Libmpv aparece sempre, sem depender
+            // da detecção de anime (metadado sem gênero/país escondia o botão
+            // mesmo com Anime4K ligado nas configurações).
+            onVideoSettingsClick = if (
+                isIos || isAnimePlayback ||
+                playerController?.playbackEngine == AndroidPlaybackEngine.Libmpv
+            ) {
                 {
                     showVideoSettingsModal = true
                     controlsVisible = true
