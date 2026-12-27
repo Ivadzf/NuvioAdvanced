@@ -282,6 +282,22 @@ internal fun settingsSearchEntries(
     )
     addRow(
         page = SettingsPage.ContentDiscovery,
+        key = "picked-for-you",
+        title = stringResource(Res.string.settings_discovery_picked_title),
+        description = stringResource(Res.string.settings_discovery_picked_description),
+        pageLabel = contentDiscoveryPage,
+        section = stringResource(Res.string.settings_discovery_section_picked),
+    )
+    addRow(
+        page = SettingsPage.ContentDiscovery,
+        key = "blocked-genres",
+        title = stringResource(Res.string.settings_discovery_blocked_genres_title),
+        description = stringResource(Res.string.settings_discovery_blocked_genres_description),
+        pageLabel = contentDiscoveryPage,
+        section = stringResource(Res.string.settings_discovery_section_blocked_genres),
+    )
+    addRow(
+        page = SettingsPage.ContentDiscovery,
         key = "recent-searches",
         title = stringResource(Res.string.settings_content_discovery_recent_searches),
         description = stringResource(Res.string.settings_content_discovery_recent_searches_description),

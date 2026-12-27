@@ -23,6 +23,7 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.privatehome.PrivateHomeRepository
 import com.nuvio.app.core.ui.CardDepthStyleRepository
@@ -230,6 +231,7 @@ object ProfileRepository {
         profileStep("SmartStreamSettingsRepository") { SmartStreamSettingsRepository.onProfileChanged() }
         profileStep("KidsModeRepository") { KidsModeRepository.onProfileChanged() }
         profileStep("PrivateHomeRepository") { PrivateHomeRepository.onProfileChanged() }
+        profileStep("DiscoveryPreferencesRepository") { DiscoveryPreferencesRepository.onProfileChanged() }
         profileStep("P2pSettingsRepository") { P2pSettingsRepository.onProfileChanged() }
         profileStep("UsenetRepository") { UsenetRepository.onProfileChanged() }
         profileStep("HomeCatalogSettingsRepository") { HomeCatalogSettingsRepository.onProfileChanged() }

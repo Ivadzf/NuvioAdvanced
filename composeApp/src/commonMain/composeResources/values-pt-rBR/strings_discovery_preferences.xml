@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picked_for_you_title">Picked for you</string>
+    <string name="picked_for_you_subtitle">Dos seus catálogos, pelo que este perfil salva e curte. Sem conta e sem chave TMDB.</string>
+    <string name="picked_for_you_like">Curti</string>
+    <string name="picked_for_you_not_for_me">Não é pra mim</string>
+    <string name="picked_for_you_why_liked">Porque você curtiu %1$s</string>
+    <string name="picked_for_you_why_genres">Combina com seu gosto: %1$s</string>
+    <string name="picked_for_you_why_popular">Popular nos seus catálogos</string>
+    <string name="settings_discovery_section_picked">Picked for you</string>
+    <string name="settings_discovery_picked_title">Mostrar fileira Picked for you</string>
+    <string name="settings_discovery_picked_description">Escolhas locais na Home a partir dos seus catálogos, gêneros da biblioteca e feedback Curti / Não é pra mim. Por perfil, sem chave TMDB.</string>
+    <string name="settings_discovery_reset_feedback_title">Apagar feedback Curti / Não é pra mim</string>
+    <string name="settings_discovery_reset_feedback_description">Apaga %1$d avaliações salvas deste perfil. Os gêneros bloqueados ficam.</string>
+    <string name="settings_discovery_section_blocked_genres">Gêneros bloqueados</string>
+    <string name="settings_discovery_blocked_genres_title">Esconder estes gêneros</string>
+    <string name="settings_discovery_blocked_genres_description">Neste perfil, títulos que declaram um gênero bloqueado somem da Home, busca, Descobrir e catálogos. Título sem gênero declarado continua aparecendo, porque não há prova do gênero dele.</string>
+    <string name="discovery_genre_action">Ação</string>
+    <string name="discovery_genre_adventure">Aventura</string>
+    <string name="discovery_genre_animation">Animação</string>
+    <string name="discovery_genre_comedy">Comédia</string>
+    <string name="discovery_genre_crime">Crime</string>
+    <string name="discovery_genre_documentary">Documentário</string>
+    <string name="discovery_genre_drama">Drama</string>
+    <string name="discovery_genre_family">Família</string>
+    <string name="discovery_genre_fantasy">Fantasia</string>
+    <string name="discovery_genre_history">História</string>
+    <string name="discovery_genre_horror">Terror</string>
+    <string name="discovery_genre_music">Música</string>
+    <string name="discovery_genre_mystery">Mistério</string>
+    <string name="discovery_genre_reality">Reality</string>
+    <string name="discovery_genre_romance">Romance</string>
+    <string name="discovery_genre_scifi">Ficção científica</string>
+    <string name="discovery_genre_thriller">Thriller</string>
+    <string name="discovery_genre_war">Guerra</string>
+    <string name="discovery_genre_western">Faroeste</string>
+</resources>

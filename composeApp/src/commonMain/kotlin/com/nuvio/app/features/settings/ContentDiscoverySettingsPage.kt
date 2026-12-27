@@ -1,13 +1,44 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.ui.Chip
+import com.nuvio.app.features.discovery.DiscoveryGenre
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
 import com.nuvio.app.features.search.SearchHistoryRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.collections_header
+import nuvio.composeapp.generated.resources.discovery_genre_action
+import nuvio.composeapp.generated.resources.discovery_genre_adventure
+import nuvio.composeapp.generated.resources.discovery_genre_animation
+import nuvio.composeapp.generated.resources.discovery_genre_comedy
+import nuvio.composeapp.generated.resources.discovery_genre_crime
+import nuvio.composeapp.generated.resources.discovery_genre_documentary
+import nuvio.composeapp.generated.resources.discovery_genre_drama
+import nuvio.composeapp.generated.resources.discovery_genre_family
+import nuvio.composeapp.generated.resources.discovery_genre_fantasy
+import nuvio.composeapp.generated.resources.discovery_genre_history
+import nuvio.composeapp.generated.resources.discovery_genre_horror
+import nuvio.composeapp.generated.resources.discovery_genre_music
+import nuvio.composeapp.generated.resources.discovery_genre_mystery
+import nuvio.composeapp.generated.resources.discovery_genre_reality
+import nuvio.composeapp.generated.resources.discovery_genre_romance
+import nuvio.composeapp.generated.resources.discovery_genre_scifi
+import nuvio.composeapp.generated.resources.discovery_genre_thriller
+import nuvio.composeapp.generated.resources.discovery_genre_war
+import nuvio.composeapp.generated.resources.discovery_genre_western
+import nuvio.composeapp.generated.resources.settings_discovery_blocked_genres_description
+import nuvio.composeapp.generated.resources.settings_discovery_blocked_genres_title
+import nuvio.composeapp.generated.resources.settings_discovery_picked_description
+import nuvio.composeapp.generated.resources.settings_discovery_picked_title
+import nuvio.composeapp.generated.resources.settings_discovery_reset_feedback_description
+import nuvio.composeapp.generated.resources.settings_discovery_reset_feedback_title
+import nuvio.composeapp.generated.resources.settings_discovery_section_blocked_genres
+import nuvio.composeapp.generated.resources.settings_discovery_section_picked
 import nuvio.composeapp.generated.resources.compose_settings_page_addons
 import nuvio.composeapp.generated.resources.compose_settings_page_catalogs
 import nuvio.composeapp.generated.resources.compose_settings_page_media_servers
@@ -113,4 +144,94 @@ internal fun LazyListScope.contentDiscoveryContent(
             }
         }
     }
+
+    item {
+        val discoveryPreferences by remember {
+            DiscoveryPreferencesRepository.ensureLoaded()
+            DiscoveryPreferencesRepository.state
+        }.collectAsStateWithLifecycle()
+
+        SettingsSection(
+            title = stringResource(Res.string.settings_discovery_section_picked),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_discovery_picked_title),
+                    description = stringResource(Res.string.settings_discovery_picked_description),
+                    checked = discoveryPreferences.pickedForYouEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = DiscoveryPreferencesRepository::setPickedForYouEnabled,
+                )
+                if (discoveryPreferences.feedback.isNotEmpty()) {
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.settings_discovery_reset_feedback_title),
+                        description = stringResource(
+                            Res.string.settings_discovery_reset_feedback_description,
+                            discoveryPreferences.feedback.size,
+                        ),
+                        isTablet = isTablet,
+                        onClick = DiscoveryPreferencesRepository::clearFeedback,
+                    )
+                }
+            }
+        }
+    }
+
+    item {
+        val discoveryPreferences by remember {
+            DiscoveryPreferencesRepository.ensureLoaded()
+            DiscoveryPreferencesRepository.state
+        }.collectAsStateWithLifecycle()
+
+        SettingsSection(
+            title = stringResource(Res.string.settings_discovery_section_blocked_genres),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsChipRow(
+                    title = stringResource(Res.string.settings_discovery_blocked_genres_title),
+                    description = stringResource(
+                        Res.string.settings_discovery_blocked_genres_description,
+                    ),
+                    isTablet = isTablet,
+                ) {
+                    DiscoveryGenre.entries.forEach { genre ->
+                        Chip(
+                            label = discoveryGenreLabel(genre),
+                            selected = genre.key in discoveryPreferences.blockedGenreKeys,
+                            onClick = {
+                                DiscoveryPreferencesRepository.toggleBlockedGenre(genre)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
+
+@Composable
+private fun discoveryGenreLabel(genre: DiscoveryGenre): String = stringResource(
+    when (genre) {
+        DiscoveryGenre.ACTION -> Res.string.discovery_genre_action
+        DiscoveryGenre.ADVENTURE -> Res.string.discovery_genre_adventure
+        DiscoveryGenre.ANIMATION -> Res.string.discovery_genre_animation
+        DiscoveryGenre.COMEDY -> Res.string.discovery_genre_comedy
+        DiscoveryGenre.CRIME -> Res.string.discovery_genre_crime
+        DiscoveryGenre.DOCUMENTARY -> Res.string.discovery_genre_documentary
+        DiscoveryGenre.DRAMA -> Res.string.discovery_genre_drama
+        DiscoveryGenre.FAMILY -> Res.string.discovery_genre_family
+        DiscoveryGenre.FANTASY -> Res.string.discovery_genre_fantasy
+        DiscoveryGenre.HISTORY -> Res.string.discovery_genre_history
+        DiscoveryGenre.HORROR -> Res.string.discovery_genre_horror
+        DiscoveryGenre.MUSIC -> Res.string.discovery_genre_music
+        DiscoveryGenre.MYSTERY -> Res.string.discovery_genre_mystery
+        DiscoveryGenre.REALITY -> Res.string.discovery_genre_reality
+        DiscoveryGenre.ROMANCE -> Res.string.discovery_genre_romance
+        DiscoveryGenre.SCIFI -> Res.string.discovery_genre_scifi
+        DiscoveryGenre.THRILLER -> Res.string.discovery_genre_thriller
+        DiscoveryGenre.WAR -> Res.string.discovery_genre_war
+        DiscoveryGenre.WESTERN -> Res.string.discovery_genre_western
+    },
+)

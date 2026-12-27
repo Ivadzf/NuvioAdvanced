@@ -62,6 +62,8 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
+import com.nuvio.app.features.discovery.metaPreviewsFilteredForBlockedGenres
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
 import com.nuvio.app.features.privatehome.PrivateHomeRepository
 import com.nuvio.app.features.privatehome.metaPreviewsFilteredForPrivate
@@ -100,13 +102,19 @@ fun CatalogScreen(
         PrivateHomeRepository.ensureLoaded()
         PrivateHomeRepository.state
     }.collectAsStateWithLifecycle()
-    // Catalogo filtrado no modo infantil e sem titulo do cofre da
-    // home privada (exibicao; o repository mantem tudo).
-    val uiState = remember(rawUiState, kidsState.config, privateState) {
+    val discoveryPreferences by remember {
+        DiscoveryPreferencesRepository.ensureLoaded()
+        DiscoveryPreferencesRepository.state
+    }.collectAsStateWithLifecycle()
+    // Catalogo filtrado no modo infantil, sem titulo do cofre da
+    // home privada e sem genero bloqueado do perfil (exibicao; o
+    // repository mantem tudo).
+    val uiState = remember(rawUiState, kidsState.config, privateState, discoveryPreferences) {
         rawUiState.copy(
             items = rawUiState.items
                 .metaPreviewsFilteredForKids(kidsState.config)
-                .metaPreviewsFilteredForPrivate(privateState),
+                .metaPreviewsFilteredForPrivate(privateState)
+                .metaPreviewsFilteredForBlockedGenres(discoveryPreferences),
         )
     }
     val homeCatalogSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()

@@ -237,6 +237,8 @@ open class MainActivity : AppCompatActivity() {
         com.nuvio.app.features.kids.KidsModeRepository.ensureLoaded()
         com.nuvio.app.features.privatehome.PrivateHomeStorage.initialize(applicationContext)
         com.nuvio.app.features.privatehome.PrivateHomeRepository.ensureLoaded()
+        com.nuvio.app.features.discovery.DiscoveryPreferencesStorage.initialize(applicationContext)
+        com.nuvio.app.features.discovery.DiscoveryPreferencesRepository.ensureLoaded()
         WatchedThresholdStorage.initialize(applicationContext)
         StreamBadgeSettingsStorage.initialize(applicationContext)
         BingeGroupCacheStorage.initialize(applicationContext)

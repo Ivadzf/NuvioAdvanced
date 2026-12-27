@@ -2,6 +2,9 @@ package com.nuvio.app.features.search
 
 import androidx.compose.ui.graphics.Color
 import com.nuvio.app.features.kids.KidsModeRepository
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
+import com.nuvio.app.features.discovery.metaPreviewsFilteredForBlockedGenres
+import com.nuvio.app.features.discovery.sectionsFilteredForBlockedGenres
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
 import com.nuvio.app.features.kids.sectionsFilteredForKids
 import com.nuvio.app.features.privatehome.PrivateHomeRepository
@@ -158,20 +161,27 @@ fun SearchScreen(
         PrivateHomeRepository.ensureLoaded()
         PrivateHomeRepository.state
     }.collectAsStateWithLifecycle()
-    // Busca e descobrir filtrados no modo infantil e sem titulo do
-    // cofre da home privada (exibicao; o repository mantem tudo).
-    val uiState = remember(rawUiState, kidsState.config, privateState) {
+    val discoveryPreferences by remember {
+        DiscoveryPreferencesRepository.ensureLoaded()
+        DiscoveryPreferencesRepository.state
+    }.collectAsStateWithLifecycle()
+    // Busca e descobrir filtrados no modo infantil, sem titulo do
+    // cofre da home privada e sem genero bloqueado do perfil
+    // (exibicao; o repository mantem tudo).
+    val uiState = remember(rawUiState, kidsState.config, privateState, discoveryPreferences) {
         rawUiState.copy(
             sections = rawUiState.sections
                 .sectionsFilteredForKids(kidsState.config)
-                .sectionsFilteredForPrivate(privateState),
+                .sectionsFilteredForPrivate(privateState)
+                .sectionsFilteredForBlockedGenres(discoveryPreferences),
         )
     }
-    val discoverUiState = remember(rawDiscoverUiState, kidsState.config, privateState) {
+    val discoverUiState = remember(rawDiscoverUiState, kidsState.config, privateState, discoveryPreferences) {
         rawDiscoverUiState.copy(
             items = rawDiscoverUiState.items
                 .metaPreviewsFilteredForKids(kidsState.config)
-                .metaPreviewsFilteredForPrivate(privateState),
+                .metaPreviewsFilteredForPrivate(privateState)
+                .metaPreviewsFilteredForBlockedGenres(discoveryPreferences),
         )
     }
     val homeCatalogSettingsUiState by remember {

@@ -25,6 +25,7 @@ import com.nuvio.app.features.downloads.BatchDownloadCoordinator
 import com.nuvio.app.features.downloads.SmartDownloadsManager
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.privatehome.PrivateHomeRepository
 import com.nuvio.app.features.calendar.CalendarRepository
@@ -126,6 +127,7 @@ internal object LocalAccountDataCleaner {
         ThemeSettingsRepository.clearLocalState()
         KidsModeRepository.clearLocalState()
         PrivateHomeRepository.clearLocalState()
+        DiscoveryPreferencesRepository.clearLocalState()
         PosterCardStyleRepository.clearLocalState()
         CardDepthStyleRepository.clearLocalState()
         TrackingProviderRegistry.clearLocalState()

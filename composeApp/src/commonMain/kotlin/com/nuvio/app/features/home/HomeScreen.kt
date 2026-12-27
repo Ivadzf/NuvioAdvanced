@@ -109,6 +109,14 @@ import com.nuvio.app.features.watching.domain.WatchingContentRef
 import com.nuvio.app.features.watching.domain.daysUntilExplicitRelease
 import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.discovery.DiscoveryPreferencesRepository
+import com.nuvio.app.features.discovery.PickedForYouMinItems
+import com.nuvio.app.features.discovery.PickedForYouRowSection
+import com.nuvio.app.features.discovery.discoveryGenreAffinity
+import com.nuvio.app.features.discovery.metaPreviewsFilteredForBlockedGenres
+import com.nuvio.app.features.discovery.pickedForYouItems
+import com.nuvio.app.features.discovery.sectionsFilteredForBlockedGenres
+import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.continueWatchingFilteredForKids
 import com.nuvio.app.features.kids.metaPreviewsFilteredForKids
@@ -180,17 +188,24 @@ fun HomeScreen(
         PrivateHomeRepository.ensureLoaded()
         PrivateHomeRepository.state
     }.collectAsStateWithLifecycle()
-    // Modo infantil e cofre da home privada: hero e fileiras filtrados
-    // na exibicao (o repository guarda tudo; sair volta sem recarregar).
-    // Titulo do cofre nao aparece na home normal nem destravado.
-    val homeUiState = remember(rawHomeUiState, kidsState.config, privateState) {
+    val discoveryPreferences by remember {
+        DiscoveryPreferencesRepository.ensureLoaded()
+        DiscoveryPreferencesRepository.state
+    }.collectAsStateWithLifecycle()
+    // Modo infantil, cofre da home privada e generos bloqueados do
+    // perfil: hero e fileiras filtrados na exibicao (o repository
+    // guarda tudo; sair volta sem recarregar). Titulo do cofre nao
+    // aparece na home normal nem destravado.
+    val homeUiState = remember(rawHomeUiState, kidsState.config, privateState, discoveryPreferences) {
         rawHomeUiState.copy(
             heroItems = rawHomeUiState.heroItems
                 .metaPreviewsFilteredForKids(kidsState.config)
-                .metaPreviewsFilteredForPrivate(privateState),
+                .metaPreviewsFilteredForPrivate(privateState)
+                .metaPreviewsFilteredForBlockedGenres(discoveryPreferences),
             sections = rawHomeUiState.sections
                 .sectionsFilteredForKids(kidsState.config)
-                .sectionsFilteredForPrivate(privateState),
+                .sectionsFilteredForPrivate(privateState)
+                .sectionsFilteredForBlockedGenres(discoveryPreferences),
         )
     }
     HomeHeroMetaLoadEffect(homeUiState.heroItems)
@@ -215,6 +230,10 @@ fun HomeScreen(
     val watchProgressUiState by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
     val effectiveWatchProgressSource = watchProgressUiState.source
     val cloudLibraryUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
+    val libraryUiState by remember {
+        LibraryRepository.ensureLoaded()
+        LibraryRepository.uiState
+    }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val trackingSettingsUiState by remember {
         TrackingSettingsRepository.ensureLoaded()
@@ -439,7 +458,7 @@ fun HomeScreen(
         forYouSeeds.take(6).joinToString(",") { "${it.type}:${it.id}" }
     }
     var forYouRows by remember(activeProfileId) { mutableStateOf<List<HomeForYouRow>>(emptyList()) }
-    LaunchedEffect(activeProfileId, tmdbSettings, forYouSeedKey, kidsState.isActive, privateState) {
+    LaunchedEffect(activeProfileId, tmdbSettings, forYouSeedKey, kidsState.isActive, privateState, discoveryPreferences) {
         forYouRows = if (kidsState.isActive || !homeForYouEnabled(tmdbSettings)) {
             emptyList()
         } else {
@@ -449,9 +468,59 @@ fun HomeScreen(
                 seeds = forYouSeeds,
                 excludedIds = forYouExcludedIds,
             ).mapNotNull { row ->
-                val items = row.items.metaPreviewsFilteredForPrivate(privateState)
+                val items = row.items
+                    .metaPreviewsFilteredForPrivate(privateState)
+                    .metaPreviewsFilteredForBlockedGenres(discoveryPreferences)
                 if (items.isEmpty()) null else row.copy(items = items)
             }
+        }
+    }
+    // Picked for you local: candidatos dos catalogos ja carregados,
+    // gosto da biblioteca + feedback + tipo mais assistido. Sem chave
+    // TMDB e sem rede; no modo infantil some, como as fileiras TMDB.
+    val pickedForYou = remember(
+        homeUiState.sections,
+        homeUiState.heroItems,
+        discoveryPreferences,
+        libraryUiState.items,
+        watchedUiState.items,
+        watchProgressUiState.entries,
+        forYouRows,
+        kidsState.isActive,
+    ) {
+        if (kidsState.isActive || !discoveryPreferences.pickedForYouEnabled) {
+            emptyList()
+        } else {
+            val excludedKeys = buildSet {
+                watchedUiState.items.forEach { add("${it.type.trim().lowercase()}:${it.id.trim()}") }
+                watchProgressUiState.entries.forEach {
+                    add("${it.parentMetaType.trim().lowercase()}:${it.parentMetaId.trim()}")
+                }
+                libraryUiState.items.forEach { add("${it.type.trim().lowercase()}:${it.id.trim()}") }
+                forYouRows.forEach { row ->
+                    row.items.forEach { add("${it.type.trim().lowercase()}:${it.id.trim()}") }
+                }
+            }
+            val typeAffinity = mutableMapOf<String, Double>()
+            watchedUiState.items.forEach { item ->
+                val type = item.type.trim().lowercase()
+                typeAffinity[type] = (typeAffinity[type] ?: 0.0) + 1.0
+            }
+            watchProgressUiState.entries.forEach { entry ->
+                val type = entry.parentMetaType.trim().lowercase()
+                typeAffinity[type] = (typeAffinity[type] ?: 0.0) + 1.0
+            }
+            pickedForYouItems(
+                candidates = homeUiState.heroItems +
+                    homeUiState.sections.flatMap { it.items },
+                preferences = discoveryPreferences,
+                genreAffinity = discoveryGenreAffinity(
+                    libraryGenres = libraryUiState.items.map { it.genres },
+                    feedback = discoveryPreferences.feedback,
+                ),
+                typeAffinity = typeAffinity,
+                excludedKeys = excludedKeys,
+            ).takeIf { it.size >= PickedForYouMinItems } ?: emptyList()
         }
     }
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
@@ -1154,7 +1223,7 @@ fun HomeScreen(
         }
     }
     val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows ||
-        forYouRows.isNotEmpty()
+        forYouRows.isNotEmpty() || pickedForYou.isNotEmpty()
     val showHeroSlot = shouldShowHomeHeroSlot(
         heroEnabled = homeSettingsUiState.heroEnabled,
         hasHeroItems = homeUiState.heroItems.isNotEmpty(),
@@ -1170,7 +1239,7 @@ fun HomeScreen(
         homeCatalogLoading = homeUiState.isLoading,
     )
     val showNoSources = !hasActiveAddons && !hasServerLibraries && !hasRenderableCollectionRows &&
-        forYouRows.isEmpty()
+        forYouRows.isEmpty() && pickedForYou.isEmpty()
     var heroArtworkSettled by remember { mutableStateOf(false) }
     var heroArtworkWaitElapsed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -1376,7 +1445,7 @@ fun HomeScreen(
                             (HomeBuiltinRow.CONTINUE_WATCHING in homeSettingsUiState.hiddenBuiltinRows &&
                                 HomeBuiltinRow.UPCOMING in homeSettingsUiState.hiddenBuiltinRows)) &&
                         !hasRenderableCollectionRows &&
-                        (forYouRows.isEmpty() ||
+                        ((forYouRows.isEmpty() && pickedForYou.isEmpty()) ||
                             HomeBuiltinRow.FOR_YOU in homeSettingsUiState.hiddenBuiltinRows) -> {
                         item {
                             val loadFailed = !homeUiState.errorMessage.isNullOrBlank()
@@ -1451,7 +1520,25 @@ fun HomeScreen(
                                     disintegrationRequest = continueWatchingDisintegrationRequest,
                                 )
 
-                                HomeBuiltinRow.FOR_YOU -> forYouRows.forEach { row ->
+                                HomeBuiltinRow.FOR_YOU -> {
+                                    if (pickedForYou.isNotEmpty()) {
+                                        item(
+                                            key = "home_picked_for_you",
+                                            contentType = HOME_CATALOG_ROW_CONTENT_TYPE,
+                                        ) {
+                                            PickedForYouRowSection(
+                                                picks = pickedForYou,
+                                                sectionPadding = homeSectionPadding,
+                                                modifier = Modifier.padding(bottom = 12.dp),
+                                                onPosterClick = onPosterClick,
+                                                onPosterLongClick = onPosterLongClick,
+                                                onFeedback = { item, liked ->
+                                                    DiscoveryPreferencesRepository.setFeedback(item, liked)
+                                                },
+                                            )
+                                        }
+                                    }
+                                    forYouRows.forEach { row ->
                             item(
                                 key = "home_for_you_${row.seed.type}:${row.seed.id}",
                                 contentType = HOME_CATALOG_ROW_CONTENT_TYPE,
@@ -1484,7 +1571,8 @@ fun HomeScreen(
                                     onPosterLongClick = onPosterLongClick,
                                 )
                             }
-                        }
+                                    }
+                                }
 
                                 HomeBuiltinRow.CATALOGS -> keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                             val settingsItem = keyedSettingsItem.value
