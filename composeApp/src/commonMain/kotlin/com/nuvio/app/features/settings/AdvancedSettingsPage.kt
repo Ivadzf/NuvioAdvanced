@@ -2,9 +2,11 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,10 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.DnsProvider
 import com.nuvio.app.core.network.DnsSettingsRepository
+import com.nuvio.app.core.network.customDohHost
+import com.nuvio.app.core.network.normalizeCustomDohUrl
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -37,9 +42,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.action_save
 import nuvio.composeapp.generated.resources.settings_advanced_dns
 import nuvio.composeapp.generated.resources.settings_advanced_dns_doh_format
 import nuvio.composeapp.generated.resources.settings_advanced_dns_note
+import nuvio.composeapp.generated.resources.settings_advanced_dns_custom
+import nuvio.composeapp.generated.resources.settings_advanced_dns_custom_hint
+import nuvio.composeapp.generated.resources.settings_advanced_dns_custom_invalid
+import nuvio.composeapp.generated.resources.settings_advanced_dns_test
+import nuvio.composeapp.generated.resources.settings_advanced_dns_testing
+import nuvio.composeapp.generated.resources.settings_advanced_dns_test_ok
+import nuvio.composeapp.generated.resources.settings_advanced_dns_test_failed
 import nuvio.composeapp.generated.resources.settings_advanced_dns_system
 import nuvio.composeapp.generated.resources.settings_advanced_section_network
 import nuvio.composeapp.generated.resources.settings_advanced_clear_cw_cache
@@ -71,6 +84,7 @@ import nuvio.composeapp.generated.resources.sentry_sent_body
 import nuvio.composeapp.generated.resources.sentry_sent_title
 import nuvio.composeapp.generated.resources.sentry_turn_off
 import nuvio.composeapp.generated.resources.sentry_turn_on
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.advancedSettingsContent(
@@ -100,6 +114,7 @@ internal fun LazyListScope.advancedSettingsContent(
                 DnsSettingsRepository.ensureLoaded()
                 DnsSettingsRepository.provider
             }.collectAsStateWithLifecycle()
+            val dnsCustomUrl by DnsSettingsRepository.customUrl.collectAsStateWithLifecycle()
             var showDnsDialog by rememberSaveable { mutableStateOf(false) }
             SettingsSection(
                 title = stringResource(Res.string.settings_advanced_section_network),
@@ -108,7 +123,7 @@ internal fun LazyListScope.advancedSettingsContent(
                 SettingsGroup(isTablet = isTablet) {
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_advanced_dns),
-                        description = dnsProviderLabel(dnsProvider),
+                        description = dnsProviderLabel(dnsProvider, dnsCustomUrl),
                         isTablet = isTablet,
                         onClick = { showDnsDialog = true },
                     )
@@ -117,9 +132,15 @@ internal fun LazyListScope.advancedSettingsContent(
             if (showDnsDialog) {
                 DnsProviderDialog(
                     selected = dnsProvider,
+                    customUrl = dnsCustomUrl,
                     onSelected = { provider ->
                         DnsSettingsRepository.setProvider(provider)
                         showDnsDialog = false
+                    },
+                    onCustomSaved = { url ->
+                        val saved = DnsSettingsRepository.setCustomUrl(url)
+                        if (saved) showDnsDialog = false
+                        saved
                     },
                     onDismiss = { showDnsDialog = false },
                 )
@@ -350,19 +371,60 @@ private fun SentryInfoSection(
 }
 
 @Composable
-private fun dnsProviderLabel(provider: DnsProvider): String =
-    if (provider == DnsProvider.SYSTEM) {
-        stringResource(Res.string.settings_advanced_dns_system)
-    } else {
-        stringResource(Res.string.settings_advanced_dns_doh_format, provider.displayName)
-    }
+private fun dnsProviderLabel(provider: DnsProvider, customUrl: String): String = when (provider) {
+    DnsProvider.SYSTEM -> stringResource(Res.string.settings_advanced_dns_system)
+    DnsProvider.CUSTOM -> stringResource(
+        Res.string.settings_advanced_dns_doh_format,
+        customDohHost(customUrl) ?: stringResource(Res.string.settings_advanced_dns_custom),
+    )
+    else -> stringResource(Res.string.settings_advanced_dns_doh_format, provider.displayName)
+}
 
 @Composable
 private fun DnsProviderDialog(
     selected: DnsProvider,
+    customUrl: String,
     onSelected: (DnsProvider) -> Unit,
+    onCustomSaved: (String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
+    var editingCustom by rememberSaveable(selected) {
+        mutableStateOf(selected == DnsProvider.CUSTOM)
+    }
+    var customDraft by rememberSaveable(customUrl) { mutableStateOf(customUrl) }
+    var customInvalid by rememberSaveable { mutableStateOf(false) }
+    var testRunning by rememberSaveable { mutableStateOf(false) }
+    var testResultText by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun runTest() {
+        if (testRunning) return
+        val provider = if (editingCustom) DnsProvider.CUSTOM else selected
+        val url = if (editingCustom) customDraft else customUrl
+        if (provider == DnsProvider.CUSTOM && normalizeCustomDohUrl(url) == null) {
+            customInvalid = true
+            return
+        }
+        testRunning = true
+        testResultText = null
+        scope.launch {
+            val result = DnsSettingsRepository.test(provider, url)
+            testRunning = false
+            testResultText = if (result.success) {
+                getString(
+                    Res.string.settings_advanced_dns_test_ok,
+                    result.elapsedMs,
+                    result.addressCount,
+                )
+            } else {
+                getString(
+                    Res.string.settings_advanced_dns_test_failed,
+                    result.errorMessage.orEmpty(),
+                )
+            }
+        }
+    }
+
     DialogSurface(
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_advanced_dns),
@@ -371,13 +433,64 @@ private fun DnsProviderDialog(
         Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
             DnsProvider.entries.forEach { provider ->
                 DialogOption(
-                    text = if (provider == DnsProvider.SYSTEM) {
-                        stringResource(Res.string.settings_advanced_dns_system)
-                    } else {
-                        provider.displayName
+                    text = when (provider) {
+                        DnsProvider.SYSTEM -> stringResource(Res.string.settings_advanced_dns_system)
+                        DnsProvider.CUSTOM -> stringResource(Res.string.settings_advanced_dns_custom)
+                        else -> provider.displayName
                     },
-                    selected = provider == selected,
-                    onClick = { onSelected(provider) },
+                    selected = if (editingCustom) {
+                        provider == DnsProvider.CUSTOM
+                    } else {
+                        provider == selected
+                    },
+                    onClick = {
+                        testResultText = null
+                        if (provider == DnsProvider.CUSTOM) {
+                            editingCustom = true
+                        } else {
+                            editingCustom = false
+                            onSelected(provider)
+                        }
+                    },
+                )
+            }
+            if (editingCustom) {
+                OutlinedTextField(
+                    value = customDraft,
+                    onValueChange = {
+                        customDraft = it
+                        customInvalid = false
+                        testResultText = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = customInvalid,
+                    label = { Text(stringResource(Res.string.settings_advanced_dns_custom)) },
+                    placeholder = { Text("https://dns.example.com/dns-query") },
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (customInvalid) {
+                                    Res.string.settings_advanced_dns_custom_invalid
+                                } else {
+                                    Res.string.settings_advanced_dns_custom_hint
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+            if (testRunning) {
+                Text(
+                    text = stringResource(Res.string.settings_advanced_dns_testing),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.nuvio.colors.textSecondary,
+                )
+            } else if (testResultText != null) {
+                Text(
+                    text = testResultText.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.nuvio.colors.textSecondary,
                 )
             }
         }
@@ -386,6 +499,19 @@ private fun DnsProviderDialog(
                 text = stringResource(Res.string.action_cancel),
                 onClick = onDismiss,
             )
+            DialogButton(
+                text = stringResource(Res.string.settings_advanced_dns_test),
+                onClick = { runTest() },
+            )
+            if (editingCustom) {
+                DialogButton(
+                    text = stringResource(Res.string.action_save),
+                    onClick = {
+                        if (!onCustomSaved(customDraft)) customInvalid = true
+                    },
+                    style = DialogButtonStyle.Primary,
+                )
+            }
         }
     }
 }

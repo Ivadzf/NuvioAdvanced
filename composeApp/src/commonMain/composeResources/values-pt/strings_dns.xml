@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_advanced_section_network">Rede</string>
+    <string name="settings_advanced_dns">DNS</string>
+    <string name="settings_advanced_dns_system">Predefinição do sistema</string>
+    <string name="settings_advanced_dns_doh_format">%1$s (DNS over HTTPS)</string>
+    <string name="settings_advanced_dns_note">Usado em todas as ligações do Nuvio neste dispositivo: addons, metadados, imagens, sincronização, rastreadores e o motor ExoPlayer. O DNS do telemóvel continua igual nas outras apps. O motor libmpv e as páginas de início de sessão na web continuam a usar o DNS do sistema. Se não responder, o Nuvio volta ao DNS do sistema e avisa.</string>
+    <string name="settings_advanced_dns_custom">Personalizado</string>
+    <string name="settings_advanced_dns_custom_hint">Endereço HTTPS do seu resolvedor DNS over HTTPS. Sem caminho, usa /dns-query.</string>
+    <string name="settings_advanced_dns_custom_invalid">Introduza um endereço HTTPS válido, por exemplo https://dns.exemplo.com/dns-query</string>
+    <string name="settings_advanced_dns_test">Testar</string>
+    <string name="settings_advanced_dns_testing">A testar o DNS…</string>
+    <string name="settings_advanced_dns_test_ok">A funcionar: respondeu em %1$d ms com %2$d endereços.</string>
+    <string name="settings_advanced_dns_test_failed">Não respondeu: %1$s</string>
+    <string name="settings_advanced_dns_fallback_notice">O DNS over HTTPS (%1$s) não respondeu, por isso o Nuvio usou o DNS do sistema.</string>
+</resources>

@@ -126,7 +126,7 @@
     <string name="settings_advanced_dns">DNS</string>
     <string name="settings_advanced_dns_system">Padrão do sistema</string>
     <string name="settings_advanced_dns_doh_format">%1$s (DNS over HTTPS)</string>
-    <string name="settings_advanced_dns_note">Usado em todas as conexões do Nuvio neste aparelho: addons, metadados, imagens, sincronização, rastreadores e o motor ExoPlayer. O DNS do celular continua o mesmo para os outros apps. O motor libmpv e as páginas de login na web ainda usam o DNS do sistema.</string>
+    <string name="settings_advanced_dns_note">Usado em todas as conexões do Nuvio neste aparelho: addons, metadados, imagens, sincronização, rastreadores e o motor ExoPlayer. O DNS do celular continua o mesmo para os outros apps. O motor libmpv e as páginas de login na web ainda usam o DNS do sistema. Se não responder, o Nuvio volta pro DNS do sistema e avisa.</string>
     <string name="compose_player_ends_at">Termina às %1$s</string>
     <string name="settings_playback_toolbar_layout">Botões do player</string>
     <string name="settings_playback_toolbar_layout_description">Escolha quais botões ficam na barra, quais ficam atrás da seta e a ordem deles.</string>

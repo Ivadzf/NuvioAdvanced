@@ -72,6 +72,7 @@ import com.nuvio.app.core.deeplink.AppDeepLink
 import com.nuvio.app.core.deeplink.AppDeepLinkRepository
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.network.DnsSettingsRepository
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.poster.playbackBackground
@@ -746,6 +747,16 @@ internal fun MainAppContent(
         if (!initialHomeReady) {
             initialHomeReady = true
             InAppLogger.info("App/Runtime", "Initial home ready (fallback timeout, catalogs still loading)")
+        }
+    }
+
+    LaunchedEffect(ownsAppRuntime) {
+        if (!ownsAppRuntime) return@LaunchedEffect
+        DnsSettingsRepository.fallbackNotices.collect { providerName ->
+            NuvioToastController.show(
+                getString(Res.string.settings_advanced_dns_fallback_notice, providerName),
+                durationMillis = 4_000L,
+            )
         }
     }
 

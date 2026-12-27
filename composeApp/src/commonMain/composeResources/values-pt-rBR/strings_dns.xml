@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_advanced_dns_custom">Personalizado</string>
+    <string name="settings_advanced_dns_custom_hint">Endereço HTTPS do seu resolvedor DNS over HTTPS. Sem caminho, usa /dns-query.</string>
+    <string name="settings_advanced_dns_custom_invalid">Digite um endereço HTTPS válido, por exemplo https://dns.exemplo.com/dns-query</string>
+    <string name="settings_advanced_dns_test">Testar</string>
+    <string name="settings_advanced_dns_testing">Testando o DNS…</string>
+    <string name="settings_advanced_dns_test_ok">Funcionando: respondeu em %1$d ms com %2$d endereços.</string>
+    <string name="settings_advanced_dns_test_failed">Não respondeu: %1$s</string>
+    <string name="settings_advanced_dns_fallback_notice">O DNS over HTTPS (%1$s) não respondeu, então o Nuvio usou o DNS do sistema.</string>
+</resources>

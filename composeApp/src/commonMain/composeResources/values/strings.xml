@@ -3158,7 +3158,7 @@
     <string name="settings_advanced_dns">DNS</string>
     <string name="settings_advanced_dns_system">System default</string>
     <string name="settings_advanced_dns_doh_format">%1$s (DNS over HTTPS)</string>
-    <string name="settings_advanced_dns_note">Used for all of Nuvio\'s connections on this device: addons, metadata, images, sync, trackers and the ExoPlayer engine. Your phone\'s DNS stays the same for other apps. The libmpv engine and web sign-in pages still use the system DNS.</string>
+    <string name="settings_advanced_dns_note">Used for all of Nuvio\'s connections on this device: addons, metadata, images, sync, trackers and the ExoPlayer engine. Your phone\'s DNS stays the same for other apps. The libmpv engine and web sign-in pages still use the system DNS. If it does not answer, Nuvio falls back to the system DNS and warns you.</string>
     <string name="compose_player_ends_at">Ends at %1$s</string>
     <string name="settings_playback_toolbar_layout">Player buttons</string>
     <string name="settings_playback_toolbar_layout_description">Choose which buttons stay on the bar, which sit behind the arrow, and their order.</string>

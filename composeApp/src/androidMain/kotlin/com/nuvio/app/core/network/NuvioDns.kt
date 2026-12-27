@@ -9,7 +9,6 @@ import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
-import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -18,10 +17,45 @@ internal object NuvioDns : Dns {
 
     @Volatile
     var provider: DnsProvider = DnsProvider.SYSTEM
-        set(value) {
-            field = value
-            cache.clear()
+        private set
+
+    @Volatile
+    var customUrl: String = ""
+        private set
+
+    fun apply(provider: DnsProvider, customUrl: String) {
+        this.provider = provider
+        this.customUrl = customUrl
+        cache.clear()
+    }
+
+    private val lastFallbackNoticeMs = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * DoH failed: the system DNS answers instead, so playback, lists and
+     * addons keep working. The user is warned at most once every five
+     * minutes; the log keeps every failure.
+     */
+    private fun fallbackToSystem(hostname: String, reason: String): List<InetAddress> {
+        val current = provider
+        log.w { "DoH lookup via ${current.displayName} failed for $hostname, using system DNS: $reason" }
+        val now = SystemClock.elapsedRealtime()
+        val last = lastFallbackNoticeMs.get()
+        if (now - last >= FALLBACK_NOTICE_INTERVAL_MS &&
+            lastFallbackNoticeMs.compareAndSet(last, now)
+        ) {
+            DnsSettingsRepository.notifyFallback(
+                if (current == DnsProvider.CUSTOM) {
+                    customDohHost(customUrl) ?: current.displayName
+                } else {
+                    current.displayName
+                },
+            )
         }
+        return Dns.SYSTEM.lookup(hostname)
+    }
+
+    private const val FALLBACK_NOTICE_INTERVAL_MS = 5 * 60 * 1_000L
 
     private class CachedLookup(val addresses: List<InetAddress>, val expiresAtMs: Long)
 
@@ -29,7 +63,7 @@ internal object NuvioDns : Dns {
 
     override fun lookup(hostname: String): List<InetAddress> {
         val current = provider
-        val endpoint = DohEndpoint.forProvider(current)
+        val endpoint = DohEndpoint.forProvider(current, customUrl)
         if (endpoint == null || hostname.isIpLiteral() || hostname.equals("localhost", ignoreCase = true)) {
             return Dns.SYSTEM.lookup(hostname)
         }
@@ -40,11 +74,12 @@ internal object NuvioDns : Dns {
         val answer = try {
             DohClient.resolve(endpoint, hostname)
         } catch (error: IOException) {
-            log.w { "DoH lookup via ${current.displayName} failed for $hostname, using system DNS: ${error.message}" }
-            return Dns.SYSTEM.lookup(hostname)
+            return fallbackToSystem(hostname, error.message ?: error.javaClass.simpleName)
         }
         if (answer.addresses.isEmpty()) {
-            throw UnknownHostException("$hostname has no address (DNS over HTTPS via ${current.displayName})")
+            // NXDOMAIN, a filtered name or a CNAME-only answer: let the
+            // system DNS decide instead of failing the connection here.
+            return fallbackToSystem(hostname, "no addresses returned")
         }
         cache[key] = CachedLookup(answer.addresses, now + answer.ttlSeconds.coerceIn(60L, 3_600L) * 1_000L)
         return answer.addresses
@@ -55,8 +90,11 @@ internal object NuvioDns : Dns {
     private fun String.isIpLiteral(): Boolean = contains(':') || ipv4Literal.matches(this)
 }
 
-internal class DohEndpoint private constructor(val host: String, val bootstrapAddresses: List<String>) {
-    val url: String get() = "https://$host/dns-query"
+internal class DohEndpoint private constructor(
+    val host: String,
+    val bootstrapAddresses: List<String>,
+    val url: String = "https://$host/dns-query",
+) {
 
     companion object {
         private val cloudflare = DohEndpoint("cloudflare-dns.com", listOf("1.1.1.1", "1.0.0.1"))
@@ -65,12 +103,24 @@ internal class DohEndpoint private constructor(val host: String, val bootstrapAd
         private val quad9 = DohEndpoint("dns.quad9.net", listOf("9.9.9.9", "149.112.112.112"))
         private val all = listOf(cloudflare, google, adguard, quad9)
 
-        fun forProvider(provider: DnsProvider): DohEndpoint? = when (provider) {
+        fun forProvider(provider: DnsProvider, customUrl: String = ""): DohEndpoint? = when (provider) {
             DnsProvider.SYSTEM -> null
             DnsProvider.CLOUDFLARE -> cloudflare
             DnsProvider.GOOGLE -> google
             DnsProvider.ADGUARD -> adguard
             DnsProvider.QUAD9 -> quad9
+            DnsProvider.CUSTOM -> custom(customUrl)
+        }
+
+        /**
+         * User endpoint: no bootstrap addresses are known, so the resolver
+         * host itself is resolved through the system DNS once (only that
+         * host leaks; every other lookup goes over HTTPS).
+         */
+        fun custom(rawUrl: String): DohEndpoint? {
+            val normalized = normalizeCustomDohUrl(rawUrl) ?: return null
+            val host = customDohHost(normalized) ?: return null
+            return DohEndpoint(host, emptyList(), normalized)
         }
 
         fun forHost(host: String): DohEndpoint? = all.firstOrNull { it.host.equals(host, ignoreCase = true) }
@@ -110,7 +160,7 @@ internal object DohClient {
             Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
         )
         val request = Request.Builder()
-            .url("${endpoint.url}?dns=$message")
+            .url(endpoint.url + if ('?' in endpoint.url) "&dns=$message" else "?dns=$message")
             .header("Accept", "application/dns-message")
             .build()
         client.newCall(request).execute().use { response ->

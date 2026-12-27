@@ -452,7 +452,7 @@ internal class NntpProviderTuner(
         }
 
         private val http by lazy {
-            OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+            OkHttpClient.Builder().dns(com.nuvio.app.core.network.NuvioDns).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         }
 
         fun downloadTestArticles(): List<String> {
