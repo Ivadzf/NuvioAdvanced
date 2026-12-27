@@ -3156,6 +3156,11 @@ private fun LibmpvPlayerSurface(
                 if (prefix == "af" || prefix == "lavfi" || prefix.startsWith("af/") || text.contains("acompressor")) {
                     InAppLogger.warn("Player/NightMode", "mpv $prefix: ${text.trim()}")
                 }
+                if (text.contains("shader", ignoreCase = true) ||
+                    text.contains("glsl", ignoreCase = true)
+                ) {
+                    InAppLogger.warn("MPV/Android", "mpv $prefix: ${text.trim()}")
+                }
                 Log.w(
                     PLAYER_DIAGNOSTIC_TAG,
                     "mpv_log level=$level prefix=${diagnosticPlayerMessage(prefix)} " +
@@ -3478,6 +3483,26 @@ private class NuvioLibmpvView(
         executeMpv {
             applyShaderPathsLocked()
             mpv.setPropertyString("deband", if (deband) "yes" else "no")
+            // hwdec direto (mediacodec sem copy) entrega o frame a
+            // superficie e o VO ignora user shaders/deband em
+            // silencio: com shader ativo, forca mediacodec-copy.
+            val wantCopy = paths.isNotEmpty() || deband
+            mpv.setPropertyString(
+                "hwdec",
+                if (wantCopy) "mediacodec-copy" else if (hardwareDecodingEnabled) "auto" else "no",
+            )
+            InAppLogger.info(
+                "MPV/Android",
+                "glsl-shaders applied=${mpv.getPropertyString("glsl-shaders")
+                    ?.split(':')?.joinToString(",") { it.substringAfterLast('/') } ?: "none"} " +
+                    "vo=${mpv.getPropertyString("current-vo")} " +
+                    "hwdec=${mpv.getPropertyString("hwdec-current")}",
+            )
+            if (mpv.getPropertyBoolean("pause") == true) {
+                // Pausado nao redesenha: seek exato de 0 forca o frame
+                // novo ja com o shader.
+                mpv.command("seek", "0", "relative+exact")
+            }
         }
     }
     @Volatile
@@ -3578,7 +3603,13 @@ private class NuvioLibmpvView(
     /** Anime4K primeiro, daltonização por último (corrige a cor final). */
     private fun applyShaderPathsLocked() {
         val paths = activeAnimeShaderPaths + listOfNotNull(activeDaltonizeShaderPath)
-        mpv.setPropertyString("glsl-shaders", paths.joinToString(":"))
+        // change-list clr+append: mutacao de lista documentada do
+        // mpv; setPropertyString com lista separada por ":" podia ser
+        // aceito na propriedade sem o VO recarregar os shaders.
+        mpv.command("change-list", "glsl-shaders", "clr", "")
+        paths.forEach { path ->
+            mpv.command("change-list", "glsl-shaders", "append", path)
+        }
     }
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
@@ -3787,7 +3818,17 @@ private class NuvioLibmpvView(
                 "animeShaders=${animeShaderPaths.joinToString(",") { it.substringAfterLast('/') }.ifEmpty { "none" }}",
         )
         mpv.command("apply-profile", "fast")
-        mpv.setOptionString("hwdec", if (hardwareDecodingEnabled) "auto" else "no")
+        // Com shader/deband ativo desde a abertura, mediacodec-copy:
+        // o caminho direto ignora user shaders no gpu-next/GLES.
+        val shadersAtStart = animeShaderPaths.isNotEmpty() || AnimeShaders.mpvDebandEnabled()
+        mpv.setOptionString(
+            "hwdec",
+            when {
+                !hardwareDecodingEnabled -> "no"
+                shadersAtStart -> "mediacodec-copy"
+                else -> "auto"
+            },
+        )
         if (yuv420pEnabled) {
             mpv.setOptionString("vf", "format=yuv420p")
         }
@@ -3807,8 +3848,8 @@ private class NuvioLibmpvView(
         mpv.setOptionString("sub-ass-force-margins", "no").logIfMpvError("sub-ass-force-margins")
         mpv.setOptionString("sub-margin-y", "24").logIfMpvError("sub-margin-y")
         mpv.setOptionString("sub-margin-x", "24").logIfMpvError("sub-margin-x")
-        if (animeShaderPaths.isNotEmpty()) {
-            mpv.setOptionString("glsl-shaders", animeShaderPaths.joinToString(":")).logIfMpvError("glsl-shaders")
+        animeShaderPaths.forEach { path ->
+            mpv.setOptionString("glsl-shader", path).logIfMpvError("glsl-shader")
         }
         mpv.setOptionString("sub-ass-override", "no")
         mpv.setPropertyBoolean("keep-open", true)

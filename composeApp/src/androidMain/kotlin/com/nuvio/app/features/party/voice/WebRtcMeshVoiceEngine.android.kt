@@ -20,6 +20,7 @@ import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
+import org.webrtc.IceCandidateErrorEvent
 import org.webrtc.audio.JavaAudioDeviceModule
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
@@ -102,6 +103,11 @@ internal class WebRtcMeshVoiceEngine(
         var lastLoudAtMs: Long = 0L
         var gatheringTimeoutJob: Job? = null
         var disconnectGraceJob: Job? = null
+        /** Tentativa local (retry manual/watchdog) anunciada no hello. */
+        var localAttempt: Int = 0
+        /** Maior tentativa remota ja vista; hello maior reseta o par. */
+        var remoteAttempt: Int = 0
+        var autoRetries: Int = 0
 
         fun toState(): VoicePeerState = VoicePeerState(
             memberId = memberId,
@@ -210,9 +216,11 @@ internal class WebRtcMeshVoiceEngine(
                 this@WebRtcMeshVoiceEngine.iceServers = iceServers
             }
             val holder = peerHolders[memberId] ?: return@launch
+            holder.localAttempt += 1
+            holder.autoRetries = 0
             resetPeerConnection(holder)
             holder.repliedHelloSession = null
-            sendSignal(helloSignal(to = memberId))
+            sendSignal(helloSignal(to = memberId, attempt = holder.localAttempt))
             if (selfMemberId < memberId) {
                 startOffer(holder)
             }
@@ -235,13 +243,14 @@ internal class WebRtcMeshVoiceEngine(
         }
     }
 
-    private fun helloSignal(to: String?): VoiceSignal = VoiceSignal(
+    private fun helloSignal(to: String?, attempt: Int = 0): VoiceSignal = VoiceSignal(
         kind = VoiceSignalKind.Hello,
         from = selfMemberId,
         to = to,
         session = sessionNonce,
         muted = effectiveMuted,
         listenOnly = listenOnly,
+        attempt = attempt,
     )
 
     private suspend fun broadcastMuteState() {
@@ -299,6 +308,16 @@ internal class WebRtcMeshVoiceEngine(
             closePeer(signal.from)
         }
         val holder = ensurePeer(signal)
+        if (signal.attempt > holder.remoteAttempt) {
+            // Retry do outro lado: sem resetar aqui, quem esta
+            // Connecting nunca re-oferece e o par trava (deadlock
+            // assimetrico provado no teste de 2026-12-27).
+            holder.remoteAttempt = signal.attempt
+            if (holder.connection != VoicePeerConnection.Connected) {
+                resetPeerConnection(holder)
+                holder.repliedHelloSession = null
+            }
+        }
         if (holder.connection == VoicePeerConnection.Failed) {
             resetPeerConnection(holder)
             holder.repliedHelloSession = null
@@ -323,8 +342,14 @@ internal class WebRtcMeshVoiceEngine(
             closePeer(signal.from)
         }
         val holder = ensurePeer(signal)
-        if (holder.remoteDescriptionSet) return
-        if (holder.connection == VoicePeerConnection.Failed) {
+        if (holder.remoteDescriptionSet &&
+            holder.connection == VoicePeerConnection.Connected
+        ) return
+        if (holder.remoteDescriptionSet ||
+            holder.connection == VoicePeerConnection.Failed
+        ) {
+            // Re-oferta (retry do par) com remote ja setado mas sem
+            // conexao: resetar e processar, nao descartar.
             resetPeerConnection(holder)
         }
         holder.remoteMuted = signal.muted
@@ -448,6 +473,17 @@ internal class WebRtcMeshVoiceEngine(
                         holder.gatheringTimeoutJob?.cancel()
                         holder.gatheringTimeoutJob = scope.launch {
                             delay(GATHERING_TIMEOUT_MS)
+                            // Relay configurado mas nenhum candidato
+                            // relay ainda: espera mais um teto em vez
+                            // de mandar SDP sem relay (sem trickle,
+                            // candidato tardio nunca e sinalizado).
+                            val sdpNow = peerConnection.localDescription?.description.orEmpty()
+                            if (iceServers.isNotEmpty() && " typ relay" !in sdpNow &&
+                                peerConnection.iceGatheringState() !=
+                                PeerConnection.IceGatheringState.COMPLETE
+                            ) {
+                                delay(GATHERING_TIMEOUT_MS)
+                            }
                             sendLocalDescription(holder)
                         }
                         if (peerConnection.iceGatheringState() ==
@@ -471,6 +507,10 @@ internal class WebRtcMeshVoiceEngine(
         val kind = holder.pendingSdpKind ?: return
         val sdp = holder.peerConnection?.localDescription?.description ?: return
         holder.sdpSent = true
+        log.w {
+            "voice send ${kind.wire} candidates=" + candidateTypeSummary(sdp) +
+                " gathering=${holder.peerConnection?.iceGatheringState()}"
+        }
         holder.gatheringTimeoutJob?.cancel()
         holder.gatheringTimeoutJob = null
         sendSignal(
@@ -531,7 +571,16 @@ internal class WebRtcMeshVoiceEngine(
         )
         iceServers.forEach { server ->
             if (server.urls.isEmpty()) return@forEach
-            val builder = PeerConnection.IceServer.builder(server.urls)
+            // TURN so UDP quando houver: cada URL aloca um relay no
+            // coturn e a quota e por conta — UDP+TCP nos dois
+            // aparelhos da mesma conta estourava user-quota=4 e o
+            // relay sumia (486), sobrando srflx sem hairpin na LAN.
+            val udpTurn = server.urls.filter { url ->
+                url.startsWith("turn:") && url.contains("transport=udp")
+            }
+            val urls = if (udpTurn.isEmpty()) server.urls else
+                server.urls.filter { url -> !url.contains("transport=tcp") }
+            val builder = PeerConnection.IceServer.builder(urls)
             server.username?.let { username -> builder.setUsername(username) }
             server.credential?.let { credential -> builder.setPassword(credential) }
             servers += builder.createIceServer()
@@ -545,6 +594,7 @@ internal class WebRtcMeshVoiceEngine(
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+            log.w { "voice ice state=$state" }
             scope.launch {
                 when (state) {
                     PeerConnection.IceConnectionState.CONNECTED,
@@ -583,6 +633,12 @@ internal class WebRtcMeshVoiceEngine(
 
         override fun onIceCandidate(candidate: IceCandidate) = Unit
 
+        override fun onIceCandidateError(event: IceCandidateErrorEvent) {
+            // 486 = quota do coturn; 701 = STUN/TURN nao respondeu.
+            // So codigo, nunca URL/IP/credencial.
+            log.w { "voice ice candidate error code=${event.errorCode}" }
+        }
+
         override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>) = Unit
 
         override fun onAddStream(stream: MediaStream) = Unit
@@ -615,6 +671,45 @@ internal class WebRtcMeshVoiceEngine(
     private fun applyLocalTrackEnabled() {
         runCatching { localTrack?.setEnabled(!effectiveMuted) }
         if (effectiveMuted) _selfSpeaking.value = false
+    }
+
+    /**
+     * Watchdog: timeout de conexao dispara ate 2 re-tentativas com
+     * backoff. O menor member_id re-oferece; o maior anuncia hello
+     * com attempt novo p/ o menor resetar e re-oferecer.
+     */
+    private fun scheduleAutoRetry(holder: PeerHolder) {
+        if (!joined || holder.autoRetries >= MAX_AUTO_RETRIES) return
+        holder.autoRetries += 1
+        val attempt = holder.autoRetries
+        scope.launch {
+            delay(AUTO_RETRY_BACKOFF_MS * attempt)
+            if (!joined || peerHolders[holder.memberId] !== holder) return@launch
+            if (holder.connection == VoicePeerConnection.Connected) return@launch
+            holder.localAttempt += 1
+            resetPeerConnection(holder)
+            holder.repliedHelloSession = null
+            sendSignal(helloSignal(to = holder.memberId, attempt = holder.localAttempt))
+            if (selfMemberId < holder.memberId) {
+                startOffer(holder)
+            }
+            publishPeers()
+        }
+    }
+
+    /** Contagem por tipo de candidato, sem IP nenhum no log. */
+    private fun candidateTypeSummary(sdp: String): String {
+        val counts = linkedMapOf<String, Int>()
+        sdp.lineSequence()
+            .filter { line -> line.startsWith("a=candidate:") }
+            .forEach { line ->
+                val type = line.substringAfter(" typ ", "unknown").substringBefore(' ')
+                val transport = line.split(' ').getOrNull(2)?.lowercase() ?: "?"
+                val key = "$type/$transport"
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+        return if (counts.isEmpty()) "none" else
+            counts.entries.joinToString(",") { (key, count) -> "$key=$count" }
     }
 
     private fun markFailed(holder: PeerHolder) {
@@ -666,6 +761,7 @@ internal class WebRtcMeshVoiceEngine(
                     holder.connection = VoicePeerConnection.Failed
                     holder.speaking = false
                     changed = true
+                    scheduleAutoRetry(holder)
                 }
                 val peerConnection = holder.peerConnection ?: return@forEach
                 runCatching {
@@ -823,6 +919,8 @@ internal class WebRtcMeshVoiceEngine(
         const val OPUS_MAX_BITRATE_BPS = 24_000
         const val GATHERING_TIMEOUT_MS = 5_000L
         const val CONNECT_TIMEOUT_MS = 20_000L
+        const val MAX_AUTO_RETRIES = 2
+        const val AUTO_RETRY_BACKOFF_MS = 3_000L
         const val DISCONNECT_GRACE_MS = 5_000L
         const val STATS_INTERVAL_MS = 500L
         const val SPEAKING_LEVEL_THRESHOLD = 0.02

@@ -41,6 +41,8 @@ internal data class VoiceSignal(
     val sdp: String? = null,
     val muted: Boolean = true,
     val listenOnly: Boolean = false,
+    /** Contador de tentativa do par (retry): hello novo > antigo reseta. */
+    val attempt: Int = 0,
 )
 
 internal const val VOICE_SIGNAL_VERSION = 1
@@ -63,6 +65,7 @@ internal fun VoiceSignal.encode(): JsonObject = buildJsonObject {
     sdp?.let { description -> put("sdp", description) }
     put("muted", muted)
     put("listen_only", listenOnly)
+    if (attempt > 0) put("attempt", attempt)
 }
 
 /**
@@ -93,6 +96,7 @@ internal fun decodeVoiceSignal(payload: JsonObject): VoiceSignal? {
         sdp = sdp,
         muted = (payload["muted"] as? JsonPrimitive)?.booleanOrNull ?: true,
         listenOnly = (payload["listen_only"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        attempt = ((payload["attempt"] as? JsonPrimitive)?.intOrNull ?: 0).coerceIn(0, 10_000),
     )
 }
 

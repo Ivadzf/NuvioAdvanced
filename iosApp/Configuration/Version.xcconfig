@@ -137,8 +137,16 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10104
+CURRENT_PROJECT_VERSION=10105
 MARKETING_VERSION=1.1.0
+// 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
+// shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
+// aplicacao via change-list clr+append com readback no log, seek 0
+// pausado redesenha) + voz sem conexao com relay pronto (quota coturn
+// compartilhada na mesma conta: TURN so UDP no app, username por
+// membro no servico de credencial; retry sem deadlock assimetrico
+// com attempt no hello, watchdog 2 re-tentativas, logs de candidato
+// ICE sem IP). MARKETING_VERSION fica 1.1.0.
 // 10104: lote 3 descoberta frente C (2026-12-27): franquia ja existia
 // (colecao TMDB nos detalhes, secao Collection) e ganhou selo Franquia
 // na fileira; aviso de conteudo no inicio ja existia (guia parental +
