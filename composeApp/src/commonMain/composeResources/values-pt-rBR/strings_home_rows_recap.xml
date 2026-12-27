@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_home_rows_section">Fileiras da home</string>
+    <string name="settings_home_rows_description">Reordene as fileiras fixas da home ou esconda elas neste perfil. Os catálogos mantêm a ordem e a visibilidade próprias.</string>
+    <string name="settings_home_row_continue">Continuar assistindo</string>
+    <string name="settings_home_row_upcoming">Próximos episódios</string>
+    <string name="settings_home_row_for_you">Para você</string>
+    <string name="settings_home_row_catalogs">Catálogos e coleções</string>
+    <string name="settings_home_row_catalogs_description">Esconda catálogos individuais na página Catálogos</string>
+    <string name="settings_home_row_move_up">Mover fileira para cima</string>
+    <string name="settings_home_row_move_down">Mover fileira para baixo</string>
+
+    <string name="profile_recap_section">Seu resumo</string>
+    <string name="profile_recap_description">Calculado neste aparelho a partir do histórico deste perfil. Nada é enviado para lugar nenhum.</string>
+    <string name="profile_recap_period_7d">7 dias</string>
+    <string name="profile_recap_period_30d">30 dias</string>
+    <string name="profile_recap_period_365d">1 ano</string>
+    <string name="profile_recap_period_all">Sempre</string>
+    <string name="profile_recap_empty">Nada assistido neste período ainda.</string>
+    <string name="profile_recap_time">Tempo assistido (aprox.)</string>
+    <string name="profile_recap_movies">Filmes</string>
+    <string name="profile_recap_episodes">Episódios</string>
+    <string name="profile_recap_series">Séries</string>
+    <string name="profile_recap_active_days">Dias ativos</string>
+    <string name="profile_recap_genres">Gêneros principais</string>
+</resources>

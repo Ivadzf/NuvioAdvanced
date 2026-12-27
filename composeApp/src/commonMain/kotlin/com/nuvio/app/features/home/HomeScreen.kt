@@ -1297,6 +1297,8 @@ fun HomeScreen(
                 when {
                     isInitialHomeContentLoading -> {
                         homeContinueWatchingSections(
+                            showContinueWatching = HomeBuiltinRow.CONTINUE_WATCHING !in homeSettingsUiState.hiddenBuiltinRows,
+                            showUpcoming = HomeBuiltinRow.UPCOMING !in homeSettingsUiState.hiddenBuiltinRows,
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
                             upcomingItems = upcomingItems,
@@ -1318,6 +1320,8 @@ fun HomeScreen(
 
                     showNoSources -> {
                         homeContinueWatchingSections(
+                            showContinueWatching = HomeBuiltinRow.CONTINUE_WATCHING !in homeSettingsUiState.hiddenBuiltinRows,
+                            showUpcoming = HomeBuiltinRow.UPCOMING !in homeSettingsUiState.hiddenBuiltinRows,
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
                             upcomingItems = upcomingItems,
@@ -1368,8 +1372,12 @@ fun HomeScreen(
                     }
 
                     homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
-                        (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
-                        !hasRenderableCollectionRows && forYouRows.isEmpty() -> {
+                        (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows ||
+                            (HomeBuiltinRow.CONTINUE_WATCHING in homeSettingsUiState.hiddenBuiltinRows &&
+                                HomeBuiltinRow.UPCOMING in homeSettingsUiState.hiddenBuiltinRows)) &&
+                        !hasRenderableCollectionRows &&
+                        (forYouRows.isEmpty() ||
+                            HomeBuiltinRow.FOR_YOU in homeSettingsUiState.hiddenBuiltinRows) -> {
                         item {
                             val loadFailed = !homeUiState.errorMessage.isNullOrBlank()
                             if (networkStatusUiState.isOfflineLike && loadFailed) {
@@ -1408,21 +1416,42 @@ fun HomeScreen(
                     }
 
                     else -> {
-                        homeContinueWatchingSections(
-                            preferences = continueWatchingPreferences,
-                            continueWatchingItems = continueWatchingItems,
-                            upcomingItems = upcomingItems,
-                            dataSourceKey = effectiveWatchProgressSource,
-                            sectionPadding = homeSectionPadding,
-                            layout = continueWatchingLayout,
-                            continueWatchingListState = continueWatchingListState,
-                            upcomingListState = upcomingListState,
-                            onItemClick = onContinueWatchingClick,
-                            onItemLongPress = onContinueWatchingLongPress,
-                        disintegrationRequest = continueWatchingDisintegrationRequest,
-                        )
+                        // Built-in blocks in the profile's stored order;
+                        // default order is the historic layout.
+                        homeSettingsUiState.builtinRowOrder.forEach { builtinRow ->
+                            if (builtinRow in homeSettingsUiState.hiddenBuiltinRows) return@forEach
+                            when (builtinRow) {
+                                HomeBuiltinRow.CONTINUE_WATCHING -> homeContinueWatchingSections(
+                                    showUpcoming = false,
+                                    preferences = continueWatchingPreferences,
+                                    continueWatchingItems = continueWatchingItems,
+                                    upcomingItems = upcomingItems,
+                                    dataSourceKey = effectiveWatchProgressSource,
+                                    sectionPadding = homeSectionPadding,
+                                    layout = continueWatchingLayout,
+                                    continueWatchingListState = continueWatchingListState,
+                                    upcomingListState = upcomingListState,
+                                    onItemClick = onContinueWatchingClick,
+                                    onItemLongPress = onContinueWatchingLongPress,
+                                    disintegrationRequest = continueWatchingDisintegrationRequest,
+                                )
 
-                        forYouRows.forEach { row ->
+                                HomeBuiltinRow.UPCOMING -> homeContinueWatchingSections(
+                                    showContinueWatching = false,
+                                    preferences = continueWatchingPreferences,
+                                    continueWatchingItems = continueWatchingItems,
+                                    upcomingItems = upcomingItems,
+                                    dataSourceKey = effectiveWatchProgressSource,
+                                    sectionPadding = homeSectionPadding,
+                                    layout = continueWatchingLayout,
+                                    continueWatchingListState = continueWatchingListState,
+                                    upcomingListState = upcomingListState,
+                                    onItemClick = onContinueWatchingClick,
+                                    onItemLongPress = onContinueWatchingLongPress,
+                                    disintegrationRequest = continueWatchingDisintegrationRequest,
+                                )
+
+                                HomeBuiltinRow.FOR_YOU -> forYouRows.forEach { row ->
                             item(
                                 key = "home_for_you_${row.seed.type}:${row.seed.id}",
                                 contentType = HOME_CATALOG_ROW_CONTENT_TYPE,
@@ -1457,7 +1486,7 @@ fun HomeScreen(
                             }
                         }
 
-                        keyedEnabledHomeItems.forEach { keyedSettingsItem ->
+                                HomeBuiltinRow.CATALOGS -> keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                             val settingsItem = keyedSettingsItem.value
                             if (settingsItem.isCollection) {
                                 val collection = collectionsMap[settingsItem.key]
@@ -1495,6 +1524,8 @@ fun HomeScreen(
                                 }
                             }
                         }
+                            }
+                        }
                     }
                 }
             }
@@ -1503,6 +1534,8 @@ fun HomeScreen(
 }
 
 private fun LazyListScope.homeContinueWatchingSections(
+    showContinueWatching: Boolean = true,
+    showUpcoming: Boolean = true,
     preferences: ContinueWatchingPreferencesUiState,
     continueWatchingItems: List<ContinueWatchingItem>,
     upcomingItems: List<ContinueWatchingItem>,
@@ -1517,7 +1550,7 @@ private fun LazyListScope.homeContinueWatchingSections(
 ) {
     if (!preferences.isVisible) return
 
-    if (continueWatchingItems.isNotEmpty()) {
+    if (showContinueWatching && continueWatchingItems.isNotEmpty()) {
         item(key = HOME_CONTINUE_WATCHING_SECTION_KEY, contentType = HOME_CONTINUE_WATCHING_ROW_CONTENT_TYPE) {
             HomeContinueWatchingSection(
                 items = continueWatchingItems,
@@ -1536,7 +1569,7 @@ private fun LazyListScope.homeContinueWatchingSections(
         }
     }
 
-    if (upcomingItems.isNotEmpty()) {
+    if (showUpcoming && upcomingItems.isNotEmpty()) {
         item(key = HOME_UPCOMING_SECTION_KEY, contentType = HOME_CONTINUE_WATCHING_ROW_CONTENT_TYPE) {
             HomeContinueWatchingSection(
                 items = upcomingItems,

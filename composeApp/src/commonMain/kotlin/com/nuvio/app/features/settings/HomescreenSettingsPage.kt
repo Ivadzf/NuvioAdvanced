@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,12 +44,22 @@ import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.home.HomeBuiltinRow
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogRowPlacement
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_home_rows_section
+import nuvio.composeapp.generated.resources.settings_home_rows_description
+import nuvio.composeapp.generated.resources.settings_home_row_continue
+import nuvio.composeapp.generated.resources.settings_home_row_upcoming
+import nuvio.composeapp.generated.resources.settings_home_row_for_you
+import nuvio.composeapp.generated.resources.settings_home_row_catalogs
+import nuvio.composeapp.generated.resources.settings_home_row_catalogs_description
+import nuvio.composeapp.generated.resources.settings_home_row_move_up
+import nuvio.composeapp.generated.resources.settings_home_row_move_down
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.layout_hide_unreleased
@@ -207,6 +219,98 @@ internal fun LazyListScope.homescreenSettingsContent(
                         expanded = heroSourcesExpanded,
                         onExpandedChange = { heroSourcesExpanded = it },
                     )
+                }
+            }
+        }
+    }
+    item {
+        HomeBuiltinRowsSection(isTablet = isTablet)
+    }
+}
+
+@Composable
+private fun HomeBuiltinRowsSection(isTablet: Boolean) {
+    val settingsUiState by remember {
+        HomeCatalogSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    SettingsSection(
+        title = stringResource(Res.string.settings_home_rows_section),
+        isTablet = isTablet,
+    ) {
+        SettingsGroup(isTablet = isTablet) {
+            Text(
+                text = stringResource(Res.string.settings_home_rows_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+            SettingsGroupDivider(isTablet = isTablet)
+            settingsUiState.builtinRowOrder.forEachIndexed { index, row ->
+                if (index > 0) SettingsGroupDivider(isTablet = isTablet)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                when (row) {
+                                    HomeBuiltinRow.CONTINUE_WATCHING ->
+                                        Res.string.settings_home_row_continue
+                                    HomeBuiltinRow.UPCOMING ->
+                                        Res.string.settings_home_row_upcoming
+                                    HomeBuiltinRow.FOR_YOU ->
+                                        Res.string.settings_home_row_for_you
+                                    HomeBuiltinRow.CATALOGS ->
+                                        Res.string.settings_home_row_catalogs
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (row == HomeBuiltinRow.CATALOGS) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.settings_home_row_catalogs_description,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { HomeCatalogSettingsRepository.moveBuiltinRow(row, -1) },
+                        enabled = index > 0,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = stringResource(
+                                Res.string.settings_home_row_move_up,
+                            ),
+                        )
+                    }
+                    IconButton(
+                        onClick = { HomeCatalogSettingsRepository.moveBuiltinRow(row, 1) },
+                        enabled = index < settingsUiState.builtinRowOrder.lastIndex,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(
+                                Res.string.settings_home_row_move_down,
+                            ),
+                        )
+                    }
+                    if (row.canHide) {
+                        Switch(
+                            checked = row !in settingsUiState.hiddenBuiltinRows,
+                            onCheckedChange = { visible ->
+                                HomeCatalogSettingsRepository.setBuiltinRowVisible(row, visible)
+                            },
+                        )
+                    }
                 }
             }
         }

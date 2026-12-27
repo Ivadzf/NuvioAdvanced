@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_home_rows_section">Home rows</string>
+    <string name="settings_home_rows_description">Reorder the built-in home rows or hide them for this profile. Catalog rows keep their own order and visibility.</string>
+    <string name="settings_home_row_continue">Continue Watching</string>
+    <string name="settings_home_row_upcoming">Upcoming</string>
+    <string name="settings_home_row_for_you">For You</string>
+    <string name="settings_home_row_catalogs">Catalogs and collections</string>
+    <string name="settings_home_row_catalogs_description">Hide individual catalogs in the Catalogs page</string>
+    <string name="settings_home_row_move_up">Move row up</string>
+    <string name="settings_home_row_move_down">Move row down</string>
+
+    <string name="profile_recap_section">Your recap</string>
+    <string name="profile_recap_description">Computed on this device from this profile\'s watched history. Nothing is sent anywhere.</string>
+    <string name="profile_recap_period_7d">7 days</string>
+    <string name="profile_recap_period_30d">30 days</string>
+    <string name="profile_recap_period_365d">1 year</string>
+    <string name="profile_recap_period_all">All time</string>
+    <string name="profile_recap_empty">Nothing watched in this period yet.</string>
+    <string name="profile_recap_time">Watch time (approx.)</string>
+    <string name="profile_recap_movies">Movies</string>
+    <string name="profile_recap_episodes">Episodes</string>
+    <string name="profile_recap_series">Series</string>
+    <string name="profile_recap_active_days">Active days</string>
+    <string name="profile_recap_genres">Top genres</string>
+</resources>

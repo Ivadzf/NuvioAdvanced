@@ -45,6 +45,37 @@ enum class HomeCatalogRowPlacement(val storageValue: String) {
     }
 }
 
+/**
+ * Built-in home blocks that sit around the catalog/collection rows.
+ * Catalog and collection rows already hide/reorder individually; these
+ * blocks only had a fixed position. Default order below is the historic
+ * layout, so profiles without a stored preference see no change.
+ */
+enum class HomeBuiltinRow(val storageValue: String, val canHide: Boolean) {
+    CONTINUE_WATCHING("continue_watching", canHide = true),
+    UPCOMING("upcoming", canHide = true),
+    FOR_YOU("for_you", canHide = true),
+    // Catalog rows hide individually; hiding the whole block could blank
+    // the home, so this block only moves.
+    CATALOGS("catalogs", canHide = false),
+    ;
+
+    companion object {
+        val defaultOrder: List<HomeBuiltinRow> = entries.toList()
+
+        fun fromStorage(value: String?): HomeBuiltinRow? =
+            entries.firstOrNull { it.storageValue == value }
+    }
+}
+
+internal fun normalizeHomeBuiltinRowOrder(values: List<String>): List<HomeBuiltinRow> {
+    val stored = values.mapNotNull(HomeBuiltinRow::fromStorage).distinct()
+    return stored + HomeBuiltinRow.defaultOrder.filterNot { it in stored }
+}
+
+internal fun normalizeHiddenHomeBuiltinRows(values: List<String>): Set<HomeBuiltinRow> =
+    values.mapNotNull(HomeBuiltinRow::fromStorage).filter { it.canHide }.toSet()
+
 internal data class HomeCatalogSettingsUiState(
     val heroEnabled: Boolean = true,
     val heroStyle: HomeHeroStyle = HomeHeroStyle.FULL_BLEED,
@@ -54,6 +85,8 @@ internal data class HomeCatalogSettingsUiState(
     val showCatalogType: Boolean = true,
     val hideUnreleasedContent: Boolean = false,
     val followAddonsOrder: Boolean = false,
+    val builtinRowOrder: List<HomeBuiltinRow> = HomeBuiltinRow.defaultOrder,
+    val hiddenBuiltinRows: Set<HomeBuiltinRow> = emptySet(),
     val items: List<HomeCatalogSettingsItem> = emptyList(),
 ) {
     val signature: String
@@ -73,6 +106,10 @@ internal data class HomeCatalogSettingsUiState(
             append(hideUnreleasedContent)
             append('|')
             append(followAddonsOrder)
+            append('|')
+            append(builtinRowOrder.joinToString(separator = ",") { it.storageValue })
+            append('|')
+            append(hiddenBuiltinRows.joinToString(separator = ",") { it.storageValue })
             append('|')
             append(
                 items.joinToString(separator = "|") { item ->
@@ -154,6 +191,8 @@ private data class StoredHomeCatalogSettingsPayload(
     val followAddonsOrder: Boolean = false,
     val items: List<StoredHomeCatalogPreference> = emptyList(),
     val heroSourcesChosen: Boolean? = null,
+    val builtinRowOrder: List<String> = emptyList(),
+    val hiddenBuiltinRows: List<String> = emptyList(),
 )
 
 object HomeCatalogSettingsRepository {
@@ -192,6 +231,8 @@ object HomeCatalogSettingsRepository {
     private var hideUnreleasedContent = false
     private var heroSourcesChosen = false
     private var followAddonsOrder = false
+    private var builtinRowOrder: List<HomeBuiltinRow> = HomeBuiltinRow.defaultOrder
+    private var hiddenBuiltinRows: Set<HomeBuiltinRow> = emptySet()
 
     fun onProfileChanged() {
         hasLoaded = false
@@ -205,6 +246,8 @@ object HomeCatalogSettingsRepository {
         hideUnreleasedContent = false
         heroSourcesChosen = false
         followAddonsOrder = false
+        builtinRowOrder = HomeBuiltinRow.defaultOrder
+        hiddenBuiltinRows = emptySet()
         definitions = emptyList()
         collectionDefinitions = emptyList()
         lastCatalogSync = null
@@ -228,6 +271,8 @@ object HomeCatalogSettingsRepository {
         hideUnreleasedContent = false
         heroSourcesChosen = false
         followAddonsOrder = false
+        builtinRowOrder = HomeBuiltinRow.defaultOrder
+        hiddenBuiltinRows = emptySet()
         _uiState.value = HomeCatalogSettingsUiState()
     }
 
@@ -368,6 +413,28 @@ object HomeCatalogSettingsRepository {
         HomeRepository.applyCurrentSettings()
     }
 
+    fun setBuiltinRowVisible(row: HomeBuiltinRow, visible: Boolean) {
+        if (!row.canHide) return
+        ensureLoaded()
+        val updated = if (visible) hiddenBuiltinRows - row else hiddenBuiltinRows + row
+        if (updated == hiddenBuiltinRows) return
+        hiddenBuiltinRows = updated
+        publish()
+        persist()
+    }
+
+    fun moveBuiltinRow(row: HomeBuiltinRow, direction: Int) {
+        ensureLoaded()
+        val currentIndex = builtinRowOrder.indexOf(row)
+        val targetIndex = currentIndex + direction
+        if (currentIndex == -1 || targetIndex !in builtinRowOrder.indices) return
+        builtinRowOrder = builtinRowOrder.toMutableList().apply {
+            add(targetIndex, removeAt(currentIndex))
+        }
+        publish()
+        persist()
+    }
+
     fun setHeroSourceEnabled(key: String, enabled: Boolean) {
         ensureLoaded()
         if (!heroSourcesChosen) {
@@ -416,6 +483,8 @@ object HomeCatalogSettingsRepository {
         hideUnreleasedContent = false
         heroSourcesChosen = false
         followAddonsOrder = false
+        builtinRowOrder = HomeBuiltinRow.defaultOrder
+        hiddenBuiltinRows = emptySet()
         preferences = emptyMap()
         normalizePreferences()
         publish()
@@ -548,6 +617,8 @@ object HomeCatalogSettingsRepository {
             showCatalogType = parsedPayload.showCatalogType
             hideUnreleasedContent = parsedPayload.hideUnreleasedContent
             followAddonsOrder = parsedPayload.followAddonsOrder
+            builtinRowOrder = normalizeHomeBuiltinRowOrder(parsedPayload.builtinRowOrder)
+            hiddenBuiltinRows = normalizeHiddenHomeBuiltinRows(parsedPayload.hiddenBuiltinRows)
             preferences = parsedPayload.items.associateBy { it.key }
             heroSourcesChosen = parsedPayload.heroSourcesChosen ?: hasStoredHeroChoice(parsedPayload.items)
             publish()
@@ -679,6 +750,8 @@ object HomeCatalogSettingsRepository {
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
             followAddonsOrder = followAddonsOrder,
+            builtinRowOrder = builtinRowOrder,
+            hiddenBuiltinRows = hiddenBuiltinRows,
             items = items,
         )
     }
@@ -697,6 +770,8 @@ object HomeCatalogSettingsRepository {
                     followAddonsOrder = followAddonsOrder,
                     items = preferences.values.sortedBy { it.order },
                     heroSourcesChosen = heroSourcesChosen,
+                    builtinRowOrder = builtinRowOrder.map { it.storageValue },
+                    hiddenBuiltinRows = hiddenBuiltinRows.map { it.storageValue },
                 ),
             ),
         )

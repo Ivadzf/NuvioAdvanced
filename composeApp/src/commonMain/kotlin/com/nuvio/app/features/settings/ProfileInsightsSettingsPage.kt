@@ -214,6 +214,7 @@ private fun ProfileInsightsBody(
         LibraryRepository.ensureLoaded()
         LibraryRepository.uiState
     }.collectAsStateWithLifecycle()
+    val watchedState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val todayIsoDate = remember { CurrentDateProvider.todayIsoDate() }
     val upcomingEpisodes by remember {
         libraryUpcomingEpisodesFlow(days = PROFILE_UPCOMING_EPISODE_DAYS)
@@ -412,6 +413,11 @@ private fun ProfileInsightsBody(
                 onRefresh = ProfileInsightsRefresher::refresh,
             )
             ProfileWatchTimeRow(stats = stats)
+            ProfileRecapSection(
+                isTablet = isTablet,
+                watchedItems = watchedState.items,
+                libraryItems = libraryState.items,
+            )
             SettingsSection(
                 title = stringResource(Res.string.profile_insights_section_taste),
                 isTablet = isTablet,
