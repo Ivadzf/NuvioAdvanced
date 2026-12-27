@@ -25,7 +25,7 @@ class SubtitleCuePresenterTest {
     @Test
     fun liveStyleChangesRetainPausedCuesAndClearAtCueEnd() {
         var style = SubtitleStyleState.DEFAULT
-        val presenter = SubtitleCuePresenter { style }
+        val presenter = SubtitleCuePresenter(style = { style })
         val cues = listOf(Cue.Builder().setText("First caption").build())
         assertEquals(cues, presenter.present(cues))
         style = style.copy(appearance = SubtitleAppearance(fontId = "serif"))
@@ -42,7 +42,7 @@ class SubtitleCuePresenterTest {
 
     @Test
     fun bitmapCuesAndStyledTracksKeepTheirNativeOutput() {
-        val presenter = SubtitleCuePresenter { SubtitleStyleState(appearance = SubtitleAppearance(fontId = "mono")) }
+        val presenter = SubtitleCuePresenter(style = { SubtitleStyleState(appearance = SubtitleAppearance(fontId = "mono")) })
         val text = Cue.Builder().setText("Caption").build()
         val bitmap = Cue.Builder().setBitmap(Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888))
             .setPosition(0.5f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
@@ -56,7 +56,7 @@ class SubtitleCuePresenterTest {
 
     @Test
     fun topPositionedCuesAndItalicSpansReachTheOverlay() {
-        val presenter = SubtitleCuePresenter { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) }
+        val presenter = SubtitleCuePresenter(style = { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) })
         val italic = SpannableString("Italic line").apply {
             setSpan(StyleSpan(Typeface.ITALIC), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -72,7 +72,7 @@ class SubtitleCuePresenterTest {
 
     @Test
     fun cueColorsAndSrtAlignmentReachTheOverlay() {
-        val presenter = SubtitleCuePresenter { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) }
+        val presenter = SubtitleCuePresenter(style = { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) })
         val colored = SpannableString("Yellow").apply {
             setSpan(ForegroundColorSpan(android.graphics.Color.YELLOW), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -90,7 +90,7 @@ class SubtitleCuePresenterTest {
 
     @Test
     fun lineNumberCuesUseTheTopForNonNegativeLines() {
-        val presenter = SubtitleCuePresenter { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) }
+        val presenter = SubtitleCuePresenter(style = { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) })
         val top = Cue.Builder().setText("Top row").setLine(0f, Cue.LINE_TYPE_NUMBER).build()
         val bottom = Cue.Builder().setText("Bottom row").setLine(-1f, Cue.LINE_TYPE_NUMBER).build()
 

@@ -68,7 +68,7 @@ class PlayerSubtitleRtlFixSpannedTest {
             setSpan(italic, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val fixedCue = PlayerSubtitleRtlFix.fixCueText(Cue.Builder().setText(input).build())
-        val presenter = SubtitleCuePresenter { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) }
+        val presenter = SubtitleCuePresenter(style = { SubtitleStyleState(appearance = SubtitleAppearance(shadowEnabled = true)) })
 
         presenter.present(listOf(fixedCue))
 

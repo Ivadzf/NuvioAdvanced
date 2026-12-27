@@ -515,7 +515,7 @@ private fun ExoPlayerSurface(
     val latestVideoAspectRatio = rememberUpdatedState(videoAspectRatio)
     val latestControlsVisible = rememberUpdatedState(controlsVisible)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
-    val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter { currentSubtitleStyle } }
+    val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter(style = { currentSubtitleStyle }) }
     // Segunda legenda: mesmo estilo/fonte da principal, sempre no topo pelo
     // overlay estilizado (bitmap descartado no presenter).
     val secondarySubtitlePresenter = remember(playerSourceKey) {
