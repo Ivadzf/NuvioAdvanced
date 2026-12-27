@@ -106,6 +106,18 @@ enum class NightMode(val settingValue: String) {
     }
 }
 
+/** Clear dialogue level: presence EQ that lifts speech intelligibility, off by default. */
+enum class ClearDialogueMode(val settingValue: String) {
+    OFF("off"),
+    LIGHT("light"),
+    STRONG("strong");
+
+    companion object {
+        fun fromSettingValue(value: String?): ClearDialogueMode =
+            entries.firstOrNull { it.settingValue == value } ?: OFF
+    }
+}
+
 /** The downmix setting only works through the app's FFmpeg audio decoder ("Prefer app decoders"). */
 val PlayerSettingsUiState.effectiveDownmixEnabled: Boolean
     get() = downmixEnabled && decoderPriority == 2

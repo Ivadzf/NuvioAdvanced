@@ -10,6 +10,8 @@ import com.nuvio.app.features.player.AnimeEnhancementStatus
 import com.nuvio.app.features.player.AnimeSharpenModeBalanced
 import com.nuvio.app.features.player.AnimeSharpenModePerformance
 import com.nuvio.app.features.player.MpvShaderPresetDeband
+import com.nuvio.app.features.player.MpvShaderPresetFsr
+import com.nuvio.app.features.player.MpvShaderPresetVibrance
 import com.nuvio.app.features.player.MpvShaderPresetSharpen
 import com.nuvio.app.features.player.MpvShaderPresetSharpenDeband
 import com.nuvio.app.features.player.MpvShaderPresetUpscale
@@ -26,6 +28,8 @@ internal object AnimeShaders {
     private const val THIN_SHADER = "Anime4K_Thin_HQ.glsl"
     private const val UPSCALE_SHADER = "Anime4K_Upscale_CNN_x2_S.glsl"
     private const val FINAL_SHARPEN_SHADER = "Nuvio_Line_Sharpen.glsl"
+    private const val FSR_SHADER = "Nuvio_FSR_RCAS.glsl"
+    private const val VIBRANCE_SHADER = "Nuvio_Vibrance.glsl"
     private const val UPSCALE_CONDITION = "//!WHEN OUTPUT.w MAIN.w / 1.200 > OUTPUT.h MAIN.h / 1.200 > *"
     const val MINIMUM_UPSCALE_LONG_SIDE = 2560
     const val MINIMUM_UPSCALE_SHORT_SIDE = 1440
@@ -49,6 +53,12 @@ internal object AnimeShaders {
                 if (FINAL_SHARPEN_SHADER !in this) add(FINAL_SHARPEN_SHADER)
             MpvShaderPresetUpscale ->
                 if (UPSCALE_SHADER !in this) add(UPSCALE_SHADER)
+            // FSR/vibrance (Lote 2, ideia dos presets do MKCinema — ver
+            // NOTICE.md): shaders próprios no mesmo hook MAIN dos demais.
+            MpvShaderPresetFsr ->
+                if (FSR_SHADER !in this) add(FSR_SHADER)
+            MpvShaderPresetVibrance ->
+                if (VIBRANCE_SHADER !in this) add(VIBRANCE_SHADER)
             MpvShaderPresetDeband -> Unit
         }
     }

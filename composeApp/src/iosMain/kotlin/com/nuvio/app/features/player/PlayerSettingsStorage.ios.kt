@@ -88,6 +88,7 @@ actual object PlayerSettingsStorage {
     private const val maintainOriginalAudioOnDownmixKey = "maintain_original_audio_on_downmix"
     private const val centerMixLevelDbKey = "center_mix_level_db"
     private const val nightModeKey = "night_mode"
+    private const val clearDialogueModeKey = "clear_dialogue_mode"
     private const val videoColorKey = "video_color"
     private const val exoNativeMemoryEnabledKey = "exo_native_memory_enabled"
     private const val vodCacheEnabledKey = "vod_cache_enabled"
@@ -199,6 +200,7 @@ actual object PlayerSettingsStorage {
         maintainOriginalAudioOnDownmixKey,
         centerMixLevelDbKey,
         nightModeKey,
+        clearDialogueModeKey,
         videoColorKey,
         decoderPriorityKey,
         mapDV7ToHevcKey,
@@ -1041,6 +1043,13 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(nightModeKey))
     }
 
+    actual fun loadClearDialogueMode(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(clearDialogueModeKey))
+
+    actual fun saveClearDialogueMode(value: String) {
+        NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(clearDialogueModeKey))
+    }
+
     actual fun loadVideoColor(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(videoColorKey))
 
@@ -1697,6 +1706,7 @@ actual object PlayerSettingsStorage {
         loadMaintainOriginalAudioOnDownmix()?.let { put(maintainOriginalAudioOnDownmixKey, encodeSyncBoolean(it)) }
         loadCenterMixLevelDb()?.let { put(centerMixLevelDbKey, encodeSyncInt(it)) }
         loadNightMode()?.let { put(nightModeKey, encodeSyncString(it)) }
+        loadClearDialogueMode()?.let { put(clearDialogueModeKey, encodeSyncString(it)) }
         loadVideoColor()?.let { put(videoColorKey, encodeSyncString(it)) }
         loadDecoderPriority()?.let { put(decoderPriorityKey, encodeSyncInt(it)) }
         loadMapDV7ToHevc()?.let { put(mapDV7ToHevcKey, encodeSyncBoolean(it)) }
@@ -1792,6 +1802,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncBoolean(maintainOriginalAudioOnDownmixKey)?.let(::saveMaintainOriginalAudioOnDownmix)
         payload.decodeSyncInt(centerMixLevelDbKey)?.let(::saveCenterMixLevelDb)
         payload.decodeSyncString(nightModeKey)?.let(::saveNightMode)
+        payload.decodeSyncString(clearDialogueModeKey)?.let(::saveClearDialogueMode)
         payload.decodeSyncString(videoColorKey)?.let(::saveVideoColor)
         payload.decodeSyncInt(decoderPriorityKey)?.let(::saveDecoderPriority)
         payload.decodeSyncBoolean(mapDV7ToHevcKey)?.let(::saveMapDV7ToHevc)

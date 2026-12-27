@@ -16,6 +16,7 @@ import com.nuvio.app.features.player.AudioLanguageOption
 import com.nuvio.app.features.player.AudioOutputChannels
 import com.nuvio.app.features.player.AvailableLanguageOptions
 import com.nuvio.app.features.player.IosAudioOutputMode
+import com.nuvio.app.features.player.ClearDialogueMode
 import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.SeriesAudioSubtitleMode
@@ -38,6 +39,7 @@ internal fun PlaybackAudioSettings(
     var showIosAudioOutputDialog by remember { mutableStateOf(false) }
     var showDownmixChannelsDialog by remember { mutableStateOf(false) }
     var showNightModeDialog by remember { mutableStateOf(false) }
+    var showClearDialogueDialog by remember { mutableStateOf(false) }
     var showAnimeModeDialog by remember { mutableStateOf(false) }
     var animeMode by remember { mutableStateOf(loadAnimeAudioSubtitleMode()) }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
@@ -101,6 +103,21 @@ internal fun PlaybackAudioSettings(
                         )
                     },
                     onClick = { showNightModeDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_clear_dialogue),
+                    description = stringResource(Res.string.settings_playback_clear_dialogue_description),
+                    enabled = !settings.externalPlayerEnabled,
+                    isTablet = isTablet,
+                    trailingContent = {
+                        Text(
+                            text = clearDialogueLabel(settings.clearDialogueMode),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.nuvio.colors.textSecondary,
+                        )
+                    },
+                    onClick = { showClearDialogueDialog = true },
                 )
                 if (!isIos) {
                     SettingsGroupDivider(isTablet = isTablet)
@@ -244,6 +261,27 @@ internal fun PlaybackAudioSettings(
         )
     }
 
+    if (showClearDialogueDialog) {
+        SettingsChoiceDialog(
+            title = stringResource(Res.string.settings_playback_clear_dialogue),
+            options = ClearDialogueMode.entries,
+            selected = settings.clearDialogueMode,
+            label = { clearDialogueLabel(it) },
+            description = {
+                when (it) {
+                    ClearDialogueMode.OFF -> null
+                    ClearDialogueMode.LIGHT -> stringResource(Res.string.settings_playback_clear_dialogue_light_desc)
+                    ClearDialogueMode.STRONG -> stringResource(Res.string.settings_playback_clear_dialogue_strong_desc)
+                }
+            },
+            onSelect = {
+                PlayerSettingsRepository.setClearDialogueMode(it)
+                showClearDialogueDialog = false
+            },
+            onDismiss = { showClearDialogueDialog = false },
+        )
+    }
+
     if (showPreferredAudioDialog) {
         val originalHint = stringResource(Res.string.settings_playback_option_original_hint)
         LanguageSelectionDialog(
@@ -303,6 +341,13 @@ internal fun PlaybackAudioSettings(
             onDismiss = { showIosAudioOutputDialog = false },
         )
     }
+}
+
+@Composable
+private fun clearDialogueLabel(mode: ClearDialogueMode): String = when (mode) {
+    ClearDialogueMode.OFF -> stringResource(Res.string.settings_playback_clear_dialogue_off)
+    ClearDialogueMode.LIGHT -> stringResource(Res.string.settings_playback_clear_dialogue_light)
+    ClearDialogueMode.STRONG -> stringResource(Res.string.settings_playback_clear_dialogue_strong)
 }
 
 @Composable

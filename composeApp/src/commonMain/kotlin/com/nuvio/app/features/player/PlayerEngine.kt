@@ -91,6 +91,8 @@ interface PlayerEngineController {
     fun setCenterMixLevelDb(db: Int) {}
     /** Lifts dialogue and quiet sounds by the [mode]'s level; [NightMode.OFF] leaves the audio as mixed. */
     fun setNightMode(mode: NightMode) {}
+    /** Presence EQ for speech intelligibility; [ClearDialogueMode.OFF] leaves the audio as mixed. */
+    fun setClearDialogueMode(mode: ClearDialogueMode) {}
     /** Applies the video-only color adjustment; the interface never changes. */
     fun setVideoColor(settings: VideoColorSettings) {}
     fun configureIosVideoOutput(settings: PlayerSettingsUiState) {}

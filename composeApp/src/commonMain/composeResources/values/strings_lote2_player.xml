@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_clear_dialogue">Clear Dialogue</string>
+    <string name="settings_playback_clear_dialogue_description">Presence EQ that makes speech easier to understand, without changing the dynamics like Night Mode.</string>
+    <string name="settings_playback_clear_dialogue_off">Off</string>
+    <string name="settings_playback_clear_dialogue_light">Light</string>
+    <string name="settings_playback_clear_dialogue_light_desc">Gentle presence lift (+3 dB) and less muddy bass</string>
+    <string name="settings_playback_clear_dialogue_strong">Strong</string>
+    <string name="settings_playback_clear_dialogue_strong_desc">Stronger presence lift (+6 dB) for hard-to-hear dialogue</string>
+    <string name="player_mpv_shader_preset_fsr">FSR (sharpness)</string>
+    <string name="player_mpv_shader_preset_vibrance">Vibrance</string>
+</resources>

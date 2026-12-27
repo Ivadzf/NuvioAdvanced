@@ -101,6 +101,7 @@ data class PlayerSettingsUiState(
     val maintainOriginalAudioOnDownmix: Boolean = true,
     val centerMixLevelDb: Int = 0,
     val nightMode: NightMode = NightMode.OFF,
+    val clearDialogueMode: ClearDialogueMode = ClearDialogueMode.OFF,
     val videoColor: VideoColorSettings = VideoColorSettings.Default,
     val decoderPriority: Int = 1,
     val mapDV7ToHevc: Boolean = false,
@@ -266,6 +267,7 @@ object PlayerSettingsRepository {
     private var maintainOriginalAudioOnDownmix = true
     private var centerMixLevelDb = 0
     private var nightMode = NightMode.OFF
+    private var clearDialogueMode = ClearDialogueMode.OFF
     private var videoColor = VideoColorSettings.Default
     private var decoderPriority = 1
     private var mapDV7ToHevc = false
@@ -407,6 +409,7 @@ object PlayerSettingsRepository {
         maintainOriginalAudioOnDownmix = true
         centerMixLevelDb = 0
         nightMode = NightMode.OFF
+        clearDialogueMode = ClearDialogueMode.OFF
         videoColor = VideoColorSettings.Default
         decoderPriority = 1
         mapDV7ToHevc = false
@@ -586,7 +589,7 @@ object PlayerSettingsRepository {
         androidAnimeSharpenMode = (PlayerSettingsStorage.loadAndroidAnimeSharpenMode() ?: AnimeSharpenModeQuality)
             .coerceIn(AnimeSharpenModePerformance, AnimeSharpenModeQuality)
         androidMpvShaderPreset = (PlayerSettingsStorage.loadAndroidMpvShaderPreset() ?: MpvShaderPresetOff)
-            .coerceIn(MpvShaderPresetOff, MpvShaderPresetSharpenDeband)
+            .coerceIn(MpvShaderPresetOff, MpvShaderPresetVibrance)
         animePresetIndex = PlayerSettingsStorage.loadAnimePresetIndex() ?: 0
         animeAllMedia = PlayerSettingsStorage.loadAnimeAllMedia() ?: false
         androidExoChaptersEnabled = PlayerSettingsStorage.loadAndroidExoChaptersEnabled() ?: false
@@ -601,6 +604,7 @@ object PlayerSettingsRepository {
         centerMixLevelDb = (PlayerSettingsStorage.loadCenterMixLevelDb() ?: 0)
             .coerceIn(CENTER_MIX_LEVEL_MIN_DB, CENTER_MIX_LEVEL_MAX_DB)
         nightMode = NightMode.fromSettingValue(PlayerSettingsStorage.loadNightMode())
+        clearDialogueMode = ClearDialogueMode.fromSettingValue(PlayerSettingsStorage.loadClearDialogueMode())
         videoColor = decodeVideoColor(PlayerSettingsStorage.loadVideoColor())
         decoderPriority = PlayerSettingsStorage.loadDecoderPriority() ?: 1
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
@@ -1198,7 +1202,7 @@ object PlayerSettingsRepository {
 
     fun setAndroidMpvShaderPreset(preset: Int) {
         ensureLoaded()
-        val coerced = preset.coerceIn(MpvShaderPresetOff, MpvShaderPresetSharpenDeband)
+        val coerced = preset.coerceIn(MpvShaderPresetOff, MpvShaderPresetVibrance)
         if (androidMpvShaderPreset == coerced) return
         androidMpvShaderPreset = coerced
         publish()
@@ -1302,6 +1306,14 @@ object PlayerSettingsRepository {
         nightMode = mode
         publish()
         PlayerSettingsStorage.saveNightMode(mode.settingValue)
+    }
+
+    fun setClearDialogueMode(mode: ClearDialogueMode) {
+        ensureLoaded()
+        if (clearDialogueMode == mode) return
+        clearDialogueMode = mode
+        publish()
+        PlayerSettingsStorage.saveClearDialogueMode(mode.settingValue)
     }
 
     fun setVideoColor(settings: VideoColorSettings) {
@@ -1921,6 +1933,7 @@ object PlayerSettingsRepository {
             maintainOriginalAudioOnDownmix = maintainOriginalAudioOnDownmix,
             centerMixLevelDb = centerMixLevelDb,
             nightMode = nightMode,
+            clearDialogueMode = clearDialogueMode,
             videoColor = videoColor,
             decoderPriority = decoderPriority,
             mapDV7ToHevc = mapDV7ToHevc,
@@ -2017,6 +2030,8 @@ const val MpvShaderPresetSharpen = 1
 const val MpvShaderPresetDeband = 2
 const val MpvShaderPresetUpscale = 3
 const val MpvShaderPresetSharpenDeband = 4
+const val MpvShaderPresetFsr = 5
+const val MpvShaderPresetVibrance = 6
 
 const val MinSeekPreviewMakers = 1
 const val MaxSeekPreviewMakers = 6

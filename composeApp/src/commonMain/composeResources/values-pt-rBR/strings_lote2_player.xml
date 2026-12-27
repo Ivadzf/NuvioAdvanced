@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_clear_dialogue">Diálogo claro</string>
+    <string name="settings_playback_clear_dialogue_description">EQ de presença que deixa a fala mais fácil de entender, sem mexer na dinâmica como o Modo noturno.</string>
+    <string name="settings_playback_clear_dialogue_off">Desligado</string>
+    <string name="settings_playback_clear_dialogue_light">Leve</string>
+    <string name="settings_playback_clear_dialogue_light_desc">Presença suave (+3 dB) e menos grave embolado</string>
+    <string name="settings_playback_clear_dialogue_strong">Forte</string>
+    <string name="settings_playback_clear_dialogue_strong_desc">Presença mais forte (+6 dB) pra diálogo difícil de ouvir</string>
+    <string name="player_mpv_shader_preset_fsr">FSR (nitidez)</string>
+    <string name="player_mpv_shader_preset_vibrance">Vibrance</string>
+</resources>

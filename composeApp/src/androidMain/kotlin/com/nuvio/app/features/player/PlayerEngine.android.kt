@@ -456,6 +456,7 @@ private fun ExoPlayerSurface(
     val centerMixLevelDb = remember { AtomicInteger(0) }
     // Starts at the saved level so the first audio of the session already has it.
     val nightMode = remember { AtomicReference(playerSettings.nightMode) }
+    val clearDialogueMode = remember { AtomicReference(playerSettings.clearDialogueMode) }
     // Cor do vídeo: lida pelo efeito a cada frame; começa no valor salvo do
     // perfil para o primeiro frame já sair ajustado.
     val videoColor = remember { AtomicReference(playerSettings.videoColor) }
@@ -810,6 +811,7 @@ private fun ExoPlayerSurface(
             audioDelayUsProvider = audioDelayUs::get,
             audioAmplificationDbProvider = audioAmplificationDb::get,
             nightModeProvider = nightMode::get,
+            clearDialogueModeProvider = clearDialogueMode::get,
             audioDownmix = audioDownmix,
             preferAppAudioDecoder = bluetoothOutput,
             centerMixLevelDbProvider = centerMixLevelDb::get,
@@ -2751,6 +2753,10 @@ private fun ExoPlayerSurface(
                     nightMode.set(mode)
                 }
 
+                override fun setClearDialogueMode(mode: ClearDialogueMode) {
+                    clearDialogueMode.set(mode)
+                }
+
                 override val supportsVideoColor: Boolean
                     get() = exoVideoEffects.colorBlockedReason == null
 
@@ -3233,6 +3239,14 @@ private fun LibmpvPlayerSurface(
             .map { it.nightMode }
             .distinctUntilChanged()
             .collect { view.applyNightMode(it) }
+    }
+
+    LaunchedEffect(playerViewRef) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        PlayerSettingsRepository.uiState
+            .map { it.clearDialogueMode }
+            .distinctUntilChanged()
+            .collect { view.applyClearDialogueMode(it) }
     }
 
     LaunchedEffect(playerViewRef) {
@@ -4554,6 +4568,21 @@ private class NuvioLibmpvView(
             InAppLogger.info("Player/NightMode", "libmpv night mode ${level.settingValue} af=$chain")
             if (enabled && chain?.contains(PlayerNightMode.MPV_FILTER_LABEL) != true) {
                 InAppLogger.warn("Player/NightMode", "libmpv did not keep the night mode filter; acompressor may be missing from its FFmpeg build")
+            }
+        }
+    }
+
+    fun applyClearDialogueMode(level: ClearDialogueMode) {
+        val enabled = level != ClearDialogueMode.OFF
+        executeMpv {
+            runCatching { mpv.command("af", "remove", PlayerClearDialogue.MPV_FILTER_LABEL) }
+            if (enabled) {
+                mpv.command("af", "add", PlayerClearDialogue.mpvFilter(level))
+            }
+            val chain = runCatching { mpv.getPropertyString("af") }.getOrNull()
+            InAppLogger.info("Player/ClearDialogue", "libmpv clear dialogue ${level.settingValue} af=$chain")
+            if (enabled && chain?.contains(PlayerClearDialogue.MPV_FILTER_LABEL) != true) {
+                InAppLogger.warn("Player/ClearDialogue", "libmpv did not keep the clear dialogue filter; equalizer may be missing from its FFmpeg build")
             }
         }
     }
@@ -6639,6 +6668,7 @@ private class SubtitleOffsetRenderersFactory(
     private val audioDelayUsProvider: () -> Long,
     private val audioAmplificationDbProvider: () -> Int,
     private val nightModeProvider: () -> NightMode,
+    private val clearDialogueModeProvider: () -> ClearDialogueMode,
     private val audioDownmix: FfmpegAudioDownmix?,
     private val preferAppAudioDecoder: Boolean,
     private val centerMixLevelDbProvider: () -> Int,
@@ -6665,6 +6695,7 @@ private class SubtitleOffsetRenderersFactory(
                 arrayOf(
                     GainAudioProcessor(audioAmplificationDbProvider),
                     NightModeAudioProcessor(nightModeProvider),
+                    ClearDialogueAudioProcessor(clearDialogueModeProvider),
                     volumeBoostAudioProcessor,
                 ),
             )

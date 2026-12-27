@@ -137,7 +137,13 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10100
+CURRENT_PROJECT_VERSION=10101
 MARKETING_VERSION=1.1.0
 // 10100: release v1.1.0 (2026-12-27, decisao do Davi): volta ao
 // esquema major*10000+minor*100+patch. Notas em RELEASE-1.1.0.md.
+// 10101: lote 2 player miudezas (2026-12-27): Clear Dialogue por perfil
+// (EQ de presenca, desligado por padrao, Exo+libmpv) e presets de shader
+// FSR (nitidez adaptativa estilo RCAS) e Vibrance no Libmpv, ideia dos
+// presets do MKCinema (GPL, credito em NOTICE.md). Night Mode, Still
+// Watching, filtros cached/HDR/Atmos/remux/CAM e AniSkip/pos-creditos ja
+// existiam completos, nada duplicado. MARKETING_VERSION fica 1.1.0.

@@ -39,6 +39,8 @@ import nuvio.composeapp.generated.resources.player_anime4k_status_inactive
 import nuvio.composeapp.generated.resources.player_anime4k_status_off
 import nuvio.composeapp.generated.resources.player_anime4k_title
 import nuvio.composeapp.generated.resources.player_mpv_shader_preset_deband
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_fsr
+import nuvio.composeapp.generated.resources.player_mpv_shader_preset_vibrance
 import nuvio.composeapp.generated.resources.player_mpv_shader_preset_desc
 import nuvio.composeapp.generated.resources.player_mpv_shader_preset_off
 import nuvio.composeapp.generated.resources.player_mpv_shader_preset_sharpen
@@ -170,6 +172,8 @@ internal fun AnimeEnhancementPanel(
                             MpvShaderPresetDeband to Res.string.player_mpv_shader_preset_deband,
                             MpvShaderPresetSharpenDeband to Res.string.player_mpv_shader_preset_sharpen_deband,
                             MpvShaderPresetUpscale to Res.string.player_mpv_shader_preset_upscale,
+                            MpvShaderPresetFsr to Res.string.player_mpv_shader_preset_fsr,
+                            MpvShaderPresetVibrance to Res.string.player_mpv_shader_preset_vibrance,
                         ).forEach { (preset, label) ->
                             FilterChip(
                                 selected = settings.androidMpvShaderPreset == preset,
