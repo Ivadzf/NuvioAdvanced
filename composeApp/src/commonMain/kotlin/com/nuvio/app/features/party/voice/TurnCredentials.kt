@@ -26,36 +26,37 @@ import kotlinx.serialization.json.put
 import kotlin.time.Clock
 
 /**
- * Relay TURN opcional da voz da sessão (fase 3, opção B do desenho
- * 2026-12-27): nada embutido no APK. O usuário cola a URL base do
- * Worker dele (por perfil, como o TorrServer); o app pede uma
- * credencial curta a esse Worker mandando o JWT do Supabase do
- * usuário logado, e o Worker (fora do app) valida o JWT e minta a
- * credencial no Cloudflare Realtime TURN.
+ * Relay TURN da voz da sessão: por padrão o relay do Advanced
+ * (coturn na VPS do projeto, decisão do Davi 2026-12-27), sem
+ * ninguém configurar nada; quem quiser cola a URL de um relay
+ * próprio por perfil, ou desliga o relay (STUN-only). O app pede
+ * uma credencial curta ao serviço de credencial mandando o JWT do
+ * Supabase do usuário logado; o serviço valida o JWT (só logado) e
+ * minta a credencial efêmera do coturn, que tem limites anti-abuso.
  *
- * Contrato esperado do Worker:
+ * Contrato esperado do serviço de credencial:
  * - POST {base}/v1/turn-credentials (se a URL colada já terminar
  *   nesse caminho, ele não é duplicado)
  * - Headers: Authorization: Bearer <JWT Supabase>,
  *   Accept: application/json, Content-Type: application/json
  * - Corpo: {"partyId":"...","memberId":"..."} (campos omitidos
- *   quando não há sessão; o Worker decide se exige participação)
+ *   quando não há sessão; o serviço decide se exige participação)
  * - Resposta 200: {"iceServers":[{"urls":["turn:...","turns:..."],
  *   "username":"...","credential":"..."}], "expiresInSeconds":3600}
  *   Também aceita o formato nativo do Cloudflare (iceServers como
  *   objeto único, urls como string) e "ttl"/"expiresAt" no lugar de
  *   "expiresInSeconds".
  * - Sem redirect: o cliente HTTP do app não segue redirect, então o
- *   Worker tem que responder direto no caminho acima.
+ *   serviço tem que responder direto no caminho acima.
  *
- * Sem URL, sem sessão, com timeout ou qualquer falha: a voz entra
+ * Relay desligado, sem sessão, com timeout ou qualquer falha: a voz entra
  * só com STUN, como na fase 1. Credencial, token e URL nunca vão
  * para log — este arquivo nem tem logger, e os erros carregam só o
  * tipo e o código HTTP.
  */
 
 internal enum class TurnFetchStatus {
-    /** Nenhuma URL configurada neste perfil: STUN-only, sem erro. */
+    /** Relay desligado neste perfil: STUN-only, sem erro. */
     NotConfigured,
 
     /** URL salva neste perfil, ainda sem teste nesta sessão. */
@@ -64,16 +65,16 @@ internal enum class TurnFetchStatus {
     /** Credencial curta recebida, com pelo menos um servidor TURN. */
     Ready,
 
-    /** URL colada não é utilizável (exige https; http só em loopback). */
+    /** URL própria colada não é utilizável (exige https; http só em loopback). */
     InvalidUrl,
 
     /** Sem JWT do Supabase (deslogado/anônimo): não há o que mandar. */
     NoSession,
 
-    /** Worker recusou o JWT (401/403). */
+    /** Serviço recusou o JWT (401/403). */
     AuthRejected,
 
-    /** Worker respondeu outro código HTTP (ver httpCode). */
+    /** Serviço respondeu outro código HTTP (ver httpCode). */
     HttpError,
 
     /** Timeout ou falha de rede. */
@@ -101,20 +102,57 @@ internal expect object TurnSettingsStorage {
 }
 
 /**
- * URL base do Worker, por perfil (chave escopada no storage, como
- * narração/TorrServer): cada perfil cola a sua, nada vem embutido e
- * trocar de perfil não vaza a URL do outro.
+ * Relay padrão do Advanced (coturn na VPS do projeto): vale pra
+ * todo perfil sem URL própria salva. Só a URL do serviço de
+ * credencial vem embutida — credencial nenhuma: ela é curta,
+ * pedida com o JWT do usuário logado e limitada no coturn.
+ */
+internal const val DEFAULT_TURN_ENDPOINT_URL =
+    "https://turn.79-182-27-188.sslip.io"
+
+/** Valor salvo quando o usuário desliga o relay de propósito. */
+private const val TURN_DISABLED_VALUE = "off"
+
+/**
+ * URL efetiva do relay, por perfil (chave escopada no storage):
+ * sem nada salvo (ou apagado) vale o padrão do Advanced; URL
+ * própria salva manda; "off" é STUN-only explícito. Trocar de
+ * perfil não vaza a escolha do outro.
  */
 internal object TurnSettingsRepository {
-    private val _endpointUrl = MutableStateFlow("")
+    private val _endpointUrl = MutableStateFlow(DEFAULT_TURN_ENDPOINT_URL)
     val endpointUrl: StateFlow<String> = _endpointUrl.asStateFlow()
 
+    private val _relayDisabled = MutableStateFlow(false)
+    val relayDisabled: StateFlow<Boolean> = _relayDisabled.asStateFlow()
+
     private var hasLoaded = false
+
+    /** URL própria lembrada ao desligar, pra religar sem perder. */
+    private var lastCustomUrl: String? = null
 
     fun ensureLoaded() {
         if (hasLoaded) return
         hasLoaded = true
-        _endpointUrl.value = TurnSettingsStorage.loadUrl().orEmpty()
+        applyStored(TurnSettingsStorage.loadUrl())
+    }
+
+    private fun applyStored(stored: String?) {
+        when {
+            stored.isNullOrBlank() -> {
+                _relayDisabled.value = false
+                _endpointUrl.value = DEFAULT_TURN_ENDPOINT_URL
+            }
+            stored == TURN_DISABLED_VALUE -> {
+                _relayDisabled.value = true
+                _endpointUrl.value = ""
+            }
+            else -> {
+                _relayDisabled.value = false
+                _endpointUrl.value = stored
+                lastCustomUrl = stored
+            }
+        }
     }
 
     fun current(): String {
@@ -123,31 +161,66 @@ internal object TurnSettingsRepository {
     }
 
     /**
-     * Salva a URL colada (normalizada). Em branco limpa a configuração
-     * (volta ao STUN-only). Devolve false sem salvar se for inválida.
+     * Salva a URL própria colada (normalizada). Em branco volta ao
+     * relay padrão do Advanced. Devolve false sem salvar se for
+     * inválida.
      */
     fun update(rawUrl: String): Boolean {
         ensureLoaded()
         if (rawUrl.isBlank()) {
-            if (_endpointUrl.value.isNotEmpty()) {
-                _endpointUrl.value = ""
+            lastCustomUrl = null
+            if (_relayDisabled.value ||
+                _endpointUrl.value != DEFAULT_TURN_ENDPOINT_URL
+            ) {
+                _relayDisabled.value = false
+                _endpointUrl.value = DEFAULT_TURN_ENDPOINT_URL
                 TurnSettingsStorage.saveUrl("")
                 TurnCredentialsClient.clearCache()
             }
             return true
         }
         val normalized = normalizeTurnEndpointUrl(rawUrl) ?: return false
-        if (normalized != _endpointUrl.value) {
+        lastCustomUrl =
+            if (normalized == DEFAULT_TURN_ENDPOINT_URL) null else normalized
+        if (normalized != _endpointUrl.value || _relayDisabled.value) {
+            _relayDisabled.value = false
             _endpointUrl.value = normalized
-            TurnSettingsStorage.saveUrl(normalized)
+            // URL igual ao padrão não precisa ficar salva: apagar
+            // depois continua voltando pro mesmo lugar.
+            TurnSettingsStorage.saveUrl(
+                if (normalized == DEFAULT_TURN_ENDPOINT_URL) "" else normalized,
+            )
             TurnCredentialsClient.clearCache()
         }
         return true
     }
 
+    /** Liga/desliga o relay; desligado é STUN-only explícito. */
+    fun setRelayDisabled(disabled: Boolean) {
+        ensureLoaded()
+        if (disabled == _relayDisabled.value) return
+        _relayDisabled.value = disabled
+        if (disabled) {
+            if (_endpointUrl.value != DEFAULT_TURN_ENDPOINT_URL &&
+                _endpointUrl.value.isNotBlank()
+            ) {
+                lastCustomUrl = _endpointUrl.value
+            }
+            _endpointUrl.value = ""
+            TurnSettingsStorage.saveUrl(TURN_DISABLED_VALUE)
+        } else {
+            val restored = lastCustomUrl ?: DEFAULT_TURN_ENDPOINT_URL
+            _endpointUrl.value = restored
+            TurnSettingsStorage.saveUrl(lastCustomUrl.orEmpty())
+        }
+        TurnCredentialsClient.clearCache()
+    }
+
     fun onProfileChanged() {
         hasLoaded = false
-        _endpointUrl.value = ""
+        lastCustomUrl = null
+        _relayDisabled.value = false
+        _endpointUrl.value = DEFAULT_TURN_ENDPOINT_URL
         TurnCredentialsClient.clearCache()
         ensureLoaded()
     }
@@ -156,7 +229,7 @@ internal object TurnSettingsRepository {
 /**
  * Normaliza a URL base colada; null quando não é utilizável. Exige
  * https (o JWT do usuário viaja nela); http só em loopback, p/ teste
- * local do Worker. Sem usuário:senha, query ou fragmento: segredo em
+ * local do serviço. Sem usuário:senha, query ou fragmento: segredo em
  * URL não entra nem fica salvo.
  */
 internal fun normalizeTurnEndpointUrl(raw: String): String? {
@@ -200,7 +273,7 @@ private fun isLoopbackHost(host: String): Boolean {
         normalized.startsWith("127.")
 }
 
-/** Caminho do minting no Worker; não duplica se já vier na URL colada. */
+/** Caminho do minting; não duplica se já vier na URL colada. */
 internal const val TURN_CREDENTIALS_PATH = "/v1/turn-credentials"
 
 internal fun turnCredentialsEndpoint(normalizedBaseUrl: String): String =
@@ -213,7 +286,7 @@ internal fun turnCredentialsEndpoint(normalizedBaseUrl: String): String =
 private val turnJson = Json { ignoreUnknownKeys = true }
 
 /**
- * Lê a resposta do Worker (contrato no topo do arquivo). Devolve o
+ * Lê a resposta do serviço (contrato no topo do arquivo). Devolve o
  * resultado já classificado; nunca lança e nunca inclui credencial
  * em mensagem de erro.
  */
@@ -302,7 +375,7 @@ private const val MAX_ICE_URL_LENGTH = 512
 private const val MAX_TTL_SECONDS = 86_400L
 
 /**
- * Pede a credencial curta ao Worker configurado. Cache só em memória
+ * Pede a credencial curta ao relay efetivo (padrão ou próprio). Cache só em memória
  * e só até perto do vencimento (testar e logo entrar na voz reusa;
  * nada de credencial em disco). Qualquer falha devolve o motivo
  * classificado e lista vazia: quem chama entra só com STUN.
@@ -393,7 +466,7 @@ internal object TurnCredentialsClient {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            // Sem logar a exceção: ela pode carregar a URL do Worker.
+            // Sem logar a exceção: ela pode carregar a URL do relay.
             return TurnFetchResult(TurnFetchStatus.Unreachable)
         } finally {
             client.close()

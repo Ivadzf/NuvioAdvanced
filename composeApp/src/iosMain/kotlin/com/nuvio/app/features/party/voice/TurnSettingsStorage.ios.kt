@@ -4,7 +4,7 @@ import com.nuvio.app.core.storage.ProfileScopedKey
 import platform.Foundation.NSUserDefaults
 
 /**
- * URL base do Worker de TURN, por perfil. A voz no iOS segue
+ * URL do relay TURN próprio (vazio = padrão do Advanced, "off" = desligado), por perfil. A voz no iOS segue
  * indisponível na fase 1, mas a configuração já fica guardada do
  * mesmo jeito que no Android.
  */

@@ -200,7 +200,7 @@ internal object PartyVoiceController {
         }
     }
 
-    /** Salva a URL do Worker neste perfil; false se inválida. */
+    /** Salva a URL própria do relay neste perfil; false se inválida. */
     fun saveTurnUrl(rawUrl: String): Boolean {
         val saved = TurnSettingsRepository.update(rawUrl)
         if (saved) {
@@ -215,7 +215,19 @@ internal object PartyVoiceController {
         return saved
     }
 
-    /** Testa o Worker salvo pedindo uma credencial (sem entrar na voz). */
+    /** Desliga/liga o relay neste perfil (desligado = só direta). */
+    fun setTurnRelayDisabled(disabled: Boolean) {
+        TurnSettingsRepository.setRelayDisabled(disabled)
+        _state.update {
+            it.copy(
+                turnStatus = configuredTurnStatus(),
+                turnHttpCode = null,
+                turnExpiresInSeconds = null,
+            )
+        }
+    }
+
+    /** Testa o relay efetivo pedindo uma credencial (sem entrar na voz). */
     fun testTurn() {
         if (_state.value.turnTesting) return
         val party = PartyRepository.state.value.party

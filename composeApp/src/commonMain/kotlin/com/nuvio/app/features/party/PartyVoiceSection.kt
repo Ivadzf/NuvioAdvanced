@@ -84,6 +84,8 @@ import nuvio.composeapp.generated.resources.party_voice_ptt_mode
 import nuvio.composeapp.generated.resources.party_voice_ptt_mode_description
 import nuvio.composeapp.generated.resources.party_voice_title
 import nuvio.composeapp.generated.resources.party_voice_turn_description
+import nuvio.composeapp.generated.resources.party_voice_turn_disabled_description
+import nuvio.composeapp.generated.resources.party_voice_turn_enabled
 import nuvio.composeapp.generated.resources.party_voice_turn_save
 import nuvio.composeapp.generated.resources.party_voice_turn_status_auth_rejected
 import nuvio.composeapp.generated.resources.party_voice_turn_status_bad_response
@@ -481,9 +483,10 @@ private fun SpeakingDot(speaking: Boolean) {
 }
 
 /**
- * Relay TURN opcional: colar a URL base do Worker (por perfil),
- * salvar e testar. Sem URL ou com falha, a voz entra só com STUN;
- * o status diz o motivo, nunca em silêncio.
+ * Relay TURN: por padrão o relay do Advanced, já pré-preenchido;
+ * dá pra trocar por um próprio (por perfil) ou desligar (só
+ * conexão direta). Apagar a URL volta ao padrão. Com falha, a voz
+ * entra só com STUN e o status diz o motivo, nunca em silêncio.
  */
 @Composable
 private fun PartyVoiceTurnBlock() {
@@ -492,6 +495,9 @@ private fun PartyVoiceTurnBlock() {
     val savedUrl by remember {
         TurnSettingsRepository.ensureLoaded()
         TurnSettingsRepository.endpointUrl
+    }.collectAsStateWithLifecycle()
+    val relayDisabled by remember {
+        TurnSettingsRepository.relayDisabled
     }.collectAsStateWithLifecycle()
     var draft by remember(savedUrl) { mutableStateOf(savedUrl) }
     var invalidUrl by remember { mutableStateOf(false) }
@@ -506,6 +512,18 @@ private fun PartyVoiceTurnBlock() {
             color = tokens.colors.textPrimary,
         )
         PartyNote(stringResource(Res.string.party_voice_turn_description))
+        SettingsSwitchRow(
+            title = stringResource(Res.string.party_voice_turn_enabled),
+            description = stringResource(
+                Res.string.party_voice_turn_disabled_description,
+            ),
+            checked = !relayDisabled,
+            isTablet = false,
+            horizontalPadding = 0.dp,
+            onCheckedChange = { enabled ->
+                PartyVoiceController.setTurnRelayDisabled(!enabled)
+            },
+        )
         OutlinedTextField(
             value = draft,
             onValueChange = { value ->
@@ -514,7 +532,7 @@ private fun PartyVoiceTurnBlock() {
             },
             label = { Text(stringResource(Res.string.party_voice_turn_url_label)) },
             singleLine = true,
-            enabled = !voice.turnTesting,
+            enabled = !voice.turnTesting && !relayDisabled,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -523,7 +541,7 @@ private fun PartyVoiceTurnBlock() {
                 onClick = {
                     invalidUrl = !PartyVoiceController.saveTurnUrl(draft)
                 },
-                enabled = !voice.turnTesting,
+                enabled = !voice.turnTesting && !relayDisabled,
                 modifier = Modifier.weight(1f),
             )
             DialogButton(
@@ -544,7 +562,7 @@ private fun PartyVoiceTurnBlock() {
                 },
                 style = DialogButtonStyle.Primary,
                 loading = voice.turnTesting,
-                enabled = !voice.turnTesting,
+                enabled = !voice.turnTesting && !relayDisabled,
                 modifier = Modifier.weight(1f),
             )
         }

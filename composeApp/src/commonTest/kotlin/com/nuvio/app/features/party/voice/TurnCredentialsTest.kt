@@ -9,6 +9,18 @@ import kotlin.test.assertTrue
 class TurnCredentialsTest {
 
     @Test
+    fun defaultRelayIsTheAdvancedVps() {
+        assertEquals(
+            "https://turn.79-182-27-188.sslip.io",
+            DEFAULT_TURN_ENDPOINT_URL,
+        )
+        assertEquals(
+            DEFAULT_TURN_ENDPOINT_URL,
+            normalizeTurnEndpointUrl(DEFAULT_TURN_ENDPOINT_URL),
+        )
+    }
+
+    @Test
     fun normalizeRequiresHttpsExceptLoopback() {
         assertEquals(
             "https://turn.example.workers.dev",

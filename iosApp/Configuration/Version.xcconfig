@@ -126,5 +126,9 @@
 // nome; release renomeava e initialize morria) e o catch era so
 // Exception, entao o Error escapava e crashava. Keep + catch Throwable
 // virando aviso JoinFailed com stack redigido no log. 1.0.1 mantido.
-CURRENT_PROJECT_VERSION=10035
+// 10036: relay TURN padrao pra todos (decisao do Davi 2026-12-27):
+// URL do coturn na VPS pre-preenchida sem nada salvo, relay proprio
+// salvo manda, apagar volta ao padrao, desligar explicito e STUN-only.
+// Texto do painel sem Worker. 1.0.1 mantido.
+CURRENT_PROJECT_VERSION=10036
 MARKETING_VERSION=1.0.1

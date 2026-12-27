@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import com.nuvio.app.core.storage.ProfileScopedKey
 
 /**
- * URL base do Worker de TURN, por perfil. Só a URL fica salva —
+ * URL do relay TURN próprio (vazio = padrão do Advanced, "off" = desligado), por perfil. Só a URL fica salva —
  * credencial TURN nunca vai para disco (cache em memória com TTL).
  */
 internal actual object TurnSettingsStorage {
