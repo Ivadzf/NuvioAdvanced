@@ -225,7 +225,7 @@ internal fun LiveTvSourceSelectorButton(
     }
 
     if (isSheetVisible) {
-        val dismiss = {
+        val dismiss: () -> Unit = {
             coroutineScope.launch {
                 dismissNuvioBottomSheet(
                     sheetState = sheetState,
