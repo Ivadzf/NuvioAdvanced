@@ -6,6 +6,7 @@ import com.nuvio.app.core.network.readBoundedResponseBody
 import io.github.jan.supabase.auth.auth
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
