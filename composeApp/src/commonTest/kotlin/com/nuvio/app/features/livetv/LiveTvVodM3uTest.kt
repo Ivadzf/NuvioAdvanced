@@ -56,6 +56,60 @@ class LiveTvVodM3uTest {
     }
 
     @Test
+    fun seriesAfterManyMoviesAreNotCutByMovieBudget() {
+        // Regressao: lista real vem com dezenas de milhares de filmes
+        // primeiro e as series depois; teto unico em ordem de arquivo
+        // cortava antes da primeira serie (Sob demanda so com filmes).
+        // O teto e por tipo: filme alem do orcamento nao consome o
+        // orcamento de series/episodios, e vice-versa.
+        val bigPayload = buildString {
+            appendLine("#EXTM3U")
+            repeat(5) { index ->
+                appendLine(
+                    "#EXTINF:-1 group-title=\"FILMES | Drama\",Filme $index",
+                )
+                appendLine("https://cdn.example/movie/$index.mp4")
+            }
+            appendLine(
+                "#EXTINF:-1 tvg-name=\"Minha Série S01E01\" " +
+                    "group-title=\"SÉRIES | NETFLIX\",Minha Série S01E01",
+            )
+            appendLine("https://cdn.example/series/1.mp4")
+            appendLine(
+                "#EXTINF:-1 tvg-name=\"Minha Série S01E02\" " +
+                    "group-title=\"SÉRIES | NETFLIX\",Minha Série S01E02",
+            )
+            appendLine("https://cdn.example/series/2.mp4")
+            appendLine(
+                "#EXTINF:-1 group-title=\"SÉRIES | NETFLIX\",Outra Série S01E01",
+            )
+            appendLine("https://cdn.example/series/3.mp4")
+        }
+
+        val catalog = parseLiveTvVodM3u(
+            bigPayload,
+            sourceId = "vod:test",
+            sourceName = "Minha lista",
+            maxMovies = 3,
+            maxSeries = 1,
+            maxEpisodes = 10,
+        )
+
+        assertEquals(3, catalog.movies.items.size)
+        assertEquals(listOf("FILMES | Drama"), catalog.movies.categories.map { it.name })
+        // Serie que vem depois dos filmes entra com os episodios;
+        // serie nova alem do teto de series fica fora.
+        assertEquals(1, catalog.series.items.size)
+        val minha = catalog.series.items.single()
+        assertEquals("Minha Série", minha.name)
+        assertEquals(listOf("SÉRIES | NETFLIX"), catalog.series.categories.map { it.name })
+        assertEquals(
+            listOf(1, 2),
+            catalog.episodesBySeriesId[minha.id].orEmpty().map { it.episodeNumber },
+        )
+    }
+
+    @Test
     fun invalidAndEmptyListsAreClearErrors() {
         val invalid = assertFailsWith<LiveTvVodException> {
             parseLiveTvVodM3u("<html><body>erro</body></html>", "vod:x", "Lista")

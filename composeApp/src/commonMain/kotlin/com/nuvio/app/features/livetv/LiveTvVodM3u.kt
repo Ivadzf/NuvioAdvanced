@@ -9,10 +9,17 @@ package com.nuvio.app.features.livetv
  * nada é inventado a partir do nome.
  */
 
-// Teto de entradas lidas: lista gigante não trava a tela nem a memória.
-// Acima disso o restante é ignorado (a busca/categoria continua valendo
-// p/ o que entrou).
-internal const val LIVE_TV_VOD_M3U_MAX_ENTRIES = 30_000
+// Tetos por tipo, aplicados na classificação e não na ordem do
+// arquivo: lista gigante não trava a tela nem a memória, mas um tipo
+// não pode consumir o orçamento do outro. Lista real de filmes+séries
+// costuma vir com dezenas de milhares de filmes primeiro e as séries
+// depois — um teto único em ordem de arquivo cortava antes da
+// primeira série e o Sob demanda mostrava só filmes. Acima do teto
+// daquele tipo o restante dele é ignorado (busca/categoria continuam
+// valendo p/ o que entrou).
+internal const val LIVE_TV_VOD_M3U_MAX_MOVIES = 100_000
+internal const val LIVE_TV_VOD_M3U_MAX_SERIES = 50_000
+internal const val LIVE_TV_VOD_M3U_MAX_EPISODES = 500_000
 
 internal data class LiveTvVodM3uCatalog(
     val movies: LiveTvVodCatalog,
@@ -35,6 +42,9 @@ internal fun parseLiveTvVodM3u(
     payload: String,
     sourceId: String,
     sourceName: String,
+    maxMovies: Int = LIVE_TV_VOD_M3U_MAX_MOVIES,
+    maxSeries: Int = LIVE_TV_VOD_M3U_MAX_SERIES,
+    maxEpisodes: Int = LIVE_TV_VOD_M3U_MAX_EPISODES,
 ): LiveTvVodM3uCatalog {
     val trimmed = payload.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     val looksLikeM3u = trimmed.startsWith("#EXTM3U", ignoreCase = true) ||
@@ -42,12 +52,14 @@ internal fun parseLiveTvVodM3u(
     if (!looksLikeM3u) {
         throw LiveTvVodException(LiveTvVodError.InvalidList, sourceName)
     }
+    // Sem corte aqui: o parser base já leu a lista inteira, então
+    // cortar em ordem de arquivo não economiza a leitura — só some
+    // com o tipo que vem depois na lista. O teto é por tipo, abaixo.
     val entries = parseM3uPlaylist(payload)
         .filter { entry ->
             entry.streamUrl.startsWith("http://", ignoreCase = true) ||
                 entry.streamUrl.startsWith("https://", ignoreCase = true)
         }
-        .take(LIVE_TV_VOD_M3U_MAX_ENTRIES)
     if (entries.isEmpty()) {
         throw LiveTvVodException(LiveTvVodError.EmptyCatalog, sourceName)
     }
@@ -55,8 +67,16 @@ internal fun parseLiveTvVodM3u(
     val movies = mutableListOf<LiveTvVodItem>()
     val seriesByKey = linkedMapOf<String, LiveTvVodItem>()
     val episodesBySeriesId = linkedMapOf<String, MutableList<LiveTvVodEpisode>>()
+    var episodeCount = 0
 
-    entries.forEach { entry ->
+    for (entry in entries) {
+        // Todos os orçamentos cheios: nada mais entra, para de varrer.
+        if (movies.size >= maxMovies &&
+            seriesByKey.size >= maxSeries &&
+            episodeCount >= maxEpisodes
+        ) {
+            break
+        }
         val categoryName = entry.group?.trim()?.takeIf(String::isNotBlank)
         val categoryId = categoryName?.let { name -> "$sourceId:cat:${name.lowercase()}" }
         // SxxExx no nome exibido ou no tvg-name (lista real mistura).
@@ -65,6 +85,7 @@ internal fun parseLiveTvVodM3u(
         val seriesTitle = episodeMatch?.groupValues?.get(1)?.let(::cleanVodTitle)
             ?.takeIf(String::isNotBlank)
         if (episodeMatch == null || seriesTitle == null) {
+            if (movies.size >= maxMovies) continue
             val (title, year) = splitVodYear(cleanVodTitle(entry.name))
             movies += LiveTvVodItem(
                 id = "$sourceId:movie:${entry.streamUrl.hashCode().toUInt().toString(16)}",
@@ -78,46 +99,60 @@ internal fun parseLiveTvVodM3u(
                 sourceId = sourceId,
                 sourceName = sourceName,
                 streamUrl = entry.streamUrl,
-                headers = entry.headers,
+                headers = entry.headers.ifEmpty { emptyMap() },
             )
         } else {
+            if (episodeCount >= maxEpisodes) continue
             val season = episodeMatch.groupValues[2].toIntOrNull() ?: 1
             val episodeNumber = episodeMatch.groupValues[3].toIntOrNull() ?: 0
             val episodeTitle = cleanVodTitle(episodeMatch.groupValues[4])
             val (title, year) = splitVodYear(seriesTitle)
             val seriesKey = "$sourceId:series:${title.lowercase()}"
             val existing = seriesByKey[seriesKey]
-            if (existing == null) {
-                seriesByKey[seriesKey] = LiveTvVodItem(
-                    id = seriesKey,
-                    remoteId = seriesKey,
-                    kind = LiveTvVodKind.Series,
-                    name = title,
-                    posterUrl = entry.logoUrl,
-                    categoryId = categoryId,
-                    year = year,
-                    sourceId = sourceId,
-                    sourceName = sourceName,
-                )
-            }
+            // Série nova além do teto não entra; episódio de série que
+            // já entrou continua entrando até o teto de episódios.
+            if (existing == null && seriesByKey.size >= maxSeries) continue
+            val seriesItem = existing ?: LiveTvVodItem(
+                id = seriesKey,
+                remoteId = seriesKey,
+                kind = LiveTvVodKind.Series,
+                name = title,
+                posterUrl = entry.logoUrl,
+                categoryId = categoryId,
+                year = year,
+                sourceId = sourceId,
+                sourceName = sourceName,
+            ).also { created -> seriesByKey[seriesKey] = created }
             val episodes = episodesBySeriesId.getOrPut(seriesKey) { mutableListOf() }
             val duplicate = episodes.any { episode ->
                 episode.season == season && episode.episodeNumber == episodeNumber &&
                     episode.streamUrl == entry.streamUrl
             }
             if (!duplicate) {
+                episodeCount += 1
                 episodes += LiveTvVodEpisode(
                     id = "$seriesKey:s${season}e$episodeNumber:${entry.streamUrl.hashCode().toUInt().toString(16)}",
                     season = season,
                     episodeNumber = episodeNumber,
                     title = episodeTitle.ifBlank { "S${season}E$episodeNumber" },
-                    imageUrl = entry.logoUrl,
+                    // Logo repetido em todo episódio da série: reaproveita
+                    // a mesma String do item em vez de guardar centenas
+                    // de cópias iguais (novela com 1.000+ episódios).
+                    imageUrl = if (entry.logoUrl == seriesItem.posterUrl) {
+                        seriesItem.posterUrl
+                    } else {
+                        entry.logoUrl
+                    },
                     streamUrl = entry.streamUrl,
                     extension = vodExtensionOf(entry.streamUrl) ?: entry.streamType ?: "mp4",
-                    headers = entry.headers,
+                    headers = entry.headers.ifEmpty { emptyMap() },
                 )
             }
         }
+    }
+
+    if (movies.isEmpty() && seriesByKey.isEmpty()) {
+        throw LiveTvVodException(LiveTvVodError.EmptyCatalog, sourceName)
     }
 
     val series = seriesByKey.values.toList()
