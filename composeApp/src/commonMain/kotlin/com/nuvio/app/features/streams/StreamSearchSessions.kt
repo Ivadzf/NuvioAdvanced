@@ -15,6 +15,8 @@ import com.nuvio.app.features.usenet.UsenetStreamSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -79,11 +81,12 @@ internal class StreamSearchTargets(
 /**
  * Keeps source searches alive independently of the screens that show them, so the stream screen,
  * the player's sources panel and the next-episode search share one search per title and episode.
- * A search in progress is joined, and a finished one is reused for a short time. Results are
- * memory-only because addon links may expire.
+ * A search in progress is joined instead of starting another round on the addons, and a finished
+ * one is reused for a short time (see [streamSearchReuseTtlMs]: an empty result caused by an
+ * error or timeout is never kept as "no sources"). Results are memory-only because addon links
+ * may expire.
  */
 internal object StreamSearchSessions {
-    private const val COMPLETED_TTL_MS = 15 * 60 * 1_000L
     private const val MAX_SESSIONS = 12
 
     private val log = Logger.withTag("StreamSearchSessions")
@@ -100,6 +103,7 @@ internal object StreamSearchSessions {
         val progress = MutableStateFlow(Progress())
         var job: Job? = null
         var completedAtMs: Long? = null
+        var completedTtlMs: Long = STREAM_SEARCH_COMPLETED_TTL_MS
         var invalidated = false
         var pluginsSkipped = false
 
@@ -223,14 +227,17 @@ internal object StreamSearchSessions {
         if (session.invalidated) return
         mutex.withLock {
             if (sessions[key] !== session) return@withLock
-            val hasResults = session.progress.value.completions.any { completion ->
-                when (completion) {
-                    is StreamLoadCompletion.Addon -> completion.group.streams.isNotEmpty()
-                    is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
-                }
+            val reuseTtlMs = streamSearchReuseTtlMs(
+                completions = session.progress.value.completions,
+                pluginsSkipped = session.pluginsSkipped,
+                abandoned = session.abandoned,
+            )
+            if (reuseTtlMs != null) {
+                session.completedAtMs = epochMs()
+                session.completedTtlMs = reuseTtlMs
+            } else {
+                sessions.remove(key)
             }
-            val reusable = hasResults && !session.pluginsSkipped && !session.abandoned
-            if (reusable) session.completedAtMs = epochMs() else sessions.remove(key)
         }
     }
 
@@ -240,7 +247,7 @@ internal object StreamSearchSessions {
         while (iterator.hasNext()) {
             val session = iterator.next().value
             val completedAt = session.completedAtMs ?: continue
-            if (now - completedAt >= COMPLETED_TTL_MS) {
+            if (now - completedAt >= session.completedTtlMs) {
                 iterator.remove()
                 session.cancel()
             }
@@ -430,4 +437,94 @@ internal fun StreamsUiState.withoutPendingGroups(): StreamsUiState {
         isAnyLoading = false,
         emptyStateReason = settled.toEmptyStateReason(anyLoading = false),
     )
+}
+
+/** How long a clean, finished source search is reused instead of querying the addons again. */
+internal const val STREAM_SEARCH_COMPLETED_TTL_MS = 15 * 60 * 1_000L
+
+/**
+ * Short reuse for a search that answered but may be missing something: a genuinely empty
+ * result (every source answered, none had the title) or a partial one (some sources, another
+ * errored or timed out). Long enough to not hammer the addons on every screen entry, short
+ * enough that a source that was only slow comes back on its own.
+ */
+internal const val STREAM_SEARCH_SHORT_TTL_MS = 2 * 60 * 1_000L
+
+/**
+ * How long a finished search may be reused, or null when it must not be kept at all.
+ * An empty result caused by an error or timeout is never kept: the next request searches
+ * again instead of showing a cached "no sources". A search whose plugins were skipped, or
+ * that nobody was waiting for anymore, is likewise dropped.
+ */
+internal fun streamSearchReuseTtlMs(
+    completions: List<StreamLoadCompletion>,
+    pluginsSkipped: Boolean,
+    abandoned: Boolean,
+): Long? {
+    if (pluginsSkipped || abandoned) return null
+    val hasResults = completions.any { completion ->
+        when (completion) {
+            is StreamLoadCompletion.Addon -> completion.group.streams.isNotEmpty()
+            is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
+        }
+    }
+    val hasError = completions.any { completion ->
+        when (completion) {
+            is StreamLoadCompletion.Addon -> !completion.group.error.isNullOrBlank()
+            is StreamLoadCompletion.PluginScraper -> !completion.error.isNullOrBlank()
+        }
+    }
+    return when {
+        hasResults && !hasError -> STREAM_SEARCH_COMPLETED_TTL_MS
+        hasResults || !hasError -> STREAM_SEARCH_SHORT_TTL_MS
+        else -> null
+    }
+}
+
+/**
+ * Whether the result a screen already holds for a title can be shown again instead of
+ * searching again. Same rule as [streamSearchReuseTtlMs], from the screen's side: a search
+ * still running is joined, an empty result with an error is never reused, a genuinely empty
+ * or partial one only briefly, and a clean one for [STREAM_SEARCH_COMPLETED_TTL_MS] (addon
+ * links expire). A state that never came from a search (embedded/downloaded streams, or
+ * "no addons installed") is reused only while it actually has streams, so installing an
+ * addon and coming back searches instead of repeating the old empty state.
+ */
+internal fun StreamsUiState.isReusableStreamSearch(nowMs: Long): Boolean {
+    if (isAnyLoading) return true
+    val finishedAtMs = searchFinishedAtMs ?: return hasAnyStreams
+    if (!hasAnyStreams && searchHadError) return false
+    val ttlMs = if (searchHadError || !hasAnyStreams) {
+        STREAM_SEARCH_SHORT_TTL_MS
+    } else {
+        STREAM_SEARCH_COMPLETED_TTL_MS
+    }
+    return nowMs - finishedAtMs < ttlMs
+}
+
+/**
+ * Shares one in-flight search between identical requests: the second caller waits for the
+ * first one's result instead of starting another round on the addons/plugins. Nothing is
+ * kept once the search finishes, so an empty or failed result is never cached here.
+ * Cancelling one caller does not cancel the shared search for the others.
+ */
+internal class SharedInFlightSearches<K, T> {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mutex = Mutex()
+    private val inFlight = mutableMapOf<K, Deferred<T>>()
+
+    suspend fun share(key: K, search: suspend () -> T): T {
+        val deferred = mutex.withLock {
+            inFlight[key] ?: scope.async { search() }.also { inFlight[key] = it }
+        }
+        try {
+            return deferred.await()
+        } finally {
+            if (deferred.isCompleted) {
+                mutex.withLock {
+                    if (inFlight[key] === deferred) inFlight.remove(key)
+                }
+            }
+        }
+    }
 }

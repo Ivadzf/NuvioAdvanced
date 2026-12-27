@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_delete_confirm">Delete</string>
+    <string name="live_tv_delete_cancel">Cancel</string>
+    <string name="live_tv_delete_playlist_title">Delete playlist?</string>
+    <string name="live_tv_delete_playlist_message">"%1$s" will be deleted from this profile, with its channels. This cannot be undone — you would need to add the list again.</string>
+    <string name="live_tv_delete_vod_title">Delete VOD list?</string>
+    <string name="live_tv_delete_vod_message">"%1$s" will be deleted from this profile, with its movie/series catalog. This cannot be undone — you would need to add the list again.</string>
+    <string name="live_tv_delete_epg_title">Delete guide source?</string>
+    <string name="live_tv_delete_epg_message">"%1$s" will be deleted from this profile. The guide will no longer use this source. This cannot be undone.</string>
+    <string name="live_tv_disconnect_xtream_title">Disconnect Xtream?</string>
+    <string name="live_tv_disconnect_xtream_message">The Xtream connection to %1$s will be deleted from this profile, including the saved username and password. This cannot be undone.</string>
+    <string name="live_tv_disconnect_stalker_title">Disconnect Stalker?</string>
+    <string name="live_tv_disconnect_stalker_message">The Stalker connection to %1$s will be deleted from this profile, including the saved MAC address, username and password. This cannot be undone.</string>
+    <string name="live_tv_delete_category_title">Delete category?</string>
+    <string name="live_tv_delete_category_message">"%1$s" will be deleted. Its channels stay in Live TV and go back to their original category. This cannot be undone.</string>
+</resources>

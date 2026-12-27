@@ -17,6 +17,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
 import com.nuvio.app.features.plugins.PluginsUiState
 import com.nuvio.app.features.plugins.pluginContentId
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerStreamSource
 import com.nuvio.app.features.servers.ServerStreams
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,8 @@ internal data class StreamSourceTargets(
 private class StreamSource(
     val addonName: String,
     val addonId: String,
+    /** Identifies this exact source in a shared search, so different setups never join. */
+    val sourceKey: String,
     val load: suspend () -> AddonStreamGroup,
 )
 
@@ -59,6 +62,9 @@ internal object StreamSourceLoader {
         AddonStreamGroup(addonName = streams.first().addonName, addonId = EMBEDDED_ADDON_ID, streams = streams, isLoading = false)
 
     private val log = Logger.withTag("StreamSourceLoader")
+
+    /** Identical download searches running at the same time share one round on the sources. */
+    private val inFlightLoads = SharedInFlightSearches<String, List<StreamItem>>()
 
     fun resolveTargets(
         type: String,
@@ -283,7 +289,10 @@ internal object StreamSourceLoader {
 
     /**
      * Loads every source's streams for one title and returns them in display order. Sources that
-     * haven't answered within [timeoutMs] are left out.
+     * haven't answered within [timeoutMs] are left out. An identical search already running
+     * (same profile, title, episode, timeout and source setup, filters included) is joined
+     * instead of querying every addon and plugin again; nothing is cached once it finishes,
+     * so an empty result caused by a timeout is searched again next time.
      */
     suspend fun loadStreams(
         type: String,
@@ -307,7 +316,11 @@ internal object StreamSourceLoader {
         val targets = resolveTargets(type = type, videoId = videoId, season = season, episode = episode)
         val sources =
             targets.streamAddons.filter { includeAddon(it.addonName) }.map { addon ->
-                StreamSource(addon.addonName, addon.addonId) {
+                StreamSource(
+                    addonName = addon.addonName,
+                    addonId = addon.addonId,
+                    sourceKey = "addon:${addon.addonId}:${addon.streamVideoId}",
+                ) {
                     val group = fetchAddonGroup(
                         addon,
                         type,
@@ -318,7 +331,11 @@ internal object StreamSourceLoader {
                 }
             } + targets.pluginProviderGroups.flatMap { providerGroup ->
                 providerGroup.scrapers.filter { includePlugin(it.name) }.map { scraper ->
-                    StreamSource(providerGroup.addonName, providerGroup.addonId) {
+                    StreamSource(
+                        addonName = providerGroup.addonName,
+                        addonId = providerGroup.addonId,
+                        sourceKey = "plugin:${scraper.id}",
+                    ) {
                         val completion = executePluginScraper(scraper, providerGroup, type, videoId, season, episode)
                         AddonStreamGroup(
                             addonName = providerGroup.addonName,
@@ -329,10 +346,32 @@ internal object StreamSourceLoader {
                     }
                 }
             } + targets.serverSources.filter { includeAddon(it.addonName) }.map { source ->
-                StreamSource(source.addonName, source.addonId) { source.load() }
+                StreamSource(
+                    addonName = source.addonName,
+                    addonId = source.addonId,
+                    sourceKey = "server:${source.addonId}",
+                ) { source.load() }
             }
         if (sources.isEmpty()) return emptyList()
 
+        val searchKey = buildList {
+            add("profile:${ProfileRepository.activeProfileId}")
+            add("title:$type:$videoId:$season:$episode")
+            add("timeout:$timeoutMs")
+            add("debrid:${LocalDebridAvailabilityService.cacheCheckConfiguration()}")
+            sources.forEach { add(it.sourceKey) }
+        }.joinToString("|")
+        return inFlightLoads.share(searchKey) {
+            loadSources(sources = sources, targets = targets, timeoutMs = timeoutMs, present = ::present)
+        }
+    }
+
+    private suspend fun loadSources(
+        sources: List<StreamSource>,
+        targets: StreamSourceTargets,
+        timeoutMs: Long,
+        present: (AddonStreamGroup) -> AddonStreamGroup,
+    ): List<StreamItem> {
         val results = Channel<Pair<Int, AddonStreamGroup>>(Channel.UNLIMITED)
         val arrivedByIndex = mutableMapOf<Int, AddonStreamGroup>()
         val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

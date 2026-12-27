@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_delete_confirm">Eliminar</string>
+    <string name="live_tv_delete_cancel">Cancelar</string>
+    <string name="live_tv_delete_playlist_title">Eliminar playlist?</string>
+    <string name="live_tv_delete_playlist_message">"%1$s" será eliminada deste perfil, com os seus canais. Isto não pode ser anulado — teria de adicionar a lista outra vez.</string>
+    <string name="live_tv_delete_vod_title">Eliminar lista VOD?</string>
+    <string name="live_tv_delete_vod_message">"%1$s" será eliminada deste perfil, com o seu catálogo de filmes/séries. Isto não pode ser anulado — teria de adicionar a lista outra vez.</string>
+    <string name="live_tv_delete_epg_title">Eliminar fonte do guia?</string>
+    <string name="live_tv_delete_epg_message">"%1$s" será eliminada deste perfil. O guia deixará de usar esta fonte. Isto não pode ser anulado.</string>
+    <string name="live_tv_disconnect_xtream_title">Desligar o Xtream?</string>
+    <string name="live_tv_disconnect_xtream_message">A ligação Xtream a %1$s será eliminada deste perfil, incluindo o utilizador e a palavra-passe guardados. Isto não pode ser anulado.</string>
+    <string name="live_tv_disconnect_stalker_title">Desligar o Stalker?</string>
+    <string name="live_tv_disconnect_stalker_message">A ligação Stalker a %1$s será eliminada deste perfil, incluindo o endereço MAC, o utilizador e a palavra-passe guardados. Isto não pode ser anulado.</string>
+    <string name="live_tv_delete_category_title">Eliminar categoria?</string>
+    <string name="live_tv_delete_category_message">"%1$s" será eliminada. Os seus canais ficam na TV ao vivo e voltam à categoria original. Isto não pode ser anulado.</string>
+</resources>

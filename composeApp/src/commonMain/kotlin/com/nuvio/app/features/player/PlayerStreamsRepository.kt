@@ -26,6 +26,8 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamLoadCompletion
 import com.nuvio.app.features.streams.StreamSearchSessions
 import com.nuvio.app.features.streams.StreamSearchTargets
+import com.nuvio.app.features.streams.epochMs
+import com.nuvio.app.features.streams.isReusableStreamSearch
 import com.nuvio.app.features.streams.withoutPendingGroups
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.sortedForGroupedDisplay
@@ -264,14 +266,16 @@ object PlayerStreamsRepository {
         } else {
             PluginsUiState(pluginsEnabled = false)
         }
-        val requestKey = "$type::$videoId::$season::$episode::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
+        val requestKey = "$type::$videoId::$season::$episode" +
+            "::profile=${ProfileRepository.activeProfileId}" +
+            "::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
         PluginRepository.setLocalPluginSearchPaused(false)
         val current = stateFlow.value
         val cachedKey = requestKeyHolder()
         if (
             !forceRefresh &&
             cachedKey == requestKey &&
-            (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
+            current.isReusableStreamSearch(epochMs())
         ) {
             badgesHolder()?.resume()
             return
@@ -461,6 +465,7 @@ object PlayerStreamsRepository {
                 }
             }
 
+            var searchHadError = false
             StreamSearchSessions.search(
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
@@ -468,10 +473,12 @@ object PlayerStreamsRepository {
             ).collect { completion ->
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {
+                        if (!completion.group.error.isNullOrBlank()) searchHadError = true
                         publishStreamGroup(presentStreamGroup(completion.group))
                     }
 
                     is StreamLoadCompletion.PluginScraper -> {
+                        if (!completion.error.isNullOrBlank()) searchHadError = true
                         val remaining = (pluginRemainingByAddonId[completion.addonId] ?: 1) - 1
                         pluginRemainingByAddonId[completion.addonId] = remaining.coerceAtLeast(0)
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
@@ -518,7 +525,14 @@ object PlayerStreamsRepository {
             }
 
             // A search dropped before it finished leaves its remaining sources without a result.
-            stateFlow.update { it.withoutPendingGroups() }
+            // Stamp the outcome so reopening this panel reuses it only while it is fresh
+            // enough (an empty result with an error is never reused; see isReusableStreamSearch).
+            stateFlow.update {
+                it.withoutPendingGroups().copy(
+                    searchFinishedAtMs = epochMs(),
+                    searchHadError = searchHadError,
+                )
+            }
 
             InAppLogger.info(
                 "Streams/PlayerStreamsRepository",

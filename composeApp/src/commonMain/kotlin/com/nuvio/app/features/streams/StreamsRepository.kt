@@ -119,7 +119,8 @@ object StreamsRepository {
             episode = episode,
             manualSelection = manualSelection,
         )
-        val requestKey = "$requestToken::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
+        val requestKey = "$requestToken::profile=${ProfileRepository.activeProfileId}" +
+            "::pluginsGrouped=${pluginUiState.groupStreamsByRepository}"
         val currentState = _uiState.value
         // Voltou pra tocar o mesmo título depois de ter escolhido a lista
         // na mão: a opção do perfil volta a mandar (não fica preso na
@@ -135,7 +136,7 @@ object StreamsRepository {
             !forceRefresh &&
             !returningAfterManualChoice &&
             activeRequestKey == requestKey &&
-            (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
+            currentState.isReusableStreamSearch(epochMs())
         ) {
             log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
             // Playback paused the badges of the streams shown; back on the list, they carry on.
@@ -806,6 +807,7 @@ object StreamsRepository {
                 null
             }
 
+            var searchHadError = false
             StreamSearchSessions.search(
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
@@ -814,10 +816,12 @@ object StreamsRepository {
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {
                         val result = completion.group
+                        if (!result.error.isNullOrBlank()) searchHadError = true
                         publishAddonGroup(presentStreamGroup(result))
                     }
 
                     is StreamLoadCompletion.PluginScraper -> {
+                        if (!completion.error.isNullOrBlank()) searchHadError = true
                         val remaining = (pluginRemainingByAddonId[completion.addonId] ?: 1) - 1
                         pluginRemainingByAddonId[completion.addonId] = remaining.coerceAtLeast(0)
                         if (!completion.error.isNullOrBlank() && pluginFirstErrorByAddonId[completion.addonId].isNullOrBlank()) {
@@ -866,7 +870,14 @@ object StreamsRepository {
             }
 
             // A search dropped before it finished leaves its remaining sources without a result.
-            _uiState.update { it.withoutPendingGroups() }
+            // Stamp the outcome so coming back to this title reuses it only while it is fresh
+            // enough (an empty result with an error is never reused; see isReusableStreamSearch).
+            _uiState.update {
+                it.withoutPendingGroups().copy(
+                    searchFinishedAtMs = epochMs(),
+                    searchHadError = searchHadError,
+                )
+            }
 
             launch {
                 DirectDebridStreamPreparer.prepare(

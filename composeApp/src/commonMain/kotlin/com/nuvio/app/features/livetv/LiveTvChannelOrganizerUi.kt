@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -34,6 +37,10 @@ import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_delete_cancel
+import nuvio.composeapp.generated.resources.live_tv_delete_category_message
+import nuvio.composeapp.generated.resources.live_tv_delete_category_title
+import nuvio.composeapp.generated.resources.live_tv_delete_confirm
 import nuvio.composeapp.generated.resources.live_tv_organize_cancel
 import nuvio.composeapp.generated.resources.live_tv_organize_categories
 import nuvio.composeapp.generated.resources.live_tv_organize_categories_empty
@@ -360,6 +367,7 @@ internal fun LiveTvCustomCategoriesSheet(
     var newCategoryText by remember { mutableStateOf("") }
     var renamingId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var pendingDeleteCategory by remember { mutableStateOf<LiveTvCustomCategory?>(null) }
 
     NuvioModalBottomSheet(onDismissRequest = dismiss, sheetState = sheetState) {
         Column(
@@ -439,7 +447,7 @@ internal fun LiveTvCustomCategoriesSheet(
                             Text(stringResource(Res.string.live_tv_organize_category_rename))
                         }
                         TextButton(
-                            onClick = { LiveTvRepository.deleteCustomCategory(category.id) },
+                            onClick = { pendingDeleteCategory = category },
                         ) {
                             Text(stringResource(Res.string.live_tv_organize_category_delete))
                         }
@@ -477,5 +485,41 @@ internal fun LiveTvCustomCategoriesSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    // Apagar categoria propria e destrutivo: confirma nomeando a lista.
+    val categoryToDelete = pendingDeleteCategory
+    if (categoryToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteCategory = null },
+            title = { Text(stringResource(Res.string.live_tv_delete_category_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.live_tv_delete_category_message,
+                        categoryToDelete.name,
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteCategory = null
+                        LiveTvRepository.deleteCustomCategory(categoryToDelete.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text(stringResource(Res.string.live_tv_delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteCategory = null }) {
+                    Text(stringResource(Res.string.live_tv_delete_cancel))
+                }
+            },
+        )
     }
 }

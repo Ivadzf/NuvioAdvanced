@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -133,6 +134,18 @@ import nuvio.composeapp.generated.resources.live_tv_settings_section_addon_chann
 import nuvio.composeapp.generated.resources.live_tv_settings_section_sports_sources
 import nuvio.composeapp.generated.resources.live_tv_sports_sources_description
 import nuvio.composeapp.generated.resources.live_tv_sports_sources_empty
+import nuvio.composeapp.generated.resources.live_tv_delete_cancel
+import nuvio.composeapp.generated.resources.live_tv_delete_confirm
+import nuvio.composeapp.generated.resources.live_tv_delete_epg_message
+import nuvio.composeapp.generated.resources.live_tv_delete_epg_title
+import nuvio.composeapp.generated.resources.live_tv_delete_playlist_message
+import nuvio.composeapp.generated.resources.live_tv_delete_playlist_title
+import nuvio.composeapp.generated.resources.live_tv_delete_vod_message
+import nuvio.composeapp.generated.resources.live_tv_delete_vod_title
+import nuvio.composeapp.generated.resources.live_tv_disconnect_stalker_message
+import nuvio.composeapp.generated.resources.live_tv_disconnect_stalker_title
+import nuvio.composeapp.generated.resources.live_tv_disconnect_xtream_message
+import nuvio.composeapp.generated.resources.live_tv_disconnect_xtream_title
 import nuvio.composeapp.generated.resources.live_tv_copy_config_cancel
 import nuvio.composeapp.generated.resources.live_tv_copy_config_confirm
 import nuvio.composeapp.generated.resources.live_tv_copy_config_confirm_message
@@ -315,6 +328,40 @@ internal fun LazyListScope.liveTvSettingsContent(
             }
         }
     }
+}
+
+// Apagar lista/fonte e destrutivo e sem volta: sempre confirma antes,
+// nomeando o que vai sair. Vale p/ playlist, lista VOD, fonte do guia
+// e desconectar Xtream/Stalker (que apaga as credenciais salvas).
+@Composable
+private fun LiveTvDeleteConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.live_tv_delete_cancel))
+            }
+        },
+    )
 }
 
 // Copiar de outro perfil (frente 4): o destino e sempre o perfil ativo,
@@ -705,6 +752,7 @@ private fun LiveTvEpgSourceRow(
     onEnabledChanged: (Boolean) -> Unit,
     onRemove: () -> Unit,
 ) {
+    var showDeleteConfirm by rememberSaveable(source.id) { mutableStateOf(false) }
     val enabledLabel = stringResource(
         if (source.isEnabled) {
             Res.string.live_tv_settings_playlist_enabled
@@ -764,9 +812,22 @@ private fun LiveTvEpgSourceRow(
                 onCheckedChange = onEnabledChanged,
             )
         }
-        TextButton(onClick = onRemove) {
+        TextButton(onClick = { showDeleteConfirm = true }) {
             Text(stringResource(Res.string.action_remove))
         }
+    }
+
+    if (showDeleteConfirm) {
+        LiveTvDeleteConfirmDialog(
+            title = stringResource(Res.string.live_tv_delete_epg_title),
+            message = stringResource(Res.string.live_tv_delete_epg_message, source.name),
+            confirmLabel = stringResource(Res.string.live_tv_delete_confirm),
+            onConfirm = {
+                showDeleteConfirm = false
+                onRemove()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 }
 
@@ -780,6 +841,7 @@ private fun LiveTvProviderSettingsRow(isTablet: Boolean, uiState: LiveTvUiState)
     var stalkerMac by rememberSaveable(uiState.stalkerSettings.macAddress) { mutableStateOf(uiState.stalkerSettings.macAddress) }
     var stalkerUser by rememberSaveable(uiState.stalkerSettings.username) { mutableStateOf(uiState.stalkerSettings.username) }
     var stalkerPassword by rememberSaveable(uiState.stalkerSettings.password) { mutableStateOf(uiState.stalkerSettings.password) }
+    var pendingDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxWidth().padding(padding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(Res.string.live_tv_xtream_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -792,7 +854,7 @@ private fun LiveTvProviderSettingsRow(isTablet: Boolean, uiState: LiveTvUiState)
                 onClick = { LiveTvRepository.saveXtreamSettings(LiveTvXtreamSettings(xtreamServer, xtreamUser, xtreamPassword)) },
                 enabled = xtreamServer.isNotBlank() && xtreamUser.isNotBlank() && xtreamPassword.isNotBlank(),
             ) { Text(stringResource(Res.string.live_tv_connect)) }
-            if (uiState.xtreamSettings.isConfigured) OutlinedButton(onClick = LiveTvRepository::removeXtream) { Text(stringResource(Res.string.live_tv_disconnect)) }
+            if (uiState.xtreamSettings.isConfigured) OutlinedButton(onClick = { pendingDisconnect = "xtream" }) { Text(stringResource(Res.string.live_tv_disconnect)) }
         }
 
         HorizontalDivider()
@@ -807,8 +869,37 @@ private fun LiveTvProviderSettingsRow(isTablet: Boolean, uiState: LiveTvUiState)
                 onClick = { LiveTvRepository.saveStalkerSettings(LiveTvStalkerSettings(stalkerPortal, stalkerMac, stalkerUser, stalkerPassword)) },
                 enabled = stalkerPortal.isNotBlank() && stalkerMac.isNotBlank(),
             ) { Text(stringResource(Res.string.live_tv_connect)) }
-            if (uiState.stalkerSettings.isConfigured) OutlinedButton(onClick = LiveTvRepository::removeStalker) { Text(stringResource(Res.string.live_tv_disconnect)) }
+            if (uiState.stalkerSettings.isConfigured) OutlinedButton(onClick = { pendingDisconnect = "stalker" }) { Text(stringResource(Res.string.live_tv_disconnect)) }
         }
+    }
+
+    when (pendingDisconnect) {
+        "xtream" -> LiveTvDeleteConfirmDialog(
+            title = stringResource(Res.string.live_tv_disconnect_xtream_title),
+            message = stringResource(
+                Res.string.live_tv_disconnect_xtream_message,
+                liveTvVodSourceHostLabel(uiState.xtreamSettings.serverUrl),
+            ),
+            confirmLabel = stringResource(Res.string.live_tv_disconnect),
+            onConfirm = {
+                pendingDisconnect = null
+                LiveTvRepository.removeXtream()
+            },
+            onDismiss = { pendingDisconnect = null },
+        )
+        "stalker" -> LiveTvDeleteConfirmDialog(
+            title = stringResource(Res.string.live_tv_disconnect_stalker_title),
+            message = stringResource(
+                Res.string.live_tv_disconnect_stalker_message,
+                liveTvVodSourceHostLabel(uiState.stalkerSettings.portalUrl),
+            ),
+            confirmLabel = stringResource(Res.string.live_tv_disconnect),
+            onConfirm = {
+                pendingDisconnect = null
+                LiveTvRepository.removeStalker()
+            },
+            onDismiss = { pendingDisconnect = null },
+        )
     }
 }
 
@@ -990,6 +1081,7 @@ private fun LiveTvPlaylistRow(
     onRemove: () -> Unit,
 ) {
     var isEditing by rememberSaveable(playlist.id) { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable(playlist.id) { mutableStateOf(false) }
     var draftName by rememberSaveable(playlist.id) { mutableStateOf(playlist.name) }
     var draftSource by rememberSaveable(playlist.id) { mutableStateOf(playlist.source) }
     val sourceLabel = when (playlist.type) {
@@ -1113,12 +1205,25 @@ private fun LiveTvPlaylistRow(
                     TextButton(onClick = { isEditing = true }) {
                         Text(stringResource(Res.string.live_tv_settings_edit_playlist))
                     }
-                    TextButton(onClick = onRemove) {
+                    TextButton(onClick = { showDeleteConfirm = true }) {
                         Text(stringResource(Res.string.action_remove))
                     }
                 }
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        LiveTvDeleteConfirmDialog(
+            title = stringResource(Res.string.live_tv_delete_playlist_title),
+            message = stringResource(Res.string.live_tv_delete_playlist_message, playlist.name),
+            confirmLabel = stringResource(Res.string.live_tv_delete_confirm),
+            onConfirm = {
+                showDeleteConfirm = false
+                onRemove()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 }
 
@@ -1470,6 +1575,7 @@ private fun LiveTvVodSourceRow(
     onEnabledChanged: (Boolean) -> Unit,
     onRemove: () -> Unit,
 ) {
+    var showDeleteConfirm by rememberSaveable(source.id) { mutableStateOf(false) }
     val typeLabel = stringResource(
         when (source.type) {
             LiveTvVodSourceType.M3uUrl -> Res.string.live_tv_vod_settings_type_m3u
@@ -1512,9 +1618,22 @@ private fun LiveTvVodSourceRow(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onRemove) {
+            TextButton(onClick = { showDeleteConfirm = true }) {
                 Text(stringResource(Res.string.action_remove))
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        LiveTvDeleteConfirmDialog(
+            title = stringResource(Res.string.live_tv_delete_vod_title),
+            message = stringResource(Res.string.live_tv_delete_vod_message, source.name),
+            confirmLabel = stringResource(Res.string.live_tv_delete_confirm),
+            onConfirm = {
+                showDeleteConfirm = false
+                onRemove()
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
     }
 }

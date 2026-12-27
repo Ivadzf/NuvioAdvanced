@@ -442,6 +442,10 @@ data class StreamsUiState(
     val selectedFilter: String? = null,
     val isAnyLoading: Boolean = false,
     val emptyStateReason: StreamsEmptyStateReason? = null,
+    /** Quando a busca de fontes terminou; null se o estado não veio de uma busca. */
+    val searchFinishedAtMs: Long? = null,
+    /** Alguma fonte respondeu com erro/timeout nesta busca (resultado pode estar incompleto). */
+    val searchHadError: Boolean = false,
     val autoPlayStream: StreamItem? = null,
     val autoPlayCandidates: List<StreamItem> = emptyList(),
     val isDirectAutoPlayFlow: Boolean = false,
