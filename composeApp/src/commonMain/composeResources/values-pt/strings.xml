@@ -1140,6 +1140,8 @@
     <string name="settings_playback_touch_gestures_description">Permitir deslizamentos e toques duplos na superfície do leitor para avançar/recuar, ajustar o brilho ou o volume.</string>
     <string name="settings_playback_invalid_regex_pattern">Padrão de expressão regular (regex) inválido</string>
     <string name="settings_playback_last_link_cache_duration">Duração da cache da última hiperligação</string>
+    <string name="settings_playback_convert_dv7_to_dv81">Converter DV7 para DV 8.1</string>
+    <string name="settings_playback_convert_dv7_to_dv81_description">Reescrever o perfil 7 do Dolby Vision como perfil 8.1 quando o descodificador e o ecrã suportam o perfil 8 mas não o 7 (MKV/MP4 progressivo, ExoPlayer). Tem prioridade sobre a alternativa HEVC; sem suporte ao perfil 8, usa HEVC</string>
     <string name="settings_playback_map_dv7_to_hevc">DV7 - Alternativa HEVC</string>
     <string name="settings_playback_map_dv7_to_hevc_description">Mapear Dolby Vision Perfil 7 para HEVC padrão para dispositivos sem suporte de hardware para DV</string>
     <string name="settings_playback_minutes_before_end">Minutos limiar</string>

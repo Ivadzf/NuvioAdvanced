@@ -137,12 +137,19 @@
 // escapando do catch Throwable. Keep org.jni_zero.** + breadcrumbs
 // Warn (flush imediato) em cada etapa da inicializacao da voz.
 // 1.0.1 mantido.
+// 10107: Dolby Vision perfil 7 -> 8.1 (2026-12-28, go do Davi):
+// interruptor por perfil (padrao desligado), so progressivo MKV/MP4 no
+// ExoPlayer; faixa dvhe/dvh1.07 reetiquetada .08 no mesmo nivel, EL
+// fora e RPU reescrito (mode 2 do dovi_tool, adaptado do MKCinema,
+// credito no NOTICE.md). Gate decoder perfil 8 + tela DV; perfil 7
+// real toca sem converter; sem perfil 8 cai p/ HEVC. Precedencia
+// sobre o DV7->HEVC. 1.1.0 mantido.
 // 10106: DLNA/UPnP Play to (2026-12-28, go do Davi): TVs sem
 // Chromecast aparecem no mesmo botao Transmitir (descoberta SSDP,
 // controle SOAP AVTransport/RenderingControl, TV busca o link;
 // fonte com header obrigatorio bloqueada com aviso igual Cast).
 // Adaptado do MKCinema (GPL, credito em NOTICE.md). 1.1.0 mantido.
-CURRENT_PROJECT_VERSION=10106
+CURRENT_PROJECT_VERSION=10107
 MARKETING_VERSION=1.1.0
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -25,3 +25,21 @@ controle SOAP (AVTransport/RenderingControl) seguem o desenho do
 `Dlna.java` original, reescritos em Kotlin para o player do Advanced
 (modificado em dezembro de 2026). O nome e o logo do MKCinema não são
 usados aqui.
+
+## Dolby Vision perfil 7 -> 8.1
+
+A conversão de Dolby Vision perfil 7 para 8.1 no player Android
+(adicionada em dezembro de 2026, `PlayerDv81.android.kt`) é adaptada
+do `DvRpu`/`DvFallback` do **MKCinema**, de Dee Lavish
+(https://github.com/itbelikethatbruh/MKCinema), projeto sob a
+**GNU General Public License v3** com termos adicionais da seção 7.
+Este app é baseado em parte nesse trabalho: a reescrita do RPU segue o
+desenho do original, reescrito em Kotlin, movido do renderer para um
+wrapper de extractor e modificado em dezembro de 2026. O nome e o logo
+do MKCinema não são usados aqui.
+
+A reescrita do RPU segue a conversão "mode 2" do **dovi_tool**, de
+quietvoid (https://github.com/quietvoid/dovi_tool), sob a **MIT
+License** (Copyright (c) quietvoid). Os vetores de teste em
+`PlayerDv81Test.kt` são RPUs dos arquivos de teste do dovi_tool, com o
+resultado esperado da conversão mode 2 dele, sob a mesma licença MIT.

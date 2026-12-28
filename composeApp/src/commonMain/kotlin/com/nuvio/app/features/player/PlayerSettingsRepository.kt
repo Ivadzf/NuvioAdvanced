@@ -105,6 +105,7 @@ data class PlayerSettingsUiState(
     val videoColor: VideoColorSettings = VideoColorSettings.Default,
     val decoderPriority: Int = 1,
     val mapDV7ToHevc: Boolean = false,
+    val convertDV7ToDV81: Boolean = false,
     val tunnelingEnabled: Boolean = false,
     val androidAudioPassthroughEnabled: Boolean = false,
     val exoNativeMemoryEnabled: Boolean = false,
@@ -271,6 +272,7 @@ object PlayerSettingsRepository {
     private var videoColor = VideoColorSettings.Default
     private var decoderPriority = 1
     private var mapDV7ToHevc = false
+    private var convertDV7ToDV81 = false
     private var tunnelingEnabled = false
     private var androidAudioPassthroughEnabled = false
     private var exoNativeMemoryEnabled = false
@@ -413,6 +415,7 @@ object PlayerSettingsRepository {
         videoColor = VideoColorSettings.Default
         decoderPriority = 1
         mapDV7ToHevc = false
+        convertDV7ToDV81 = false
         tunnelingEnabled = false
         androidAudioPassthroughEnabled = false
         exoNativeMemoryEnabled = false
@@ -608,6 +611,7 @@ object PlayerSettingsRepository {
         videoColor = decodeVideoColor(PlayerSettingsStorage.loadVideoColor())
         decoderPriority = PlayerSettingsStorage.loadDecoderPriority() ?: 1
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
+        convertDV7ToDV81 = PlayerSettingsStorage.loadConvertDV7ToDV81() ?: false
         tunnelingEnabled = PlayerSettingsStorage.loadTunnelingEnabled() ?: false
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
         if (PlayerSettingsStorage.loadNightModeEnabled() != true || PlayerSettingsStorage.loadNightModeButtonEnabled() == false) {
@@ -1341,6 +1345,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveMapDV7ToHevc(enabled)
     }
 
+    fun setConvertDV7ToDV81(enabled: Boolean) {
+        ensureLoaded()
+        if (convertDV7ToDV81 == enabled) return
+        convertDV7ToDV81 = enabled
+        publish()
+        PlayerSettingsStorage.saveConvertDV7ToDV81(enabled)
+    }
+
     fun setTunnelingEnabled(enabled: Boolean) {
         ensureLoaded()
         if (tunnelingEnabled == enabled) return
@@ -1937,6 +1949,7 @@ object PlayerSettingsRepository {
             videoColor = videoColor,
             decoderPriority = decoderPriority,
             mapDV7ToHevc = mapDV7ToHevc,
+            convertDV7ToDV81 = convertDV7ToDV81,
             tunnelingEnabled = tunnelingEnabled,
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,

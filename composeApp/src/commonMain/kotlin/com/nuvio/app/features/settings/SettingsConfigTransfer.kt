@@ -848,6 +848,7 @@ internal object SettingsConfigTransfer {
         PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled()?.let { put("android_anime_line_sharpen_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadDecoderPriority()?.let { put("decoder_priority", encodeSyncInt(it)) }
         PlayerSettingsStorage.loadMapDV7ToHevc()?.let { put("map_d_v7_to_hevc", encodeSyncBoolean(it)) }
+        PlayerSettingsStorage.loadConvertDV7ToDV81()?.let { put("convert_d_v7_to_d_v81", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadTunnelingEnabled()?.let { put("tunneling_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled()?.let { put("android_audio_passthrough_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadExoNativeMemoryEnabled()?.let { put("exo_native_memory_enabled", encodeSyncBoolean(it)) }
@@ -986,6 +987,7 @@ internal object SettingsConfigTransfer {
         payload.decodeSyncBoolean("android_anime_line_sharpen_enabled")?.let { PlayerSettingsStorage.saveAndroidAnimeLineSharpenEnabled(it) }
         payload.decodeSyncInt("decoder_priority")?.let { PlayerSettingsStorage.saveDecoderPriority(it) }
         payload.decodeSyncBoolean("map_d_v7_to_hevc")?.let { PlayerSettingsStorage.saveMapDV7ToHevc(it) }
+        payload.decodeSyncBoolean("convert_d_v7_to_d_v81")?.let { PlayerSettingsStorage.saveConvertDV7ToDV81(it) }
         payload.decodeSyncBoolean("tunneling_enabled")?.let { PlayerSettingsStorage.saveTunnelingEnabled(it) }
         payload.decodeSyncBoolean("android_audio_passthrough_enabled")?.let { PlayerSettingsStorage.saveAndroidAudioPassthroughEnabled(it) }
         payload.decodeSyncBoolean("exo_native_memory_enabled")?.let { PlayerSettingsStorage.saveExoNativeMemoryEnabled(it) }

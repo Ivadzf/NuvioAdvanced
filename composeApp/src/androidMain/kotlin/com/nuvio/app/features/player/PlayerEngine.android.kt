@@ -613,6 +613,15 @@ private fun ExoPlayerSurface(
     val knownLocalDurationMs = knownDurationMs?.takeIf { durationMs ->
         durationMs > 0L && !liveStream && isLocalFileSource
     }
+    // DV perfil 7 -> 8.1 (interruptor por perfil, padrao desligado): so
+    // fonte progressiva (MKV/MP4 pelo extractor); HLS/DASH/ao vivo
+    // seguem o caminho atual, inclusive o fallback DV7->HEVC do
+    // renderer. Ligado em progressivo, ele tem precedencia sobre o
+    // DV7->HEVC: quem decide converter/HEVC/DV real e o wrapper, pelo
+    // decoder + tela (ver PlayerDv81.android.kt).
+    val dv81State = remember(playerSourceKey) { Dv81ConversionState() }
+    val dv81Active = playerSettings.convertDV7ToDV81 && !liveStream &&
+        isProgressivePlaybackSource(sourceUrl, sanitizedSourceResponseHeaders, normalizedStreamType)
     val extractorsFactory = remember(sourceUrl, liveStream, knownLocalDurationMs) {
         DefaultExtractorsFactory()
             .setTsExtractorFlags(
@@ -645,6 +654,13 @@ private fun ExoPlayerSurface(
                     durationMs = durationMs,
                     sourceUrl = sourceUrl,
                 )
+            }
+            .let { factory ->
+                if (dv81Active) {
+                    Dv81ExtractorsFactory(delegate = factory, context = context, state = dv81State)
+                } else {
+                    factory
+                }
             }
     }
     val networkBytesRead = remember(playerSourceKey) { AtomicLong(0L) }
@@ -858,7 +874,7 @@ private fun ExoPlayerSurface(
         )
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
-            .setMapDV7ToHevc(playerSettings.mapDV7ToHevc)
+            .setMapDV7ToHevc(playerSettings.mapDV7ToHevc && !dv81Active)
 
         val trackSelector = DefaultTrackSelector(context).apply {
             var parameters = buildUponParameters()
@@ -943,6 +959,7 @@ private fun ExoPlayerSurface(
             "Initializing ExoPlayer decoderPriority=${effectiveDecoderPriority.decoderPriorityName()} " +
                 "decoderFallback=true tunneling=${playerSettings.tunnelingEnabled} libass=$useLibass " +
                 "libassRenderMode=$libassRenderMode mapDV7ToHevc=${playerSettings.mapDV7ToHevc} " +
+                "convertDV7ToDV81=${playerSettings.convertDV7ToDV81} dv81Active=$dv81Active " +
                 "animeUpscale=$animeUpscaleEnabled " +
                 "animeLineSharpen=$animeLineSharpenEnabled " +
                 "animeEffects=${animeVideoEffects.isNotEmpty()}",
@@ -1088,6 +1105,7 @@ private fun ExoPlayerSurface(
             initializedAudioDecoderName,
             playerChapters,
             exoMediaInfoCache,
+            dv81State,
         ).copy(animeEnhancement = animeEnhancementStatus)
             .let { base ->
                 val session = bluraySession
@@ -5506,9 +5524,15 @@ private class ExoMediaInfoCache {
     private var audioFormat: androidx.media3.common.Format? = null
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
+    private var dv81Converted: Boolean = false
     private var json: String? = null
 
-    fun get(player: ExoPlayer, videoDecoder: String?, audioDecoder: String?): String {
+    fun get(
+        player: ExoPlayer,
+        videoDecoder: String?,
+        audioDecoder: String?,
+        dv81Converted: Boolean = false,
+    ): String {
         val currentTracks = player.currentTracks
         val currentMediaItem = player.currentMediaItem
         val currentVideoFormat = player.videoFormat
@@ -5521,17 +5545,19 @@ private class ExoMediaInfoCache {
             currentVideoFormat === videoFormat &&
             currentAudioFormat === audioFormat &&
             videoDecoder == this.videoDecoder &&
-            audioDecoder == this.audioDecoder
+            audioDecoder == this.audioDecoder &&
+            dv81Converted == this.dv81Converted
         ) {
             return cached
         }
-        val built = player.buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder)
+        val built = player.buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, dv81Converted)
         tracks = currentTracks
         mediaItem = currentMediaItem
         videoFormat = currentVideoFormat
         audioFormat = currentAudioFormat
         this.videoDecoder = videoDecoder
         this.audioDecoder = audioDecoder
+        this.dv81Converted = dv81Converted
         json = built
         return built
     }
@@ -5687,6 +5713,7 @@ private fun ExoPlayer.snapshot(
     audioDecoder: String?,
     chapters: List<PlayerChapter> = emptyList(),
     mediaInfoCache: ExoMediaInfoCache? = null,
+    dv81State: Dv81ConversionState? = null,
 ): PlayerPlaybackSnapshot {
     val (videoWidth, videoHeight) = videoDimensions()
     val isLoading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
@@ -5702,8 +5729,12 @@ private fun ExoPlayer.snapshot(
         playbackSpeed = playbackParameters.speed,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
-        mediaInfoJson = mediaInfoCache?.get(this, videoDecoder, audioDecoder)
-            ?: buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder),
+        mediaInfoJson = mediaInfoCache?.get(
+            this,
+            videoDecoder,
+            audioDecoder,
+            dv81State?.converting == true,
+        ) ?: buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, dv81State?.converting == true),
         chapters = chapters,
     )
 }
@@ -5720,7 +5751,11 @@ private fun ExoPlayer.videoDimensions(): Pair<Int, Int> {
 }
 
 
-private fun ExoPlayer.buildExoPlayerMediaInfoJson(videoDecoder: String?, audioDecoder: String?): String {
+private fun ExoPlayer.buildExoPlayerMediaInfoJson(
+    videoDecoder: String?,
+    audioDecoder: String?,
+    dv81Converted: Boolean = false,
+): String {
     return try {
         val videoFormat = selectedPlaybackInfoFormat(C.TRACK_TYPE_VIDEO)
         val audioFormat = selectedPlaybackInfoFormat(C.TRACK_TYPE_AUDIO)
@@ -5753,7 +5788,14 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(videoDecoder: String?, audioDe
                 append(',')
                 appendJsonString("hdrFormat", videoFormat.hdrFormatForPlaybackInfo())
                 append(',')
-                appendJsonString("dvProfile", videoFormat.dolbyVisionProfileForPlaybackInfo())
+                appendJsonString(
+                    "dvProfile",
+                    if (dv81Converted) {
+                        "Profile 8.1 (converted from Profile 7)"
+                    } else {
+                        videoFormat.dolbyVisionProfileForPlaybackInfo()
+                    },
+                )
                 append(',')
                 appendJsonString("codecProfile", videoFormat.sampleMimeType.orEmpty())
                 append(',')

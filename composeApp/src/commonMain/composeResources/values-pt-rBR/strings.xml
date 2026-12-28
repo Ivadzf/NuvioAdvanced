@@ -1359,6 +1359,8 @@
     <string name="settings_playback_remember_brightness_description">Quando desativado, a reprodução começa com o brilho atual do dispositivo.</string>
     <string name="settings_playback_invalid_regex_pattern">Padrão regex inválido</string>
     <string name="settings_playback_last_link_cache_duration">Duração do cache do último link</string>
+    <string name="settings_playback_convert_dv7_to_dv81">Converter DV7 para DV 8.1</string>
+    <string name="settings_playback_convert_dv7_to_dv81_description">Reescrever o perfil 7 do Dolby Vision como perfil 8.1 quando o decodificador e a tela suportam o perfil 8, mas não o 7 (MKV/MP4 progressivo, ExoPlayer). Tem prioridade sobre a alternativa em HEVC; sem suporte ao perfil 8, cai para HEVC</string>
     <string name="settings_playback_map_dv7_to_hevc">DV7 - alternativa em HEVC</string>
     <string name="settings_playback_map_dv7_to_hevc_description">Mapear o perfil 7 do Dolby Vision para HEVC padrão em dispositivos sem suporte de hardware a DV.</string>
     <string name="settings_playback_minutes_before_end">Minutos antes do fim</string>
