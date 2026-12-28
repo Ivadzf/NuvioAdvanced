@@ -14,13 +14,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    flavorDimensions += "distribution"
+    // Espelha distribution x formfactor do :androidApp p/ as variantes casarem.
+    flavorDimensions += listOf("distribution", "formfactor")
     productFlavors {
         create("full") {
             dimension = "distribution"
         }
         create("playstore") {
             dimension = "distribution"
+        }
+        create("mobile") {
+            dimension = "formfactor"
+        }
+        create("tv") {
+            dimension = "formfactor"
         }
     }
 

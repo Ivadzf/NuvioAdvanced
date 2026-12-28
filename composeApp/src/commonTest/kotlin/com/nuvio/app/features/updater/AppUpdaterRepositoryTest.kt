@@ -71,6 +71,42 @@ class AppUpdaterRepositoryTest {
         )
     }
 
+    @Test
+    fun tvBuildOnlyAcceptsTvAssetsAndMobileNeverPicksTv() {
+        val response = """{
+            "tag_name": "1.1.0", "assets": [
+                {"name": "androidApp-full-tv-arm64-v8a-release.apk", "browser_download_url": "https://example.com/tv.apk"},
+                {"name": "androidApp-full-mobile-arm64-v8a-release.apk", "browser_download_url": "https://example.com/mobile.apk"}
+            ]
+        }"""
+        assertEquals(
+            "androidApp-full-tv-arm64-v8a-release.apk",
+            AppUpdaterRepository.selectUpdate(
+                response, UpdateChannel.STABLE, listOf("arm64-v8a"), isTvBuild = true,
+            )?.assetName,
+        )
+        assertEquals(
+            "androidApp-full-mobile-arm64-v8a-release.apk",
+            AppUpdaterRepository.selectUpdate(
+                response, UpdateChannel.STABLE, listOf("arm64-v8a"), isTvBuild = false,
+            )?.assetName,
+        )
+    }
+
+    @Test
+    fun tvBuildIgnoresReleasesWithoutTvAsset() {
+        val response = """{
+            "tag_name": "1.1.0", "assets": [
+                {"name": "androidApp-full-arm64-v8a-release.apk", "browser_download_url": "https://example.com/mobile.apk"}
+            ]
+        }"""
+        assertNull(
+            AppUpdaterRepository.selectUpdate(
+                response, UpdateChannel.STABLE, listOf("arm64-v8a"), isTvBuild = true,
+            ),
+        )
+    }
+
     private fun select(response: String, channel: UpdateChannel): AppUpdate? =
         AppUpdaterRepository.selectUpdate(response, channel, listOf("arm64-v8a"))
 }

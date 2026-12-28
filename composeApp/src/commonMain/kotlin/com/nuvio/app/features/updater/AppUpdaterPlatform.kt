@@ -5,6 +5,9 @@ expect object AppUpdaterPlatform {
     val isDebugBuild: Boolean
     val packageExtension: String
 
+    /** True no flavor tv (pacote com.nuvio.advanced.tv): so aceita asset "-tv-". */
+    val isTvBuild: Boolean
+
     fun getSupportedAbis(): List<String>
 
     fun getIgnoredTag(): String?

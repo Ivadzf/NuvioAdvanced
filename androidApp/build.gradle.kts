@@ -50,6 +50,17 @@ val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfter
 val buildsReleaseApks = requestedTaskNames.any {
     it.startsWith("assemble", ignoreCase = true) && it.endsWith("Release", ignoreCase = true)
 }
+// Splits de ABI sao globais no AGP (nao por flavor). TV so tem ARM: quando a
+// invocacao pede so variantes Tv de release (ex.: assembleFullTvRelease, como
+// no workflow), os splits saem so armeabi-v7a/arm64-v8a. Invocacao mista ou
+// agregada mantem as 4 ABIs do mobile; o flavor tv tambem restringe via
+// abiFilters, entao APK x86 de TV nunca carrega lib nativa nem deve ser publicado.
+val releaseAssembleTaskNames = requestedTaskNames.filter {
+    it.startsWith("assemble", ignoreCase = true) && it.endsWith("Release", ignoreCase = true)
+}
+val buildsTvOnlyReleaseApks = releaseAssembleTaskNames.isNotEmpty() &&
+    releaseAssembleTaskNames.all { it.contains("Tv") } &&
+    releaseAssembleTaskNames.none { it.contains("Mobile") }
 
 android {
     namespace = "com.nuvio.android"
@@ -76,7 +87,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    flavorDimensions += "distribution"
+    // distribution (full/playstore) x formfactor (mobile/tv):
+    // fullMobile = app atual, fullTv = Android TV (pacote proprio, mesma
+    // keystore de release e mesma versao; so muda pacote/manifest/splits).
+    flavorDimensions += listOf("distribution", "formfactor")
     productFlavors {
         create("full") {
             dimension = "distribution"
@@ -84,11 +98,27 @@ android {
         create("playstore") {
             dimension = "distribution"
         }
+        create("mobile") {
+            dimension = "formfactor"
+        }
+        create("tv") {
+            dimension = "formfactor"
+            applicationId = "com.nuvio.advanced.tv"
+            resValue("string", "app_name_tv", "Nuvio Advanced TV")
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
+        }
     }
 
     sourceSets.getByName("full") {
         manifest.srcFile("src/full/AndroidManifest.xml")
         jniLibs.directories.add("../composeApp/src/full/jniLibs")
+    }
+
+    // Manifest Leanback + banner da TV (src/tv/res entra pelo source set padrao).
+    sourceSets.getByName("tv") {
+        manifest.srcFile("src/tv/AndroidManifest.xml")
     }
 
     sourceSets.getByName("androidTest").assets.directories.add("../testFixtures")
@@ -136,7 +166,11 @@ android {
         abi {
             isEnable = buildsReleaseApks
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            if (buildsTvOnlyReleaseApks) {
+                include("armeabi-v7a", "arm64-v8a")
+            } else {
+                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            }
             isUniversalApk = false
         }
     }
@@ -230,8 +264,11 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
 }
 
 androidComponents {
-    onVariants(selector().withBuildType("debug")) { variant ->
+    onVariants(selector().withBuildType("debug").withFlavor("formfactor" to "mobile")) { variant ->
         variant.applicationId.set("com.nuvio.advanced.debug")
+    }
+    onVariants(selector().withBuildType("debug").withFlavor("formfactor" to "tv")) { variant ->
+        variant.applicationId.set("com.nuvio.advanced.tv.debug")
     }
     onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(rust, CargoNdkBuild::jniLibs)

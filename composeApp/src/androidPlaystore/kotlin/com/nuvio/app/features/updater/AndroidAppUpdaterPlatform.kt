@@ -12,6 +12,13 @@ object AndroidAppUpdaterPlatform {
         appContext = context.applicationContext
     }
 
+    // Flavor tv tem pacote proprio (debug: com.nuvio.advanced.tv.debug).
+    fun isTvBuild(): Boolean {
+        val packageName = appContext?.packageName ?: return false
+        return packageName == "com.nuvio.advanced.tv" ||
+            packageName.startsWith("com.nuvio.advanced.tv.")
+    }
+
     fun getWhatsNewCache(): String? =
         appContext?.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
             ?.getString(whatsNewCacheKey, null)

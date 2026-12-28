@@ -15,6 +15,7 @@ actual object AppUpdaterPlatform {
     actual val isSupported: Boolean = AppFeaturePolicy.inAppUpdaterEnabled
     actual val isDebugBuild: Boolean = false
     actual val packageExtension: String = "ipa"
+    actual val isTvBuild: Boolean = false
 
     private val defaults: NSUserDefaults
         get() = NSUserDefaults.standardUserDefaults

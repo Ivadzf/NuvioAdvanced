@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Banner Leanback 320x180 (proporcao exigida pela home da Android TV).
+     Sem binario novo: fundo escuro do app + icone atual (branding BR aplicado
+     no CI sobre @mipmap/ic_launcher) centrado. Trocar por arte 320x180
+     dedicada quando houver; o nome tv_banner fica. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <size
+                android:width="320dp"
+                android:height="180dp" />
+            <solid android:color="#0D0D0D" />
+        </shape>
+    </item>
+    <item
+        android:width="132dp"
+        android:height="132dp"
+        android:gravity="center"
+        android:drawable="@mipmap/ic_launcher" />
+</layer-list>

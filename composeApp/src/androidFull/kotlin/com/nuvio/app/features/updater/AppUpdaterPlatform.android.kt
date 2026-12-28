@@ -5,6 +5,8 @@ actual object AppUpdaterPlatform {
     actual val isDebugBuild: Boolean
         get() = AndroidAppUpdaterPlatform.isDebugBuild()
     actual val packageExtension: String = "apk"
+    actual val isTvBuild: Boolean
+        get() = AndroidAppUpdaterPlatform.isTvBuild()
 
     actual fun getSupportedAbis(): List<String> = AndroidAppUpdaterPlatform.getSupportedAbis()
 

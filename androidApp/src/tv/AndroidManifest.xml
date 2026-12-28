@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flavor tv (formfactor): overlay sobre o manifest principal.
+     Pacote proprio com.nuvio.advanced.tv (build.gradle.kts), mesma keystore.
+     required=false no leanback p/ box que nao declara a feature ainda instalar
+     por sideload; quem poe o app na home da TV e a categoria LEANBACK_LAUNCHER.
+     Touchscreen required=false e obrigatorio p/ TV sem tela de toque. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <application
+        android:banner="@drawable/tv_banner"
+        android:label="@string/app_name_tv"
+        tools:replace="android:label">
+
+        <!-- AppIconDefault: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconDefault"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconArcticBlue: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconArcticBlue"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconEmerald: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconEmerald"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconRoseGold: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconRoseGold"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconCopper: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconCopper"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconGraphite: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconGraphite"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- AppIconGold: mesmo launcher do mobile + LEANBACK_LAUNCHER, p/ trocar o
+             icone nas configuracoes nao sumir da home da TV. -->
+        <activity
+            android:name="com.nuvio.app.launcher.AppIconGold"
+            android:banner="@drawable/tv_banner"
+            android:label="@string/app_name_tv"
+            android:screenOrientation="landscape"
+            tools:replace="android:label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>

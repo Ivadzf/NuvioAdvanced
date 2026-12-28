@@ -46,6 +46,13 @@ object AndroidAppUpdaterPlatform {
 
     fun getSupportedAbis(): List<String> = Build.SUPPORTED_ABIS?.toList().orEmpty()
 
+    // Flavor tv tem pacote proprio (debug: com.nuvio.advanced.tv.debug).
+    fun isTvBuild(): Boolean {
+        val packageName = appContext?.packageName ?: return false
+        return packageName == "com.nuvio.advanced.tv" ||
+            packageName.startsWith("com.nuvio.advanced.tv.")
+    }
+
     fun isDebugBuild(): Boolean {
         val context = appContext ?: return false
         return context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0

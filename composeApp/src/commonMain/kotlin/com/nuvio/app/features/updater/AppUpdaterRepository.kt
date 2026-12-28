@@ -57,7 +57,12 @@ internal object AppUpdaterRepository {
         if (response.status !in 200..299) {
             error(getString(Res.string.updates_github_api_error, response.status))
         }
-        selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
+        selectUpdate(
+            response.body,
+            channel,
+            AppUpdaterPlatform.getSupportedAbis(),
+            AppUpdaterPlatform.isTvBuild,
+        )
             ?: throw NoChannelReleaseException()
     }
 
@@ -70,13 +75,15 @@ internal object AppUpdaterRepository {
         responseBody: String,
         channel: UpdateChannel,
         supportedAbis: List<String>,
+        isTvBuild: Boolean = false,
     ): AppUpdate? {
         val releases = when (channel) {
             UpdateChannel.STABLE -> listOf(json.decodeFromString<GitHubReleaseDto>(responseBody))
             UpdateChannel.BETA -> json.decodeFromString<List<GitHubReleaseDto>>(responseBody)
         }
         return ReleaseSelector.eligibleReleases(releases, channel).firstNotNullOfOrNull { release ->
-            val asset = chooseBestApkAsset(release.assets, supportedAbis) ?: return@firstNotNullOfOrNull null
+            val asset = chooseBestApkAsset(release.assets, supportedAbis, isTvBuild)
+                ?: return@firstNotNullOfOrNull null
             val tag = release.tagName?.takeIf { VersionUtils.parse(it) != null }
                 ?: release.name.orEmpty()
             AppUpdate(
@@ -94,11 +101,16 @@ internal object AppUpdaterRepository {
     private fun chooseBestApkAsset(
         assets: List<GitHubAssetDto>,
         supportedAbis: List<String>,
+        isTvBuild: Boolean,
     ): GitHubAssetDto? {
         val extension = AppUpdaterPlatform.packageExtension
         val apkAssets = assets.filter { asset ->
-            asset.name.endsWith(".$extension", ignoreCase = true) ||
-                (extension == "apk" && asset.contentType == "application/vnd.android.package-archive")
+            (asset.name.endsWith(".$extension", ignoreCase = true) ||
+                (extension == "apk" && asset.contentType == "application/vnd.android.package-archive")) &&
+                // Convencao de nome: asset de TV carrega o segmento "-tv-"
+                // (ex.: androidApp-full-tv-arm64-v8a-release.apk). TV so aceita
+                // esses; mobile exclui esses p/ nunca baixar o pacote .tv.
+                isTvAssetName(asset.name) == isTvBuild
         }
         for (abi in supportedAbis) {
             apkAssets.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
@@ -108,4 +120,10 @@ internal object AppUpdaterRepository {
             name.contains("universal") || name.contains("all")
         } ?: apkAssets.firstOrNull()
     }
+
+    private fun isTvAssetName(name: String): Boolean =
+        // "-tv-" do nome publicado; "fullTv" e o nome cru que o AGP gera,
+        // aceito como reserva se um APK de TV subir sem renomear.
+        name.lowercase().split(Regex("[^a-z0-9]+"))
+            .any { it == "tv" || it == "fulltv" || it == "playstoretv" }
 }
