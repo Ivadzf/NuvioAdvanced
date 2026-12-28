@@ -248,6 +248,10 @@ private class NuvioNavigationBarScopeImpl(
                     .weight(1f)
                     .clip(RoundedCornerShape(NuvioTokens.Radius.full))
                     .background(selectedBgColor)
+                    .tvFocusRing(
+                        shape = RoundedCornerShape(NuvioTokens.Radius.full),
+                        focusedScale = 1.06f,
+                    )
                     .selectable(
                         selected = selected,
                         enabled = true,
@@ -297,6 +301,10 @@ private class NuvioNavigationBarScopeImpl(
                     .weight(1f)
                     .clip(RoundedCornerShape(NuvioTokens.Radius.full))
                     .background(selectedBgColor)
+                    .tvFocusRing(
+                        shape = RoundedCornerShape(NuvioTokens.Radius.full),
+                        focusedScale = 1.06f,
+                    )
                     .selectable(
                         selected = selected,
                         enabled = true,
@@ -344,6 +352,10 @@ private class NuvioNavigationBarScopeImpl(
                     .weight(1f)
                     .clip(RoundedCornerShape(NuvioTokens.Radius.full))
                     .background(selectedBgColor)
+                    .tvFocusRing(
+                        shape = RoundedCornerShape(NuvioTokens.Radius.full),
+                        focusedScale = 1.06f,
+                    )
                     .selectable(
                         selected = selected,
                         enabled = true,
@@ -447,6 +459,7 @@ private class NuvioClassicNavigationBarScopeImpl(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .clip(tokens.components.navItemShape)
+                    .tvFocusRing(shape = tokens.components.navItemShape, focusedScale = 1.06f)
                     .selectable(
                         selected = selected,
                         enabled = true,
@@ -485,6 +498,7 @@ private class NuvioClassicNavigationBarScopeImpl(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .clip(tokens.components.navItemShape)
+                    .tvFocusRing(shape = tokens.components.navItemShape, focusedScale = 1.06f)
                     .selectable(
                         selected = selected,
                         enabled = true,
@@ -517,6 +531,7 @@ private class NuvioClassicNavigationBarScopeImpl(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .clip(tokens.components.navItemShape)
+                    .tvFocusRing(shape = tokens.components.navItemShape, focusedScale = 1.06f)
                     .selectable(
                         selected = selected,
                         enabled = true,

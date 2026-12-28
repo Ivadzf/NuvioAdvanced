@@ -92,6 +92,21 @@ internal fun Modifier.posterCardClickable(
         .then(this)
     if (onClick == null && onLongClick == null) return posterModifier
     return posterModifier
+        // TV: anel de foco visivel + segurar OK/Menu abre o mesmo menu
+        // do segurar-poster. No mobile os dois sao no-op.
+        .tvFocusRing(shape = androidx.compose.foundation.shape.RoundedCornerShape(zoomCornerRadius))
+        .tvLongOk(onLongClick = onLongClick?.let { longClick ->
+            {
+                source.bounds?.let { cardBounds ->
+                    PosterZoomAnchorHolder.stash(
+                        PosterZoomAnchor(cardBounds, zoomImageUrl, zoomCornerRadius).also {
+                            it.source = source
+                        },
+                    )
+                }
+                longClick()
+            }
+        })
         .combinedClickable(
             interactionSource = null,
             indication = if (onPosterClickAnchor == null) LocalIndication.current else null,

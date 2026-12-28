@@ -59,6 +59,8 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvLongOk
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -909,6 +911,7 @@ internal fun PlayerHeaderIconButton(
                 refractionHeight = 6.dp,
                 refractionAmount = 8.dp,
             )
+            .tvFocusRing(shape = CircleShape, focusedScale = 1.1f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -971,6 +974,7 @@ private fun SideControlButton(
                 refractionHeight = 8.dp,
                 refractionAmount = 12.dp,
             )
+            .tvFocusRing(shape = CircleShape, focusedScale = 1.1f)
             .clickable(onClick = onClick)
             .padding(metrics.sideButtonPadding)
             .semantics { this.contentDescription = contentDescription },
@@ -1042,6 +1046,7 @@ internal fun PlayPauseControlButton(
                     )
                 },
             )
+            .tvFocusRing(shape = CircleShape, focusedScale = 1.08f)
             .clickable(onClick = onClick)
             .padding(metrics.playButtonPadding),
         contentAlignment = Alignment.Center,
@@ -1720,6 +1725,8 @@ private fun PlayerActionPillButton(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(22.dp))
+            .tvFocusRing(shape = RoundedCornerShape(22.dp), focusedScale = 1.05f)
+            .tvLongOk(onLongClick = onLongClick)
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)

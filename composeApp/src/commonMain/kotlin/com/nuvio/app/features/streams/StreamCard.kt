@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.SkeletonBlock
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvLongOk
 import com.nuvio.app.features.debrid.DebridProviders
 import androidx.compose.ui.graphics.compositeOver
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
@@ -156,6 +158,8 @@ internal fun StreamCard(
                     Modifier
                 },
             )
+            .tvFocusRing(shape = cardShape, focusedScale = 1.015f)
+            .tvLongOk(onLongClick = onLongClick)
             .combinedClickable(
                 enabled = enabled,
                 onClick = onClick,

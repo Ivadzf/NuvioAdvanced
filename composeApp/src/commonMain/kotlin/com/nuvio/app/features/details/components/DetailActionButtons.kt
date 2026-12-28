@@ -57,6 +57,9 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.core.ui.appIconPainter
 import com.nuvio.app.core.ui.backdropControlColor
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvLongOk
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.details_download_action
@@ -270,6 +273,7 @@ fun DetailActionButtons(
                     Box(
                         modifier = Modifier
                             .size(iconButtonSize)
+                            .tvFocusRing(shape = CircleShape, focusedScale = 1.08f)
                             .clickable(role = Role.Button) {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 actionsExpanded = !actionsExpanded
@@ -315,6 +319,7 @@ fun DetailActionButtons(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusRing(shape = playShape, focusedScale = 1.02f)
                         .clickable(role = Role.Button, onClick = onDownloadClick)
                         .height(buttonHeight),
                     horizontalArrangement = Arrangement.Center,
@@ -688,6 +693,8 @@ internal fun DetailIconAction(
         Box(
             modifier = Modifier
                 .size(size)
+                .tvFocusRing(shape = CircleShape, focusedScale = 1.08f)
+                .tvLongOk(onLongClick = onLongClick)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -727,6 +734,9 @@ private fun PlayButton(
 ) {
         Surface(
             modifier = modifier
+                // TV: detalhes abrem com foco no Play, anel visivel.
+                .tvInitialFocus(enabled = playEnabled)
+                .tvFocusRing(shape = playShape, focusedScale = 1.03f)
                 .height(buttonHeight)
                 .then(
                     if (playEnabled) {
@@ -748,6 +758,7 @@ private fun PlayButton(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvLongOk(onLongClick = onPlayLongClick)
                     .combinedClickable(
                         enabled = playEnabled,
                         onClick = {

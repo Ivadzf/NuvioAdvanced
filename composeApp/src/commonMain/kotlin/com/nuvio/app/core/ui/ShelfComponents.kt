@@ -93,7 +93,8 @@ fun <T> NuvioShelfSection(
             )
         }
         LazyRow(
-            modifier = rowModifier.nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
+            // TV: voltar pra fileira devolve o foco pro poster onde estava.
+            modifier = rowModifier.tvFocusRestorer().nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
             state = state,
             contentPadding = rowContentPadding.withVerticalBar(),
             horizontalArrangement = Arrangement.spacedBy(itemSpacing),
@@ -359,6 +360,7 @@ private fun NuvioViewAllPill(
                 color = tokens.colors.surface,
                 shape = RoundedCornerShape(NuvioTokens.Radius.xl),
             )
+            .tvFocusRing(shape = RoundedCornerShape(NuvioTokens.Radius.xl), focusedScale = 1.1f)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {

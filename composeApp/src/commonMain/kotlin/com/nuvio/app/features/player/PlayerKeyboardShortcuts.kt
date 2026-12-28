@@ -59,10 +59,17 @@ internal fun Modifier.playerKeyboardShortcuts(
 
 private fun Key.toPlayerKeyboardShortcut(): PlayerKeyboardShortcut? = when (this) {
     Key.Spacebar -> PlayerKeyboardShortcut.TogglePlayback
-    Key.DirectionLeft -> PlayerKeyboardShortcut.SeekBackward
-    Key.DirectionRight -> PlayerKeyboardShortcut.SeekForward
+    // TV (controle): OK/Enter e teclas de midia fazem o basico sem
+    // precisar focar botao. Com painel/sheet aberto o handler esta
+    // desligado (enabledState) e as setas/OK navegam no painel; o
+    // voltar fecha o painel antes de sair do player.
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter,
+    Key.MediaPlayPause ->
+        PlayerKeyboardShortcut.TogglePlayback
+    Key.DirectionLeft, Key.MediaRewind -> PlayerKeyboardShortcut.SeekBackward
+    Key.DirectionRight, Key.MediaFastForward -> PlayerKeyboardShortcut.SeekForward
     Key.DirectionUp -> PlayerKeyboardShortcut.VolumeUp
     Key.DirectionDown -> PlayerKeyboardShortcut.VolumeDown
-    Key.Escape -> PlayerKeyboardShortcut.Exit
+    Key.Escape, Key.MediaStop -> PlayerKeyboardShortcut.Exit
     else -> null
 }

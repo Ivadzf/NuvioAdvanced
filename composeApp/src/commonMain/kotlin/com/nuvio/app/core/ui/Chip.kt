@@ -23,7 +23,10 @@ fun Chip(
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.tvFocusRing(
+            shape = RoundedCornerShape(NuvioTokens.Radius.md),
+            focusedScale = 1.06f,
+        ),
         enabled = enabled,
         shape = RoundedCornerShape(NuvioTokens.Radius.md),
         color = if (selected) tokens.colors.overlaySelected else Color.Transparent,

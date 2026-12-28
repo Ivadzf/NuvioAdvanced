@@ -65,6 +65,8 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioToastHost
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.settings.AppBrandWordmark
 import com.nuvio.app.features.settings.SupporterBadgeIfPresent
@@ -280,6 +282,7 @@ fun ProfileSelectionScreen(
                                         isEditMode = isEditMode,
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
+                                        tvInitialFocus = currentIndex == 0,
                                         onClick = { tapCenter ->
                                             onProfileClick(profile, tapCenter)
                                         },
@@ -316,6 +319,7 @@ fun ProfileSelectionScreen(
                                                 isEditMode = isEditMode,
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
+                                                tvInitialFocus = currentIndex == 0,
                                                 onClick = { tapCenter ->
                                                     onProfileClick(profile, tapCenter)
                                                 },
@@ -355,6 +359,7 @@ fun ProfileSelectionScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                             shape = RoundedCornerShape(24.dp),
                         )
+                        .tvFocusRing(shape = RoundedCornerShape(24.dp), focusedScale = 1.04f)
                         .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
                         .padding(horizontal = 24.dp, vertical = 10.dp),
                 ) {
@@ -381,6 +386,7 @@ fun ProfileSelectionScreen(
                         modifier = Modifier
                             .graphicsLayer { alpha = manageAlpha.value }
                             .clip(RoundedCornerShape(24.dp))
+                            .tvFocusRing(shape = RoundedCornerShape(24.dp), focusedScale = 1.04f)
                             .clickable(enabled = interactionEnabled, onClick = onSignInWithAccount)
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                     )
@@ -426,6 +432,7 @@ private fun ProfileAvatarCard(
     animDelay: Int,
     enabled: Boolean,
     onClick: (Offset) -> Unit,
+    tvInitialFocus: Boolean = false,
 ) {
     val avatarColor = remember(profile.avatarColorHex) {
         parseHexColor(profile.avatarColorHex)
@@ -468,6 +475,8 @@ private fun ProfileAvatarCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
+            .tvInitialFocus(enabled = tvInitialFocus && enabled)
+            .tvFocusRing(shape = RoundedCornerShape(20.dp), focusedScale = 1.06f)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -636,6 +645,7 @@ private fun AddProfileCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
+            .tvFocusRing(shape = RoundedCornerShape(20.dp), focusedScale = 1.06f)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,

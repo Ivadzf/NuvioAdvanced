@@ -122,6 +122,10 @@ import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.glass.isAmbientLiquidGlassActive
 import com.nuvio.app.core.ui.NuvioTokens
+import com.nuvio.app.core.ui.tvFocusRestorer
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvLongOk
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
@@ -937,7 +941,8 @@ internal fun StreamList(
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        // TV: voltar do player/sheet devolve o foco pra fonte onde estava.
+        modifier = modifier.tvFocusRestorer().fillMaxWidth(),
         contentPadding = PaddingValues(
             horizontal = 12.dp,
             vertical = 12.dp,
@@ -1004,6 +1009,7 @@ internal fun StreamList(
                         onStreamLongPress = onStreamLongPress,
                         resumePositionMs = resumePositionMs,
                         resumeProgressFraction = resumeProgressFraction,
+                        tvInitialFocusFirst = pinnedIndex == 0,
                     )
                 }
                 pinnedFirst.remainingGroups.forEachIndexed { groupIndex, group ->
@@ -1022,6 +1028,7 @@ internal fun StreamList(
                         onStreamLongPress = onStreamLongPress,
                         resumePositionMs = resumePositionMs,
                         resumeProgressFraction = resumeProgressFraction,
+                        tvInitialFocusFirst = pinnedFirst.pinnedGroups.isEmpty() && groupIndex == 0,
                     )
                 }
                 if (smartStreams != null) {
@@ -1069,6 +1076,7 @@ private fun LazyListScope.streamSection(
     onStreamLongPress: (StreamItem) -> Unit,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
+    tvInitialFocusFirst: Boolean = false,
 ) {
     if (group.streams.isEmpty() && !group.isLoading) return
 
@@ -1118,7 +1126,7 @@ private fun LazyListScope.streamSection(
                     stream = stream,
                 )
             },
-        ) { _, stream ->
+        ) { itemIndex, stream ->
             val isDownloaded = stream.isLocalDownload
             val isSelectable = stream.isSelectableForPlayback(debridEnabled)
             val isUnsupportedTorrentStream =
@@ -1142,6 +1150,9 @@ private fun LazyListScope.streamSection(
                         NuvioToastController.show(torrentNotSupportedText)
                     }
                 },
+                modifier = Modifier.tvInitialFocus(
+                    enabled = tvInitialFocusFirst && sourceIndex == 0 && itemIndex == 0,
+                ),
                 onLongClick = {
                     if (
                         stream.playableDirectUrl != null ||
@@ -1265,6 +1276,8 @@ private fun StreamSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRing(focusedScale = 1.01f)
+            .tvLongOk(onLongClick = { if (pinTarget != null) pinSheetVisible = true })
             .combinedClickable(
                 onClick = {},
                 onLongClick = { if (pinTarget != null) pinSheetVisible = true },
@@ -1323,6 +1336,8 @@ private fun StreamSourceHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRing(focusedScale = 1.01f)
+            .tvLongOk(onLongClick = { if (pinTarget != null) pinSheetVisible = true })
             .combinedClickable(
                 onClick = {},
                 onLongClick = { if (pinTarget != null) pinSheetVisible = true },

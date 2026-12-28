@@ -103,6 +103,8 @@ import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.core.ui.centeredVerticalBarPadding
 import com.nuvio.app.core.ui.withVerticalBar
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
@@ -589,6 +591,13 @@ internal fun HomeHeroSection(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                // TV: Home abre com foco no hero; anel sem escala
+                                // (o hero ja ocupa a largura toda).
+                                .tvInitialFocus(enabled = onItemClick != null)
+                                .tvFocusRing(
+                                    shape = RoundedCornerShape(HERO_CARD_CORNER_RADIUS),
+                                    focusedScale = 1f,
+                                )
                                 .clickable(enabled = onItemClick != null) {
                                     onItemClick?.invoke(currentItem)
                                 },
@@ -597,6 +606,13 @@ internal fun HomeHeroSection(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                // TV: Home abre com foco no hero; anel sem escala
+                                // (o hero ja ocupa a largura toda).
+                                .tvInitialFocus(enabled = onItemClick != null)
+                                .tvFocusRing(
+                                    shape = RoundedCornerShape(HERO_CARD_CORNER_RADIUS),
+                                    focusedScale = 1f,
+                                )
                                 .clickable(enabled = onItemClick != null) {
                                     onItemClick?.invoke(currentItem)
                                 },
@@ -671,6 +687,7 @@ internal fun HomeHeroSection(
                                 )
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.35f))
+                                .tvFocusRing(shape = CircleShape, focusedScale = 1.1f)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
