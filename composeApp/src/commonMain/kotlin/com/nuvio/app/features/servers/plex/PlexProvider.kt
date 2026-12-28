@@ -26,11 +26,13 @@ import com.nuvio.app.features.servers.ServerTitle
 import com.nuvio.app.features.servers.ServerTitleQuery
 import com.nuvio.app.features.servers.ServerTrack
 import com.nuvio.app.features.servers.mediabrowser.buildUrl
+import com.nuvio.app.features.servers.mediabrowser.normalizeServerAddress
 import com.nuvio.app.features.servers.mediabrowser.pathSegment
 import com.nuvio.app.features.servers.verifiedTitleMatches
 import com.nuvio.app.features.streams.StreamSubtitle
 import io.ktor.client.HttpClient
 import io.ktor.http.HttpMethod
+import io.ktor.http.Url
 import kotlin.concurrent.Volatile
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -61,6 +63,8 @@ internal class PlexProvider(
         ServerCapability.TRANSCODING,
     )
 
+    override val supportsTokenSignIn: Boolean = true
+
     private val client = if (clientId != null) PlexClient(http, clientId) else PlexClient(http)
     val account = PlexAccountClient(client, now)
     private val lock = SynchronizedObject()
@@ -78,6 +82,31 @@ internal class PlexProvider(
     }
 
     suspend fun reach(server: PlexServer): PlexServer = account.reach(server, ::machineId)
+
+    /**
+     * Direct connection with the server address and an X-Plex-Token the user already has, without
+     * plex.tv. The token is proven against the server root, which also names the server; the
+     * optional [username] only labels whose token it is.
+     */
+    override suspend fun signInWithToken(address: String, username: String, token: String): ServerSignIn {
+        val cleanToken = token.trim()
+        if (cleanToken.isEmpty()) throw ServerException(ServerFailure.AUTH_REQUIRED)
+        val normalized = normalizeServerAddress(address) ?: throw ServerException(ServerFailure.NOT_FOUND)
+        val root = container(normalized, cleanToken, "/")
+        val machineId = root.machineIdentifier?.takeIf { it.isNotBlank() }
+            ?: throw ServerException(ServerFailure.FAILED)
+        val serverName = root.friendlyName?.takeIf { it.isNotBlank() } ?: Url(normalized).host
+        val user = username.trim()
+        return ServerSignIn(
+            address = normalized,
+            serverName = serverName,
+            serverId = machineId,
+            userId = if (user.isBlank()) MANUAL_USER_ID else "$MANUAL_USER_ID:${user.lowercase()}",
+            userName = user.ifBlank { serverName },
+            token = cleanToken,
+            manualToken = true,
+        )
+    }
 
     /** The connection for [user] on [server]; [server] must have been reached and carry [user]'s server token. */
     fun signIn(server: PlexServer, user: PlexAccount): ServerSignIn = ServerSignIn(
@@ -559,6 +588,7 @@ internal class PlexProvider(
 
     internal companion object {
         const val ID = "plex"
+        const val MANUAL_USER_ID = "manual"
         const val IDENTITY_PATH = "/identity"
         const val SECTIONS_PATH = "/library/sections"
         const val METADATA_PATH = "/library/metadata"

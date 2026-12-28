@@ -230,6 +230,7 @@ object ServerRepository {
             enabled = true,
             useCatalogMetadata = existing?.useCatalogMetadata ?: false,
             importWatchState = existing?.importWatchState ?: false,
+            manualToken = signIn.manualToken,
         )
         val libraries = provider.libraries(ServerSession(draft, signIn.token))
         if (startedGeneration != generation || profileId != loadedProfileId) {
@@ -284,7 +285,7 @@ object ServerRepository {
         saveConnections(_uiState.value.connections.filterNot { it.id == connectionId }, invalidate = true)
         deleteCredential(connection.credentialRef)
         setFailure(connectionId, null)
-        if (session != null) {
+        if (session != null && !connection.manualToken) {
             scope.launch {
                 withContext(NonCancellable) {
                     withTimeoutOrNull(5_000L) {

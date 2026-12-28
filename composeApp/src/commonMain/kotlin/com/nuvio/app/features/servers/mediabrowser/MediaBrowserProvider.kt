@@ -37,6 +37,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.ListSerializer
 
 internal data class Endpoint(
     val path: String,
@@ -49,6 +50,7 @@ internal abstract class MediaBrowserProvider(
     http: HttpClient,
 ) : ServerProvider {
     override val capabilities: Set<ServerCapability> = ServerCapability.entries.toSet()
+    override val supportsTokenSignIn: Boolean = true
 
     private val client = MediaBrowserClient(authorizationHeader, http)
     private val lock = SynchronizedObject()
@@ -92,6 +94,42 @@ internal abstract class MediaBrowserProvider(
             userName = user.name ?: username,
             token = token,
         )
+    }
+
+    override suspend fun signInWithToken(address: String, username: String, token: String): ServerSignIn {
+        val cleanToken = token.trim()
+        if (cleanToken.isEmpty()) throw ServerException(ServerFailure.AUTH_REQUIRED)
+        val normalized = normalizeServerAddress(address, apiPath) ?: throw ServerException(ServerFailure.NOT_FOUND)
+        val (baseUrl, info) = publicInfo(normalized)
+        if (!isSupported(info)) throw ServerException(ServerFailure.UNSUPPORTED)
+        val user = tokenUser(baseUrl, username.trim(), cleanToken)
+        val serverId = info.id?.takeIf { it.isNotBlank() } ?: throw ServerException(ServerFailure.FAILED)
+        return ServerSignIn(
+            address = baseUrl,
+            serverName = info.serverName?.takeIf { it.isNotBlank() } ?: Url(baseUrl).host,
+            serverId = serverId,
+            userId = user.id,
+            userName = user.name?.takeIf { it.isNotBlank() } ?: username.trim(),
+            token = cleanToken,
+            manualToken = true,
+        )
+    }
+
+    /**
+     * Who [token] acts as. A user access token answers /Users/Me; an API key does not belong to a
+     * user, so it falls back to the user list and the [username] the owner typed.
+     */
+    private suspend fun tokenUser(baseUrl: String, username: String, token: String): UserInfo {
+        try {
+            return client.get(baseUrl + apiPath, "/Users/Me", UserInfo.serializer(), token)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: ServerException) {
+            if (failure.failure == ServerFailure.UNREACHABLE) throw failure
+        }
+        if (username.isBlank()) throw ServerException(ServerFailure.AUTH_REQUIRED)
+        val users = client.get(baseUrl + apiPath, "/Users", ListSerializer(UserInfo.serializer()), token)
+        return pickTokenUser(users, username) ?: throw ServerException(ServerFailure.AUTH_REQUIRED)
     }
 
     private suspend fun publicInfo(baseUrl: String): Pair<String, PublicInfo> {
@@ -652,3 +690,7 @@ internal abstract class MediaBrowserProvider(
         val EMBEDDED_SUBTITLES = TEXT_SUBTITLES + "mov_text" + IMAGE_SUBTITLES
     }
 }
+
+/** The user an API key should act as: the one whose name the owner typed, case aside. */
+internal fun pickTokenUser(users: List<UserInfo>, username: String): UserInfo? =
+    users.firstOrNull { it.name?.trim().equals(username.trim(), ignoreCase = true) }

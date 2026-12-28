@@ -59,4 +59,9 @@
     <string name="servers_resume_row">Continuar a ver</string>
     <string name="servers_failure_unsupported">O servidor não suporta este item.</string>
     <string name="servers_failure_incomplete">Ainda a verificar a biblioteca deste servidor. Tenta novamente daqui a pouco.</string>
+    <string name="servers_use_token">Usar endereço + token</string>
+    <string name="servers_use_sign_in">Usar login em vez disso</string>
+    <string name="servers_token">Token / chave de API</string>
+    <string name="servers_token_subtitle">Insira o endereço do seu servidor %1$s e um token ou chave de API do seu próprio servidor. Nada é enviado para outro lugar.</string>
+    <string name="servers_token_username_hint">Só é necessário com chave de API</string>
 </resources>

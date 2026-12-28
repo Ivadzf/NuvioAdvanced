@@ -71,6 +71,7 @@ import nuvio.composeapp.generated.resources.plex_users_title
 import nuvio.composeapp.generated.resources.servers_has_pin
 import nuvio.composeapp.generated.resources.servers_sign_in_title
 import nuvio.composeapp.generated.resources.servers_signing_in
+import nuvio.composeapp.generated.resources.servers_use_token
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,6 +80,7 @@ internal fun PlexSignInSheet(
     provider: PlexProvider,
     onConnected: (ServerConnection) -> Unit,
     onDismiss: () -> Unit,
+    onManualToken: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val scope = rememberCoroutineScope()
@@ -110,7 +112,7 @@ internal fun PlexSignInSheet(
                 ),
         ) {
             when (state.step) {
-                PlexSignInStep.CODE -> CodeStep(state, flow)
+                PlexSignInStep.CODE -> CodeStep(state, flow, onManualToken)
                 PlexSignInStep.SERVERS -> ServersStep(state, flow)
                 PlexSignInStep.USERS -> UsersStep(state, flow)
                 PlexSignInStep.PIN -> PinStep(state, flow)
@@ -125,7 +127,7 @@ internal fun PlexSignInSheet(
 }
 
 @Composable
-private fun CodeStep(state: PlexSignInState, flow: PlexSignInFlow) {
+private fun CodeStep(state: PlexSignInState, flow: PlexSignInFlow, onManualToken: () -> Unit) {
     val tokens = MaterialTheme.nuvio
     val uriHandler = LocalUriHandler.current
     var opened by remember(state.pin) { mutableStateOf(false) }
@@ -173,6 +175,7 @@ private fun CodeStep(state: PlexSignInState, flow: PlexSignInFlow) {
             stringResource(if (other == PlexCodeMode.LINK) Res.string.plex_use_code else Res.string.plex_use_browser),
         ) { flow.newCode(other) }
     }
+    SignInTextButton(stringResource(Res.string.servers_use_token), onClick = onManualToken)
 }
 
 @Composable

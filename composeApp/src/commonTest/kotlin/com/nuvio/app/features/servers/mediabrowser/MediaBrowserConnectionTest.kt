@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class MediaBrowserConnectionTest {
     private val jellyfin = JellyfinProvider(TestHttp().client)
@@ -61,5 +62,32 @@ class MediaBrowserConnectionTest {
         assertFalse(emby.isSupported(PublicInfo(version = "4.6.7.0")))
         assertFalse(emby.isSupported(PublicInfo(version = "10.10.7", productName = "Jellyfin Server")))
         assertFalse(emby.isSupported(PublicInfo(version = null)))
+    }
+
+    @Test
+    fun pickTokenUserMatchesUsernameIgnoringCase() {
+        val users = listOf(UserInfo(id = "u1", name = "Davi"), UserInfo(id = "u2", name = "Guest"))
+        assertEquals("u1", pickTokenUser(users, " davi ")?.id)
+        assertNull(pickTokenUser(users, "nobody"))
+        assertNull(pickTokenUser(users, ""))
+    }
+
+    @Test
+    fun signInWithUserTokenReadsUsersMe() = runTest {
+        val http = TestHttp { request ->
+            when (request.url.encodedPath) {
+                "/System/Info/Public" -> """{"ServerName":"Casa","Version":"10.10.7","ProductName":"Jellyfin Server","Id":"srv-1"}"""
+                "/Users/Me" -> """{"Id":"u1","Name":"Davi"}"""
+                else -> error("Unexpected request ${'$'}{request.url}")
+            }
+        }
+        val signIn = JellyfinProvider(http.client).signInWithToken("192.168.1.10:8096", "", " token-1 ")
+        assertEquals("http://192.168.1.10:8096", signIn.address)
+        assertEquals("Casa", signIn.serverName)
+        assertEquals("srv-1", signIn.serverId)
+        assertEquals("u1", signIn.userId)
+        assertEquals("Davi", signIn.userName)
+        assertEquals("token-1", signIn.token)
+        assertTrue(signIn.manualToken)
     }
 }

@@ -32,7 +32,8 @@ object AniListTracker : TrackingAuthProvider {
     val libraryProvider = AniListTrackingLibraryProvider(sync, writes, ::ensureLoaded)
     internal val ratingProvider = AniListRatingsProvider(sync, writes)
     val authState: StateFlow<AniListAuthState> = store.state
-    private val authenticated = MutableStateFlow(store.state.value.isAuthenticated)
+    // Connected for reading: a real sign-in, or a public username read without one.
+    private val authenticated = MutableStateFlow(store.state.value.canRead)
     override val isAuthenticated: StateFlow<Boolean> = authenticated.asStateFlow()
     override val accountGeneration: Long get() = store.scope().generation
     override val descriptor = TrackingProviderDescriptor(
@@ -54,7 +55,7 @@ object AniListTracker : TrackingAuthProvider {
     init {
         coroutineScope.launch {
             store.state.collectLatest { state ->
-                authenticated.value = state.scope.profileId == activeProfile.value && state.isAuthenticated
+                authenticated.value = state.scope.profileId == activeProfile.value && state.canRead
             }
         }
     }
@@ -91,6 +92,31 @@ object AniListTracker : TrackingAuthProvider {
     fun disconnect() {
         store.clearAuth(store.scope())
         authenticated.value = false
+    }
+
+    /**
+     * Read [username]'s public AniList lists without sign-in (library/progress in, nothing out).
+     * False when the user does not exist or cannot be read anonymously.
+     */
+    suspend fun connectPublicUsername(username: String): Boolean {
+        ensureLoaded()
+        if (store.state.value.isAuthenticated) return false
+        val viewer = try {
+            api.userByName(username)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            return false
+        } ?: return false
+        if (!store.setPublicUsername(viewer, store.scope())) return false
+        authenticated.value = true
+        sync.refresh(TrackingRefreshIntent.INVALIDATED)
+        return store.state.value.isPublicReadOnly
+    }
+
+    fun disconnectPublicUsername() {
+        store.clearPublicUsername(store.scope())
+        authenticated.value = store.state.value.canRead
     }
 
     fun syncNow() {
@@ -146,13 +172,13 @@ object AniListTracker : TrackingAuthProvider {
     override fun ensureLoaded() {
         if (activeProfile.value != ProfileRepository.activeProfileId) onProfileChanged()
         store.refreshExpiry()
-        authenticated.value = store.state.value.isAuthenticated
+        authenticated.value = store.state.value.canRead
     }
 
     override fun onProfileChanged() {
         activeProfile.value = ProfileRepository.activeProfileId
         store.selectProfile(activeProfile.value)
-        authenticated.value = store.state.value.isAuthenticated
+        authenticated.value = store.state.value.canRead
     }
 
     override fun clearLocalState() {

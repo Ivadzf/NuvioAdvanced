@@ -412,4 +412,20 @@ class PlexProviderTest {
         assertEquals(TrackingExternalIds(anidb = 23), legacyGuidIds("com.plexapp.agents.hama://anidb-23?lang=en"))
         assertEquals(TrackingExternalIds(), legacyGuidIds("plex://movie/5d776825880197001ec967c6"))
     }
+
+    @Test
+    fun signInWithTokenProvesTokenAgainstServerRoot() = runTest {
+        val (plex, http) = provider {
+            ok("{\"MediaContainer\":{\"machineIdentifier\":\"machine-9\",\"friendlyName\":\"Casa\"}}")
+        }
+        val signIn = plex.signInWithToken("192.168.1.20:32400", "Davi", " plex-token ")
+        assertEquals("http://192.168.1.20:32400", signIn.address)
+        assertEquals("Casa", signIn.serverName)
+        assertEquals("machine-9", signIn.serverId)
+        assertEquals("manual:davi", signIn.userId)
+        assertEquals("Davi", signIn.userName)
+        assertEquals("plex-token", signIn.token)
+        assertTrue(signIn.manualToken)
+        assertEquals("plex-token", http.requests.single().headers["X-Plex-Token"])
+    }
 }

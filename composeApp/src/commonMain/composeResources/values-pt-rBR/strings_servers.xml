@@ -114,4 +114,9 @@
     <string name="servers_pin_hint">PIN</string>
     <string name="servers_pin_title">PIN de %1$s</string>
     <string name="servers_failure_remote_playback">O Plex só permite reprodução deste servidor fora da rede doméstica com Plex Pass ou Remote Watch Pass.</string>
+    <string name="servers_use_token">Usar endereço + token</string>
+    <string name="servers_use_sign_in">Usar login em vez disso</string>
+    <string name="servers_token">Token / chave de API</string>
+    <string name="servers_token_subtitle">Insira o endereço do seu servidor %1$s e um token ou chave de API do seu próprio servidor. Nada é enviado para outro lugar.</string>
+    <string name="servers_token_username_hint">Só é necessário com chave de API</string>
 </resources>

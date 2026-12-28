@@ -1,10 +1,26 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.format.formatLocalDateTime
 import com.nuvio.app.features.anilist.AniListAuthError
@@ -24,10 +40,11 @@ internal fun AniListProviderCard(modifier: Modifier = Modifier) {
     val sync by AniListTracker.sync.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val syncStatus = sync.takeIf { it.scope == auth.scope }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
     TrackingProviderCard(
         brand = TrackingBrand.ANILIST,
         mode = when {
-            auth.isAuthenticated -> TrackingConnectionCardMode.CONNECTED
+            auth.canRead -> TrackingConnectionCardMode.CONNECTED
             auth.awaitingApproval -> TrackingConnectionCardMode.AWAITING_APPROVAL
             else -> TrackingConnectionCardMode.DISCONNECTED
         },
@@ -35,9 +52,16 @@ internal fun AniListProviderCard(modifier: Modifier = Modifier) {
         isLoading = auth.isBusy,
         connectedLabel = stringResource(
             Res.string.settings_anilist_connected_as,
-            auth.viewer?.name ?: stringResource(Res.string.settings_anilist_account_fallback),
+            auth.reader?.name ?: auth.publicUsername
+                ?: stringResource(Res.string.settings_anilist_account_fallback),
         ),
-        connectedDescription = stringResource(Res.string.settings_anilist_connected_description),
+        connectedDescription = stringResource(
+            if (auth.isPublicReadOnly) {
+                Res.string.settings_anilist_public_connected_description
+            } else {
+                Res.string.settings_anilist_connected_description
+            },
+        ),
         signInDescription = stringResource(Res.string.settings_anilist_sign_in_description),
         finishSignInLabel = stringResource(Res.string.settings_anilist_finish_sign_in),
         approvalDescription = stringResource(Res.string.settings_anilist_approval_description),
@@ -49,7 +73,7 @@ internal fun AniListProviderCard(modifier: Modifier = Modifier) {
         isSyncing = syncStatus?.isLoading == true,
         statusMessage = when {
             syncStatus?.isLoading == true -> stringResource(Res.string.settings_anilist_syncing)
-            auth.isAuthenticated && syncStatus?.snapshot?.checkedAtEpochMs != null -> stringResource(
+            auth.canRead && syncStatus?.snapshot?.checkedAtEpochMs != null -> stringResource(
                 Res.string.settings_anilist_last_synced,
                 formatLocalDateTime(syncStatus.snapshot.checkedAtEpochMs),
             )
@@ -61,7 +85,9 @@ internal fun AniListProviderCard(modifier: Modifier = Modifier) {
         onConnectRequested = { AniListTracker.connect() },
         onResumeAuthorization = { AniListTracker.pendingAuthorizationUrl() },
         onCancelAuthorization = { AniListTracker.cancelAuthorization() },
-        onDisconnect = { AniListTracker.disconnect() },
+        onDisconnect = {
+            if (auth.isPublicReadOnly) AniListTracker.disconnectPublicUsername() else AniListTracker.disconnect()
+        },
         onSyncRequested = {
             scope.launch {
                 WatchProgressSourceCoordinator.refreshProviderAndActiveSource(
@@ -74,8 +100,74 @@ internal fun AniListProviderCard(modifier: Modifier = Modifier) {
                 )
             }
         },
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
     )
+    if (!auth.isAuthenticated) {
+        AniListPublicUsernameRow()
+    }
+    }
+}
+
+/** Read a public AniList username's lists without sign-in: library/progress in, nothing written. */
+@Composable
+private fun AniListPublicUsernameRow() {
+    val scope = rememberCoroutineScope()
+    var username by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = username,
+                onValueChange = {
+                    username = it
+                    failed = false
+                },
+                modifier = Modifier.weight(1f),
+                enabled = !busy,
+                singleLine = true,
+                label = { Text(stringResource(Res.string.settings_anilist_public_username)) },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                ),
+            )
+            Button(
+                onClick = {
+                    busy = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            failed = !AniListTracker.connectPublicUsername(username)
+                        } catch (_: Throwable) {
+                            failed = true
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy && username.isNotBlank(),
+            ) {
+                Text(stringResource(Res.string.settings_anilist_public_connect))
+            }
+        }
+        Text(
+            text = stringResource(
+                if (failed) {
+                    Res.string.settings_anilist_public_failed
+                } else {
+                    Res.string.settings_anilist_public_description
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
 }
 
 @Composable

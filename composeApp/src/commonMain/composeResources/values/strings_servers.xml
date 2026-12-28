@@ -114,4 +114,9 @@
     <string name="silo_error_temporary_password">Change your temporary password in Silo's web app first, then sign in again.</string>
     <string name="silo_error_password_off">This server has password sign-in turned off. Use a code instead.</string>
     <string name="silo_error_too_many_tries">Too many attempts. Wait a moment and try again.</string>
+    <string name="servers_use_token">Use address + token</string>
+    <string name="servers_use_sign_in">Use sign-in instead</string>
+    <string name="servers_token">Token / API key</string>
+    <string name="servers_token_subtitle">Enter your %1$s server address and a token or API key from your own server. Nothing is sent anywhere else.</string>
+    <string name="servers_token_username_hint">Only needed with an API key</string>
 </resources>

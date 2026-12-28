@@ -168,7 +168,21 @@ data class AniListAuthState(
     val awaitingApproval: Boolean = false,
     val isBusy: Boolean = false,
     val error: AniListAuthError? = null,
-)
+    /** Public AniList username read without sign-in; only used while not authenticated. */
+    val publicUsername: String? = null,
+    val publicViewer: AniListViewer? = null,
+) {
+    /** Reading someone's public lists: library and progress come in, nothing is ever written. */
+    val isPublicReadOnly: Boolean
+        get() = !isAuthenticated && !publicUsername.isNullOrBlank()
+
+    val canRead: Boolean
+        get() = isAuthenticated || isPublicReadOnly
+
+    /** The account whose lists are read: the signed-in viewer, or the public username's owner. */
+    val reader: AniListViewer?
+        get() = if (isAuthenticated) viewer else publicViewer
+}
 
 @Serializable
 internal data class AniListStoredAuth(
@@ -176,6 +190,8 @@ internal data class AniListStoredAuth(
     val expiresAtEpochMs: Long? = null,
     val viewer: AniListViewer? = null,
     val pendingSinceEpochMs: Long? = null,
+    val publicUsername: String? = null,
+    val publicViewer: AniListViewer? = null,
 ) {
     override fun toString(): String = "AniListStoredAuth()"
 }

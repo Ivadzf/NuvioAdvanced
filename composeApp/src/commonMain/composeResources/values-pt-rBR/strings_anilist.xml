@@ -28,4 +28,9 @@
     <string name="settings_anilist_auth_revoked">Sua conexão com o AniList expirou ou foi revogada. Conecte-se novamente para retomar a sincronização.</string>
     <string name="settings_anilist_unavailable">Não foi possível sincronizar com o AniList. Tente novamente.</string>
     <string name="settings_anilist_rate_limited">O limite de solicitações do AniList foi atingido. A sincronização será retomada em breve.</string>
+    <string name="settings_anilist_public_username">Usuário público do AniList</string>
+    <string name="settings_anilist_public_connect">Ler listas</string>
+    <string name="settings_anilist_public_description">Ou leia as listas de um usuário público sem entrar. Biblioteca e progresso entram; nada é escrito de volta.</string>
+    <string name="settings_anilist_public_failed">Não foi possível ler esse usuário. Confira o nome e se as listas são públicas.</string>
+    <string name="settings_anilist_public_connected_description">Lendo as listas deste usuário público. Biblioteca e progresso entram; nada é escrito de volta. Entre na conta para sincronizar nos dois sentidos.</string>
 </resources>

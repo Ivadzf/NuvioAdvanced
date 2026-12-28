@@ -63,6 +63,11 @@ import nuvio.composeapp.generated.resources.servers_failure_remote_playback
 import nuvio.composeapp.generated.resources.servers_password
 import nuvio.composeapp.generated.resources.servers_sign_in_subtitle
 import nuvio.composeapp.generated.resources.servers_sign_in_title
+import nuvio.composeapp.generated.resources.servers_token
+import nuvio.composeapp.generated.resources.servers_token_subtitle
+import nuvio.composeapp.generated.resources.servers_token_username_hint
+import nuvio.composeapp.generated.resources.servers_use_sign_in
+import nuvio.composeapp.generated.resources.servers_use_token
 import nuvio.composeapp.generated.resources.servers_username
 import org.jetbrains.compose.resources.stringResource
 
@@ -79,9 +84,26 @@ internal fun ServerSignInSheet(
     onConnected: (ServerConnection) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var manualToken by remember { mutableStateOf(false) }
+    if (manualToken) {
+        ManualTokenSheet(
+            provider = request.provider,
+            address = request.address,
+            username = request.username,
+            onConnected = onConnected,
+            onDismiss = onDismiss,
+            onBack = { manualToken = false },
+        )
+        return
+    }
     when (val provider = request.provider) {
         is PlexProvider -> {
-            PlexSignInSheet(provider = provider, onConnected = onConnected, onDismiss = onDismiss)
+            PlexSignInSheet(
+                provider = provider,
+                onConnected = onConnected,
+                onDismiss = onDismiss,
+                onManualToken = { manualToken = true },
+            )
             return
         }
         is SiloProvider -> {
@@ -230,6 +252,179 @@ internal fun ServerSignInSheet(
                     Text(stringResource(Res.string.servers_connect))
                 }
             }
+            if (request.provider.supportsTokenSignIn) {
+                SignInTextButton(
+                    text = stringResource(Res.string.servers_use_token),
+                    enabled = !connecting,
+                    onClick = { manualToken = true },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Address + token/API key the user already has for their own server. The username is optional:
+ * a user token identifies its owner, an API key needs the username it should act as.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ManualTokenSheet(
+    provider: ServerProvider,
+    address: String = "",
+    username: String = "",
+    onConnected: (ServerConnection) -> Unit,
+    onDismiss: () -> Unit,
+    onBack: () -> Unit = onDismiss,
+) {
+    val tokens = MaterialTheme.nuvio
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var serverAddress by rememberSaveable { mutableStateOf(address) }
+    var user by rememberSaveable { mutableStateOf(username) }
+    var token by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<ServerFailure?>(null) }
+    val canConnect = !connecting && serverAddress.isNotBlank() && token.isNotBlank()
+
+    fun connect() {
+        if (!canConnect) return
+        connecting = true
+        error = null
+        scope.launch {
+            try {
+                val connection = ServerRepository.connect(provider) {
+                    provider.signInWithToken(serverAddress, user.trim(), token)
+                }
+                token = ""
+                dismissNuvioBottomSheet(sheetState) { onConnected(connection) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: ServerException) {
+                error = failure.failure
+            } catch (_: Exception) {
+                error = ServerFailure.FAILED
+            } finally {
+                connecting = false
+            }
+        }
+    }
+
+    NuvioModalBottomSheet(
+        onDismissRequest = { if (!connecting) onDismiss() },
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(
+                    start = tokens.spacing.sheetPadding,
+                    end = tokens.spacing.sheetPadding,
+                    bottom = tokens.spacing.sheetPadding,
+                ),
+        ) {
+            SheetHeader(
+                title = stringResource(Res.string.servers_sign_in_title, provider.displayName),
+                subtitle = stringResource(Res.string.servers_token_subtitle, provider.displayName),
+            )
+            Spacer(modifier = Modifier.height(NuvioTokens.Space.s20))
+            Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12)) {
+                OutlinedTextField(
+                    value = serverAddress,
+                    onValueChange = {
+                        serverAddress = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !connecting,
+                    singleLine = true,
+                    label = { Text(stringResource(Res.string.servers_address)) },
+                    placeholder = { Text(stringResource(Res.string.servers_address_hint)) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                    shape = tokens.shapes.button,
+                    colors = sheetFieldColors(),
+                )
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = {
+                        user = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !connecting,
+                    singleLine = true,
+                    label = { Text(stringResource(Res.string.servers_username)) },
+                    placeholder = { Text(stringResource(Res.string.servers_token_username_hint)) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Next,
+                    ),
+                    shape = tokens.shapes.button,
+                    colors = sheetFieldColors(),
+                )
+                SettingsSecretTextField(
+                    value = token,
+                    onValueChange = {
+                        token = it
+                        error = null
+                    },
+                    label = stringResource(Res.string.servers_token),
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !connecting,
+                    shape = tokens.shapes.button,
+                    colors = sheetFieldColors(),
+                    imeAction = ImeAction.Done,
+                    keyboardActions = KeyboardActions(onDone = { connect() }),
+                )
+            }
+            error?.let { failure ->
+                Spacer(modifier = Modifier.height(NuvioTokens.Space.s10))
+                Text(
+                    text = failure.signInMessage(provider),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.colors.danger,
+                )
+            }
+            Spacer(modifier = Modifier.height(NuvioTokens.Space.s20))
+            Button(
+                onClick = ::connect,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(NuvioTokens.Space.s56),
+                enabled = canConnect,
+                shape = tokens.shapes.button,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.colors.accent,
+                    contentColor = tokens.colors.onAccent,
+                ),
+            ) {
+                if (connecting) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NuvioLoadingIndicator(
+                            modifier = Modifier.size(tokens.icons.sm),
+                            color = tokens.colors.onAccent,
+                        )
+                        Text(stringResource(Res.string.servers_connecting))
+                    }
+                } else {
+                    Text(stringResource(Res.string.servers_connect))
+                }
+            }
+            SignInTextButton(
+                text = stringResource(Res.string.servers_use_sign_in),
+                enabled = !connecting,
+                onClick = onBack,
+            )
         }
     }
 }

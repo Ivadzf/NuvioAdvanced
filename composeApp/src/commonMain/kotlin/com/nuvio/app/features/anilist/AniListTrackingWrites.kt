@@ -25,6 +25,7 @@ class AniListTrackingWrites internal constructor(
     private val writeLock = Mutex()
 
     override suspend fun scrobble(profileId: Int, action: TrackingScrobbleAction, event: TrackingScrobbleEvent) {
+        if (!sync.canWrite()) return // public username: read-only, never scrobble
         if (action != TrackingScrobbleAction.STOP) return
         if (event.progressPercent < COMPLETION_THRESHOLD_PERCENT) return
         val scope = scope(profileId)
@@ -35,6 +36,7 @@ class AniListTrackingWrites internal constructor(
     }
 
     override suspend fun addToHistory(profileId: Int, items: Collection<TrackingHistoryItem>): TrackingMutationResult {
+        if (!sync.canWrite()) return readOnlyResult(items.size)
         val scope = scope(profileId)
         val targets = mutableMapOf<Long, Int>()
         var notFound = 0
@@ -58,6 +60,7 @@ class AniListTrackingWrites internal constructor(
         profileId: Int,
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
+        if (!sync.canWrite()) return readOnlyResult(items.size)
         val scope = scope(profileId)
         val targets = mutableMapOf<Long, Int>()
         var notFound = 0
@@ -93,6 +96,7 @@ class AniListTrackingWrites internal constructor(
         items: Collection<TrackingMediaReference>,
         destination: TrackingListStatus,
     ): TrackingMutationResult {
+        if (!sync.canWrite()) return readOnlyResult(items.size)
         val scope = scope(profileId)
         var notFound = 0
         val resolutions = mutableListOf<TrackingMutationResolution>()
@@ -114,6 +118,7 @@ class AniListTrackingWrites internal constructor(
         profileId: Int,
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
+        if (!sync.canWrite()) return readOnlyResult(items.size)
         val scope = scope(profileId)
         var notFound = 0
         writeLock.withLock {
@@ -130,6 +135,7 @@ class AniListTrackingWrites internal constructor(
     }
 
     internal suspend fun setStatus(scope: AniListAuthScope, mediaId: Long, status: String) {
+        if (!sync.canWrite()) throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
         val (media, current) = currentEntry(scope, mediaId) ?: throw AniListNotFoundException("AniList media not found")
         val total = media.totalEpisodeCount()
         val progress = when {
@@ -142,6 +148,7 @@ class AniListTrackingWrites internal constructor(
     }
 
     internal suspend fun deleteEntry(scope: AniListAuthScope, mediaId: Long) {
+        if (!sync.canWrite()) throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
         val (_, current) = currentEntry(scope, mediaId) ?: return
         current ?: return
         api.deleteEntry(scope, current.id)
@@ -149,6 +156,7 @@ class AniListTrackingWrites internal constructor(
     }
 
     internal suspend fun setScore(scope: AniListAuthScope, mediaId: Long, scoreRaw: Int) {
+        if (!sync.canWrite()) throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
         writeLock.withLock {
             val (media, current) = currentEntry(scope, mediaId) ?: throw AniListNotFoundException("AniList media not found")
             if (current == null && scoreRaw <= 0) return
@@ -192,6 +200,10 @@ class AniListTrackingWrites internal constructor(
         }
         return api.mediaById(scope, mediaId)
     }
+
+    /** Nothing was written: every item counts as not found, so callers do not mark it synced. */
+    private fun readOnlyResult(count: Int): TrackingMutationResult =
+        TrackingMutationResult(attemptedCount = count, notFoundCount = count)
 
     private fun scope(profileId: Int): AniListAuthScope = sync.currentScope().also {
         if (it.profileId != profileId) throw CancellationException("AniList profile changed")

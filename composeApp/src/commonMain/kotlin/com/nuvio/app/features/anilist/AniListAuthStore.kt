@@ -72,6 +72,20 @@ class AniListAuthStore(
     fun saveViewer(viewer: AniListViewer, scope: AniListAuthScope): Boolean =
         mutate(scope, error = lastError) { it.copy(viewer = viewer) }
 
+    /** Read [viewer]'s public lists by username, without sign-in. A new scope: old lists go. */
+    fun setPublicUsername(viewer: AniListViewer, scope: AniListAuthScope): Boolean =
+        mutate(scope, advanceGeneration = true, error = null) {
+            it.copy(publicUsername = viewer.name?.trim()?.takeIf(String::isNotBlank), publicViewer = viewer)
+        }
+
+    fun savePublicViewer(viewer: AniListViewer, scope: AniListAuthScope): Boolean =
+        mutate(scope, error = lastError) { it.copy(publicViewer = viewer) }
+
+    fun clearPublicUsername(scope: AniListAuthScope = scope()): Boolean =
+        mutate(scope, advanceGeneration = true, error = null) {
+            it.copy(publicUsername = null, publicViewer = null)
+        }
+
     fun setBusy(value: Boolean, scope: AniListAuthScope) = synchronized(lock) {
         if (currentScope != scope) return@synchronized
         busy = value
@@ -109,8 +123,10 @@ class AniListAuthStore(
 
     fun refreshExpiry() = synchronized(lock) {
         if (stored.accessToken != null && !isTokenValid(stored)) {
-            persistence.write(currentScope.profileId, aniListJson.encodeToString(AniListStoredAuth.serializer(), AniListStoredAuth()))
-            stored = AniListStoredAuth()
+            // The public username survives an expired sign-in: it needs no token.
+            val kept = AniListStoredAuth(publicUsername = stored.publicUsername, publicViewer = stored.publicViewer)
+            persistence.write(currentScope.profileId, aniListJson.encodeToString(AniListStoredAuth.serializer(), kept))
+            stored = kept
             currentScope = currentScope.copy(generation = currentScope.generation + 1)
             lastError = AniListAuthError.AUTHORIZATION_EXPIRED
             publish()
@@ -148,6 +164,8 @@ class AniListAuthStore(
         scope = currentScope,
         isAuthenticated = isTokenValid(stored),
         viewer = stored.viewer,
+        publicUsername = stored.publicUsername,
+        publicViewer = stored.publicViewer,
         awaitingApproval = !isTokenValid(stored) &&
             stored.pendingSinceEpochMs?.let { now() - it in 0..PENDING_WINDOW_MS } == true,
         isBusy = busy,

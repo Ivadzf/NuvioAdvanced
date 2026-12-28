@@ -39,8 +39,25 @@ internal class AniListApiClient(
         return aniListJson.decodeFromJsonElement(AniListViewer.serializer(), viewer)
     }
 
-    suspend fun collection(scope: AniListAuthScope, userId: Long): List<AniListEntry> {
-        val data = execute(COLLECTION_QUERY, buildJsonObject { put("userId", userId) }, scope)
+    /** A public profile by username, no sign-in. Null when no such (public) user exists. */
+    suspend fun userByName(name: String): AniListViewer? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val data = execute(USER_BY_NAME_QUERY, buildJsonObject { put("name", trimmed) }, scope = null, allowNotFound = true, anonymous = true)
+        val user = data["User"]?.takeUnless { it is JsonNull } ?: return null
+        return runCatching { aniListJson.decodeFromJsonElement(AniListViewer.serializer(), user) }.getOrNull()
+    }
+
+    suspend fun collection(scope: AniListAuthScope, userId: Long): List<AniListEntry> =
+        collectionEntries(execute(COLLECTION_QUERY, buildJsonObject { put("userId", userId) }, scope))
+
+    /** The same lists read anonymously, for a public username. Private lists come back empty. */
+    suspend fun collectionPublic(userId: Long): List<AniListEntry> =
+        collectionEntries(
+            execute(COLLECTION_QUERY, buildJsonObject { put("userId", userId) }, scope = null, anonymous = true),
+        )
+
+    private fun collectionEntries(data: JsonObject): List<AniListEntry> {
         val lists = (data["MediaListCollection"] as? JsonObject)?.get("lists") as? JsonArray ?: return emptyList()
         val entries = linkedMapOf<Long, AniListEntry>()
         lists.forEach { element ->
@@ -124,15 +141,18 @@ internal class AniListApiClient(
         variables: JsonObject,
         scope: AniListAuthScope?,
         allowNotFound: Boolean = false,
+        anonymous: Boolean = false,
     ): JsonObject {
         var attempt = 0
         while (true) {
             attempt += 1
-            val token = if (scope != null) {
-                store.checkScope(scope)
-                store.accessToken() ?: throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
-            } else {
-                store.accessToken()
+            val token = when {
+                anonymous -> null
+                scope != null -> {
+                    store.checkScope(scope)
+                    store.accessToken() ?: throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
+                }
+                else -> store.accessToken()
             }
             awaitSlot()
             val payload = buildJsonObject {
@@ -164,6 +184,7 @@ internal class AniListApiClient(
                 throw AniListApiException(429, retryAtEpochMs = blockedUntilEpochMs, message = errorMessage)
             }
             if (response.status == 401 || (response.status == 400 && errorMessage.isInvalidTokenMessage())) {
+                if (anonymous) throw AniListApiException(response.status, message = errorMessage)
                 if (scope != null && token != null) {
                     store.clearAuth(scope, AniListAuthError.AUTHORIZATION_REVOKED, token)
                 }
@@ -222,6 +243,9 @@ internal class AniListApiClient(
         private val ENTRY_FIELDS = "id mediaId status progress repeat score(format: POINT_100) updatedAt createdAt"
 
         private val VIEWER_QUERY = "query { Viewer { id name siteUrl avatar { large medium } } }"
+
+        private val USER_BY_NAME_QUERY = "query (\$name: String) { User(name: \$name) " +
+            "{ id name siteUrl avatar { large medium } } }"
 
         private val COLLECTION_QUERY = "query (\$userId: Int) { MediaListCollection(userId: \$userId, type: ANIME, " +
             "forceSingleCompletedList: true) { lists { status isCustomList entries { $ENTRY_FIELDS " +

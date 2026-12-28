@@ -47,6 +47,8 @@ data class ServerConnection(
     val enabled: Boolean = true,
     val useCatalogMetadata: Boolean = false,
     val importWatchState: Boolean = false,
+    /** Connected with a token the user pasted; removing it must not sign that token out. */
+    val manualToken: Boolean = false,
 ) {
     val selectedLibraries: List<ServerLibrary>
         get() = libraries.filter { it.selected }
@@ -69,6 +71,7 @@ class ServerSignIn(
     val userId: String,
     val userName: String,
     val token: String,
+    val manualToken: Boolean = false,
 ) {
     override fun toString(): String = "ServerSignIn(serverId=$serverId)"
 }

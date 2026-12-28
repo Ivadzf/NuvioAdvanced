@@ -128,6 +128,7 @@ internal data class ContainerReply(@SerialName("MediaContainer") val container: 
 internal data class MediaContainerWire(
     val totalSize: Int? = null,
     val machineIdentifier: String? = null,
+    val friendlyName: String? = null,
     @SerialName("generalDecisionCode") val generalDecisionCode: Int? = null,
     @SerialName("generalDecisionText") val generalDecisionText: String? = null,
     @SerialName("transcodeDecisionText") val transcodeDecisionText: String? = null,

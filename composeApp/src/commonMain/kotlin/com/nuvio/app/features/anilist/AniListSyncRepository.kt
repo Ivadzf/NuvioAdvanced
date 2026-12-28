@@ -56,7 +56,7 @@ class AniListSyncRepository internal constructor(
     init {
         coroutineScope.launch {
             combine(activeProfileId, auth.state) { profileId, authorization ->
-                Triple(profileId, authorization.scope, authorization.isAuthenticated)
+                Triple(profileId, authorization.scope, authorization.canRead)
             }.distinctUntilChanged().collectLatest {
                 if (!matchesCurrent(mutableState.value.scope)) clearPublished()
                 try {
@@ -91,7 +91,7 @@ class AniListSyncRepository internal constructor(
     fun currentSnapshot(): AniListSyncSnapshot? = mutableState.value.takeIf { matchesCurrent(it.scope) }?.snapshot
 
     internal fun currentProjection(): AniListProjection = mutableProjection.value
-        .takeIf { matchesCurrent(it.scope) && auth.state.value.isAuthenticated }
+        .takeIf { matchesCurrent(it.scope) && auth.state.value.canRead }
         ?.projection
         ?: AniListProjection.Empty
 
@@ -114,7 +114,7 @@ class AniListSyncRepository internal constructor(
     suspend fun refresh(intent: TrackingRefreshIntent): Unit = withContext(Dispatchers.Default) {
         val scope = auth.scope()
         gate.runIfNeeded(scope.generation, shouldRun = {
-            auth.state.value.isAuthenticated && matchesCurrent(scope) && shouldRefresh(intent)
+            auth.state.value.canRead && matchesCurrent(scope) && shouldRefresh(intent)
         }) {
             mutex.withLock {
                 checkScope(scope)
@@ -123,7 +123,11 @@ class AniListSyncRepository internal constructor(
                     val viewerId = ensureViewer(scope)
                     val previous = loadCurrent() ?: return@withLock
                     mutableState.value = mutableState.value.copy(isLoading = true, error = null, attemptedAtEpochMs = attemptedAt)
-                    val entries = api.collection(scope, viewerId)
+                    val entries = if (auth.state.value.isAuthenticated) {
+                        api.collection(scope, viewerId)
+                    } else {
+                        api.collectionPublic(viewerId)
+                    }
                     checkScope(scope)
                     val liveIds = entries.mapTo(mutableSetOf(), AniListEntry::mediaId)
                     val next = previous.copy(
@@ -188,6 +192,7 @@ class AniListSyncRepository internal constructor(
     }
 
     internal suspend fun upsertLocalPlayback(scope: AniListAuthScope, entry: WatchProgressEntry) {
+        if (!canWrite()) return
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 checkScope(scope)
@@ -204,6 +209,7 @@ class AniListSyncRepository internal constructor(
     }
 
     internal suspend fun removeLocalPlayback(scope: AniListAuthScope, entries: Collection<WatchProgressEntry>) {
+        if (!canWrite()) return
         val keys = entries.mapTo(mutableSetOf()) { it.localKey() }
         val contentIds = entries.mapTo(mutableSetOf()) { it.parentMetaId.lowercase() }
         mutate(scope) { snapshot ->
@@ -244,9 +250,18 @@ class AniListSyncRepository internal constructor(
     }
 
     private suspend fun ensureViewer(scope: AniListAuthScope): Long {
-        auth.state.value.viewer?.id?.let { return it }
-        val viewer = api.viewer(scope)
-        auth.saveViewer(viewer, scope)
+        val authorization = auth.state.value
+        authorization.reader?.id?.let { return it }
+        if (authorization.isAuthenticated) {
+            val viewer = api.viewer(scope)
+            auth.saveViewer(viewer, scope)
+            return viewer.id
+        }
+        val username = authorization.publicUsername?.takeIf(String::isNotBlank)
+            ?: throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
+        val viewer = api.userByName(username)
+            ?: throw AniListNotFoundException("AniList user not found")
+        auth.savePublicViewer(viewer, scope)
         return viewer.id
     }
 
@@ -254,12 +269,12 @@ class AniListSyncRepository internal constructor(
         val scope = auth.scope()
         if (!matchesCurrent(scope)) throw CancellationException("AniList account changed")
         val authorization = auth.state.value
-        if (!authorization.isAuthenticated) {
+        if (!authorization.canRead) {
             clearPublished()
             storage.remove(scope.profileId) { if (!matchesCurrent(scope)) throw CancellationException("AniList account changed") }
             return null
         }
-        val viewerId = authorization.viewer?.id ?: 0L
+        val viewerId = authorization.reader?.id ?: 0L
         val current = mutableState.value
         if (current.scope == scope && current.snapshot != null &&
             (viewerId == 0L || current.snapshot.viewerId == 0L || current.snapshot.viewerId == viewerId)
@@ -392,9 +407,12 @@ class AniListSyncRepository internal constructor(
         return current.snapshot?.checkedAtEpochMs?.let { nowMs - it !in 0 until AUTOMATIC_INTERVAL_MS } ?: true
     }
 
+    /** True only with a real sign-in: a public username reads, it never writes. */
+    fun canWrite(): Boolean = auth.state.value.isAuthenticated
+
     private fun checkScope(scope: AniListAuthScope) {
         if (!matchesCurrent(scope)) throw CancellationException("AniList account changed")
-        if (!auth.state.value.isAuthenticated) throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
+        if (!auth.state.value.canRead) throw AniListAuthException(AniListAuthError.AUTHORIZATION_REVOKED)
     }
 
     private fun matchesCurrent(scope: AniListAuthScope?): Boolean =

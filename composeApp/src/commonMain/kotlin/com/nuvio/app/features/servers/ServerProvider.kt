@@ -22,6 +22,17 @@ interface ServerProvider {
 
     suspend fun signIn(address: String, username: String, password: String): ServerSignIn = unsupported()
 
+    /** True when the user can connect with an address and a token/API key they already have. */
+    val supportsTokenSignIn: Boolean
+        get() = false
+
+    /**
+     * Connect with [token] the user pasted (an access token or API key from their own server).
+     * [username] may be blank when the token itself identifies the user; an API key that does not
+     * needs the username of the library owner to act as.
+     */
+    suspend fun signInWithToken(address: String, username: String, token: String): ServerSignIn = unsupported()
+
     suspend fun libraries(session: ServerSession): List<ServerLibrary>
 
     suspend fun libraryPage(
