@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_error_source_cause">%1$s: %2$s</string>
+    <string name="live_tv_error_cause_auth">login recusado (confira utilizador/palavra-passe ou subscrição)</string>
+    <string name="live_tv_error_cause_not_found">lista não encontrada neste endereço (404)</string>
+    <string name="live_tv_error_cause_server">erro no servidor da lista</string>
+    <string name="live_tv_error_cause_http">o servidor respondeu HTTP %1$d</string>
+    <string name="live_tv_error_cause_timeout">demorou demasiado à espera do servidor</string>
+    <string name="live_tv_error_cause_no_connection">sem ligação ao servidor (rede ou endereço)</string>
+    <string name="live_tv_error_cause_invalid">a resposta veio vazia ou não é uma lista válida</string>
+    <string name="live_tv_error_cause_unknown">erro desconhecido</string>
+    <string name="live_tv_epg_load_failed">Alguns guias não puderam ser carregados:</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_tracking_consent_title">Ligar o %1$s?</string>
+    <string name="settings_tracking_consent_body">Nada é enviado para o %1$s até ligar. Depois de ligar, este perfil envia para o %1$s o que vê: progresso de reprodução, itens vistos, avaliações e alterações da biblioteca, para manter tudo sincronizado. Desligar para os novos envios; o que já está no %1$s fica lá até apagar na sua conta do %1$s.</string>
+    <string name="settings_tracking_consent_checkbox">Percebi e quero ligar o %1$s</string>
+    <string name="settings_tracking_consent_action">Ligar</string>
+</resources>

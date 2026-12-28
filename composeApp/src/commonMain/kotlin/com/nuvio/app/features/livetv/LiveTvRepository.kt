@@ -28,6 +28,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlin.random.Random
 import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_epg_load_failed
 import nuvio.composeapp.generated.resources.live_tv_local_playlist_file_missing
 import nuvio.composeapp.generated.resources.live_tv_no_channels_found
 import nuvio.composeapp.generated.resources.live_tv_playlist_load_failed
@@ -742,6 +743,7 @@ object LiveTvRepository {
         refreshJob = scope.launch {
             val loadedChannels = mutableListOf<LiveTvChannel>()
             val failedPlaylistNames = mutableListOf<String>()
+            val failedSourceCauses = mutableListOf<Pair<String, LiveTvErrorCause>>()
             val missingLocalFileNames = mutableListOf<String>()
             val failedSourceIds = mutableListOf<String>()
             val playlistEpgUrls = mutableListOf<String>()
@@ -803,6 +805,7 @@ object LiveTvRepository {
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         failedPlaylistNames += playlist.name
+                        failedSourceCauses += playlist.name to liveTvErrorCause(error)
                         failedSourceIds += playlist.id
                         if (error is LiveTvLocalPlaylistFileMissingException) {
                             missingLocalFileNames += playlist.name
@@ -817,6 +820,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Xtream"
+                    failedSourceCauses += "Xtream" to liveTvErrorCause(error)
                     failedSourceIds += "provider:xtream"
                     log.w(error) { "Failed to load Xtream provider" }
                 },
@@ -826,6 +830,7 @@ object LiveTvRepository {
                 onFailure = { error ->
                     if (error is CancellationException) throw error
                     failedPlaylistNames += "Stalker Portal"
+                    failedSourceCauses += "Stalker Portal" to liveTvErrorCause(error)
                     failedSourceIds += "provider:stalker"
                     log.w(error) { "Failed to load Stalker provider" }
                 },
@@ -852,6 +857,11 @@ object LiveTvRepository {
             }
             val keptLastGood = keptChannels.isNotEmpty()
             playlistChannelsRaw = fetchedChannels
+            val failedCausesText = if (failedSourceCauses.isEmpty()) {
+                null
+            } else {
+                liveTvFailedSourcesText(failedSourceCauses)
+            }
             val errorMessage = when {
                 missingLocalFileNames.isNotEmpty() ->
                     getString(
@@ -860,16 +870,25 @@ object LiveTvRepository {
                     )
                 fetchedChannels.isEmpty() && addonChannels.isEmpty() &&
                     failedPlaylistNames.isNotEmpty() ->
-                    getString(Res.string.live_tv_playlist_load_failed)
+                    listOfNotNull(
+                        getString(Res.string.live_tv_playlist_load_failed),
+                        failedCausesText,
+                    ).joinToString("\n")
                 fetchedChannels.isEmpty() && addonChannels.isEmpty() ->
                     getString(Res.string.live_tv_no_channels_found)
                 failedPlaylistNames.isNotEmpty() && keptLastGood ->
-                    getString(
-                        Res.string.live_tv_playlist_repair_kept,
-                        failedPlaylistNames.joinToString(),
-                    )
+                    listOfNotNull(
+                        getString(
+                            Res.string.live_tv_playlist_repair_kept,
+                            failedPlaylistNames.joinToString(),
+                        ),
+                        failedCausesText,
+                    ).joinToString("\n")
                 failedPlaylistNames.isNotEmpty() ->
-                    getString(Res.string.live_tv_playlist_load_failed)
+                    listOfNotNull(
+                        getString(Res.string.live_tv_playlist_load_failed),
+                        failedCausesText,
+                    ).joinToString("\n")
                 else -> null
             }
             val publishedPlaylists = if (refreshedLocalContent.isEmpty()) {
@@ -985,6 +1004,7 @@ object LiveTvRepository {
             val nowMillis = Clock.System.now().toEpochMilliseconds()
             val guides = mutableListOf<LiveTvEpgGuide>()
             val failedGuideNames = mutableListOf<String>()
+            val failedGuideCauses = mutableListOf<Pair<String, LiveTvErrorCause>>()
             val results = requests.map { request ->
                 val cached = epgGuideCache[request.cacheKey]
                     ?.takeIf { !force && nowMillis - it.loadedAtMillis < LIVE_TV_EPG_CACHE_TTL_MILLIS }
@@ -1005,6 +1025,7 @@ object LiveTvRepository {
                     onFailure = { error ->
                         if (error is CancellationException) throw error
                         failedGuideNames += request.label
+                        failedGuideCauses += request.label to liveTvErrorCause(error)
                         log.w(error) { "Failed to load live TV guide ${request.label}" }
                     },
                 )
@@ -1030,7 +1051,8 @@ object LiveTvRepository {
                 epgChannelOptions = channelOptions.ifEmpty { _uiState.value.epgChannelOptions },
                 isEpgLoading = false,
                 epgErrorMessage = if (failedGuideNames.isNotEmpty()) {
-                    "Some guides could not be loaded: ${failedGuideNames.joinToString()}"
+                    getString(Res.string.live_tv_epg_load_failed) + "\n" +
+                        liveTvFailedSourcesText(failedGuideCauses)
                 } else {
                     null
                 },

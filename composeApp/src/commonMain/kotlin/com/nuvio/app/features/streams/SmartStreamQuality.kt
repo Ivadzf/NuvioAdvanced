@@ -135,7 +135,10 @@ internal object SmartStreamQuality {
     private val webdl = Regex("${B}(web dl|webdl|web)$E")
     private val webrip = Regex("${B}(webrip|web rip)$E")
     private val hdtv = Regex("${B}(hdtv|pdtv|dsr)$E")
-    private val lowQuality = Regex("${B}(cam|camrip|hdcam|hdts|telesync|hdtc|telecine|scr|screener|dvdscr|r5)$E")
+    // CAM/TS explicito e prova de gravacao de cinema: nao perde p/ tag
+    // WEB-DL/Blu-ray colada no mesmo nome (ex.: "1080p.CAM.WEB-DL").
+    private val cinemaRecording = Regex("${B}(cam|camrip|hdcam|hdts|telesync|hdtc|telecine)$E")
+    private val lowQuality = Regex("${B}(scr|screener|dvdscr|r5)$E")
 
     private val instantMarkers = Regex("(\\+]|⚡|${B}(instant|cached)$E)")
     private val notInstantMarkers = Regex("(⬇|⏳|${B}(download|uncached|not cached)$E)")
@@ -206,7 +209,8 @@ internal object SmartStreamQuality {
             source = readSource(text, parsed?.quality),
             sizeBytes = stream.behaviorHints.videoSize?.takeIf { it > 0 } ?: readSize(raw),
             instant = readInstant(stream, raw),
-            isLowQuality = lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text),
+            isLowQuality = cinemaRecording.containsMatchIn(text) ||
+                (lowQuality.containsMatchIn(text) && !webdl.containsMatchIn(text) && !bluray.containsMatchIn(text)),
             languages = languages,
             audioKind = if (externalAudioUrl != null) SmartAudioKind.DUAL else readAudioKind(text),
             externalAudioLanguage = externalAudioLanguage,

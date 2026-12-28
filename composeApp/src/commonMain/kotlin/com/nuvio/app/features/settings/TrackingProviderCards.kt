@@ -21,7 +21,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -95,6 +101,10 @@ import nuvio.composeapp.generated.resources.settings_publicmetadb_disconnect_des
 import nuvio.composeapp.generated.resources.publicmetadb_logo
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.settings_tracking_consent_action
+import nuvio.composeapp.generated.resources.settings_tracking_consent_body
+import nuvio.composeapp.generated.resources.settings_tracking_consent_checkbox
+import nuvio.composeapp.generated.resources.settings_tracking_consent_title
 import nuvio.composeapp.generated.resources.settings_tracking_connect_with_code
 import nuvio.composeapp.generated.resources.action_collapse
 import nuvio.composeapp.generated.resources.action_expand
@@ -435,6 +445,9 @@ internal fun TrackingProviderCard(
     val failedOpenBrowserMessage = stringResource(Res.string.settings_trakt_failed_open_browser)
     var browserError by rememberSaveable { mutableStateOf(false) }
     var showDisconnectDialog by rememberSaveable { mutableStateOf(false) }
+    // Consentimento opt-in: conectar tracker so depois do dialogo que
+    // nomeia o que sera enviado; nada sai antes disso.
+    var pendingConnectWithCode by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var expanded by rememberSaveable(brand, ProfileRepository.activeProfileId) { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
@@ -601,11 +614,11 @@ internal fun TrackingProviderCard(
                                 label = connectLabel,
                                 loading = isLoading,
                                 enabled = credentialsConfigured && !isLoading,
-                                onClick = { actionScope.launch { openUrl(onConnectRequested()) } },
+                                onClick = { pendingConnectWithCode = false },
                             )
                             onConnectWithCodeRequested?.let { connectWithCode ->
                                 OutlinedButton(
-                                    onClick = connectWithCode,
+                                    onClick = { pendingConnectWithCode = true },
                                     enabled = credentialsConfigured && !isLoading,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.outlinedButtonColors(
@@ -707,6 +720,21 @@ internal fun TrackingProviderCard(
         }
     }
 
+    pendingConnectWithCode?.let { withCode ->
+        TrackingConsentDialog(
+            brand = brand,
+            onConfirm = {
+                pendingConnectWithCode = null
+                if (withCode) {
+                    onConnectWithCodeRequested?.invoke()
+                } else {
+                    actionScope.launch { openUrl(onConnectRequested()) }
+                }
+            },
+            onDismiss = { pendingConnectWithCode = null },
+        )
+    }
+
     if (showDisconnectDialog) {
         TrackingDisconnectDialog(
             brand = brand,
@@ -716,6 +744,71 @@ internal fun TrackingProviderCard(
             },
             onDismiss = { showDisconnectDialog = false },
         )
+    }
+}
+
+@Composable
+private fun TrackingConsentDialog(
+    brand: TrackingBrand,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var accepted by rememberSaveable(brand) { mutableStateOf(false) }
+    val tokens = MaterialTheme.nuvio
+    DialogSurface(
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_tracking_consent_title, brand.displayName),
+    ) {
+        Text(
+            text = stringResource(Res.string.settings_tracking_consent_body, brand.displayName),
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.colors.textSecondary,
+            modifier = Modifier
+                .heightIn(max = 320.dp)
+                .verticalScroll(rememberScrollState()),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = accepted,
+                    role = Role.Checkbox,
+                    onValueChange = { accepted = it },
+                ),
+            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = accepted,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = tokens.colors.accent,
+                    checkmarkColor = tokens.colors.onAccent,
+                ),
+            )
+            Text(
+                text = stringResource(
+                    Res.string.settings_tracking_consent_checkbox,
+                    brand.displayName,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_cancel),
+                onClick = onDismiss,
+            )
+            DialogButton(
+                text = stringResource(Res.string.settings_tracking_consent_action),
+                onClick = onConfirm,
+                style = DialogButtonStyle.Primary,
+                enabled = accepted,
+            )
+        }
     }
 }
 

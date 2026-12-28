@@ -576,7 +576,7 @@
     <string name="settings_advanced_remember_last_profile">Lembrar o último perfil</string>
     <string name="settings_advanced_remember_last_profile_description">Lembrar o último perfil selecionado no arranque</string>
     <string name="settings_advanced_sentry_reports">Relatórios de falhas Sentry</string>
-    <string name="settings_advanced_sentry_reports_subtitle">Enviar relatórios de falhas e ANR com contexto seguro. Ativado por predefinição.</string>
+    <string name="settings_advanced_sentry_reports_subtitle">Enviar relatórios de falhas e ANR com contexto seguro. Desligado até ativar.</string>
     <string name="sentry_enable_dialog_title">Ativar relatórios de falhas?</string>
     <string name="sentry_enable_dialog_subtitle">Os relatórios de falhas ajudam a identificar falhas específicas do dispositivo sem pedir que reproduzas o problema com registos ADB.</string>
     <string name="sentry_disable_dialog_title">Desativar relatórios de falhas?</string>

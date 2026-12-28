@@ -6,6 +6,7 @@ import com.nuvio.app.core.network.DnsProvider
 import com.nuvio.app.core.network.DnsSettingsRepository
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlStorage
+import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.decodeSyncBoolean
 import com.nuvio.app.core.sync.decodeSyncFloat
 import com.nuvio.app.core.sync.decodeSyncInt
@@ -106,6 +107,9 @@ import kotlinx.serialization.json.put
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_backup_import_done
 import nuvio.composeapp.generated.resources.settings_backup_import_failed
+import nuvio.composeapp.generated.resources.settings_backup_copy_done
+import nuvio.composeapp.generated.resources.settings_backup_copy_failed
+import nuvio.composeapp.generated.resources.settings_backup_copy_partial
 import nuvio.composeapp.generated.resources.settings_backup_import_partial
 import org.jetbrains.compose.resources.getString
 import kotlin.time.Clock
@@ -241,6 +245,60 @@ internal object SettingsConfigTransfer {
                         failures > 0 -> Res.string.settings_backup_import_partial
                         else -> Res.string.settings_backup_import_done
                     },
+                ),
+            )
+        }
+    }
+
+    /**
+     * Copia as configuracoes do perfil ativo p/ outro perfil do mesmo
+     * aparelho, reusando export/import sem credenciais: chaves de API,
+     * debrid, addons, TV ao vivo, trackers e conta Nuvio NAO vao junto
+     * (export(false) ja exclui tudo isso; plugins vao, sao configuracao).
+     * O import escreve no perfil ativo, entao troca pro destino, aplica e
+     * volta pro perfil de origem no finally — mesmo se falhar/cancelar.
+     * O push explicito enquanto o destino esta ativo evita que o pull
+     * remoto antigo sobrescreva a copia quando o destino for aberto.
+     */
+    fun startCopyToProfile(targetProfileId: Int, targetProfileName: String) {
+        if (_isImporting.value) return
+        val sourceProfileId = ProfileRepository.activeProfileId
+        if (targetProfileId == sourceProfileId) return
+        if (ProfileRepository.state.value.profiles.none { it.profileIndex == targetProfileId }) return
+        val settings = runCatching { parse(export(includeCredentials = false))?.settings }.getOrNull()
+        if (settings == null) {
+            scope.launch {
+                NuvioToastController.show(
+                    getString(Res.string.settings_backup_copy_failed, targetProfileName),
+                )
+            }
+            return
+        }
+        _isImporting.value = true
+        scope.launch {
+            var failures = -1
+            try {
+                ProfileRepository.selectProfile(targetProfileId)
+                failures = importAll(settings)
+                runCatching { ProfileSettingsSync.pushCurrentProfileToRemote() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                failures = -1
+            } finally {
+                if (ProfileRepository.activeProfileId != sourceProfileId) {
+                    ProfileRepository.selectProfile(sourceProfileId)
+                }
+                _isImporting.value = false
+            }
+            NuvioToastController.show(
+                getString(
+                    when {
+                        failures < 0 -> Res.string.settings_backup_copy_failed
+                        failures > 0 -> Res.string.settings_backup_copy_partial
+                        else -> Res.string.settings_backup_copy_done
+                    },
+                    targetProfileName,
                 ),
             )
         }

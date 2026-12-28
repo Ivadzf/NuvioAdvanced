@@ -610,7 +610,7 @@
     <string name="settings_advanced_remember_last_profile">Lembrar último perfil</string>
     <string name="settings_advanced_remember_last_profile_description">Abre o último perfil selecionado ao iniciar. Um perfil bloqueado ainda pede o PIN.</string>
     <string name="settings_advanced_sentry_reports">Relatórios de falhas do Sentry</string>
-    <string name="settings_advanced_sentry_reports_subtitle">Envie relatórios de falhas e ANR com contexto seguro. Ativado por padrão.</string>
+    <string name="settings_advanced_sentry_reports_subtitle">Envie relatórios de falhas e ANR com contexto seguro. Desligado até você ativar.</string>
     <string name="sentry_enable_dialog_title">Ativar relatórios de falhas?</string>
     <string name="sentry_enable_dialog_subtitle">Os relatórios de falhas ajudam a identificar erros específicos de dispositivos sem pedir que você reproduza o problema com logs do ADB.</string>
     <string name="sentry_disable_dialog_title">Desativar relatórios de falhas?</string>

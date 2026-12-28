@@ -30,4 +30,15 @@
     <string name="settings_backup_working">A selar a cópia…</string>
     <string name="settings_backup_import_summary">Neste ficheiro: %1$d addons, %2$d listas de TV em direto, %3$d fontes de EPG, %4$d fontes de VOD, %5$d repositórios de plugins.</string>
     <string name="settings_backup_import_nothing_removed">Nada é apagado: addons, listas e plugins que já estão neste perfil e não estão no ficheiro ficam como estão.</string>
+    <string name="settings_backup_copy_title">Copiar definições para outro perfil</string>
+    <string name="settings_backup_copy_description">Aplica as definições deste perfil noutro perfil deste aparelho</string>
+    <string name="settings_backup_copy_no_other_profile">Crie outro perfil primeiro para copiar as definições</string>
+    <string name="settings_backup_copy_pick_title">Copiar definições para que perfil?</string>
+    <string name="settings_backup_copy_confirm_title">Copiar definições?</string>
+    <string name="settings_backup_copy_confirm_message">As definições de %1$s vão substituir as definições de %2$s. Chaves de API, addons, TV em direto, trackers e a sua conta Nuvio não são copiados. Os plugins são copiados.</string>
+    <string name="settings_backup_copy_action">Copiar</string>
+    <string name="settings_backup_copying">A copiar definições…</string>
+    <string name="settings_backup_copy_done">Definições copiadas para %1$s</string>
+    <string name="settings_backup_copy_partial">Definições copiadas para %1$s, mas algumas secções não puderam ser aplicadas</string>
+    <string name="settings_backup_copy_failed">Não foi possível copiar as definições para %1$s</string>
 </resources>

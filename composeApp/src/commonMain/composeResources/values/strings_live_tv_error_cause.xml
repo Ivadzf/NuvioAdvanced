@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_error_source_cause">%1$s: %2$s</string>
+    <string name="live_tv_error_cause_auth">login refused (check user/password or subscription)</string>
+    <string name="live_tv_error_cause_not_found">list not found at this address (404)</string>
+    <string name="live_tv_error_cause_server">server error on the list provider side</string>
+    <string name="live_tv_error_cause_http">server answered HTTP %1$d</string>
+    <string name="live_tv_error_cause_timeout">timed out waiting for the server</string>
+    <string name="live_tv_error_cause_no_connection">no connection to the server (network or address)</string>
+    <string name="live_tv_error_cause_invalid">the answer was empty or not a valid list</string>
+    <string name="live_tv_error_cause_unknown">unknown error</string>
+    <string name="live_tv_epg_load_failed">Some guides could not be loaded:</string>
+</resources>

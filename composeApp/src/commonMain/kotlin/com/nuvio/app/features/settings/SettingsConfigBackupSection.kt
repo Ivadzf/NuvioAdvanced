@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +25,21 @@ import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_backup_copy_confirm_message
+import nuvio.composeapp.generated.resources.settings_backup_copy_confirm_title
+import nuvio.composeapp.generated.resources.settings_backup_copy_description
+import nuvio.composeapp.generated.resources.settings_backup_copy_no_other_profile
+import nuvio.composeapp.generated.resources.settings_backup_copy_pick_title
+import nuvio.composeapp.generated.resources.settings_backup_copy_title
+import nuvio.composeapp.generated.resources.settings_backup_copying
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.settings_backup_copy_action
 import nuvio.composeapp.generated.resources.settings_backup_export
 import nuvio.composeapp.generated.resources.settings_backup_export_description
 import nuvio.composeapp.generated.resources.settings_backup_export_done
@@ -65,6 +76,14 @@ internal fun SettingsConfigBackupSection(isTablet: Boolean) {
     var pendingImport by remember { mutableStateOf<SettingsConfigImport?>(null) }
     var pendingSealedImport by remember { mutableStateOf<String?>(null) }
     var showExportPassword by remember { mutableStateOf(false) }
+    var showCopyPickProfile by remember { mutableStateOf(false) }
+    var pendingCopyTarget by remember { mutableStateOf<NuvioProfile?>(null) }
+    val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val otherProfiles = profileState.profiles.filter {
+        it.profileIndex != ProfileRepository.activeProfileId
+    }
+    val activeProfileName = profileState.activeProfile?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(Res.string.settings_backup_copy_title)
     var isWorking by remember { mutableStateOf(false) }
     val isImporting by SettingsConfigTransfer.isImporting.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -125,6 +144,84 @@ internal fun SettingsConfigBackupSection(isTablet: Boolean) {
                 isTablet = isTablet,
                 onClick = fileLauncher::pick,
             )
+            SettingsGroupDivider(isTablet = isTablet)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_backup_copy_title),
+                description = stringResource(
+                    when {
+                        isImporting -> Res.string.settings_backup_copying
+                        otherProfiles.isEmpty() -> Res.string.settings_backup_copy_no_other_profile
+                        else -> Res.string.settings_backup_copy_description
+                    },
+                ),
+                enabled = !isImporting && !isWorking && otherProfiles.isNotEmpty(),
+                isTablet = isTablet,
+                onClick = { showCopyPickProfile = true },
+            )
+        }
+    }
+
+    if (showCopyPickProfile) {
+        DialogSurface(
+            onDismissRequest = { showCopyPickProfile = false },
+            title = stringResource(Res.string.settings_backup_copy_pick_title),
+        ) {
+            Column {
+                otherProfiles.forEach { profile ->
+                    Text(
+                        text = profile.name.takeIf { it.isNotBlank() }
+                            ?: stringResource(Res.string.settings_backup_copy_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                showCopyPickProfile = false
+                                pendingCopyTarget = profile
+                            },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_cancel),
+                    onClick = { showCopyPickProfile = false },
+                )
+            }
+        }
+    }
+
+    pendingCopyTarget?.let { target ->
+        val targetName = target.name.takeIf { it.isNotBlank() }
+            ?: stringResource(Res.string.settings_backup_copy_title)
+        DialogSurface(
+            onDismissRequest = { pendingCopyTarget = null },
+            title = stringResource(Res.string.settings_backup_copy_confirm_title),
+        ) {
+            Text(
+                text = stringResource(
+                    Res.string.settings_backup_copy_confirm_message,
+                    activeProfileName,
+                    targetName,
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.nuvio.colors.textMuted,
+            )
+            DialogButtons {
+                DialogButton(
+                    text = stringResource(Res.string.action_cancel),
+                    onClick = { pendingCopyTarget = null },
+                )
+                DialogButton(
+                    text = stringResource(Res.string.settings_backup_copy_action),
+                    onClick = {
+                        pendingCopyTarget = null
+                        SettingsConfigTransfer.startCopyToProfile(target.profileIndex, targetName)
+                    },
+                    style = DialogButtonStyle.Primary,
+                )
+            }
         }
     }
 

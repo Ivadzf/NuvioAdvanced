@@ -29,4 +29,15 @@
     <string name="settings_backup_working">Sealing backup…</string>
     <string name="settings_backup_import_summary">In this file: %1$d addons, %2$d Live TV lists, %3$d EPG sources, %4$d VOD sources, %5$d plugin repositories.</string>
     <string name="settings_backup_import_nothing_removed">Nothing is deleted: addons, lists and plugins already on this profile that aren\'t in the file stay as they are.</string>
+    <string name="settings_backup_copy_title">Copy settings to another profile</string>
+    <string name="settings_backup_copy_description">Apply this profile\'s settings to another profile on this device</string>
+    <string name="settings_backup_copy_no_other_profile">Create another profile first to copy settings to it</string>
+    <string name="settings_backup_copy_pick_title">Copy settings to which profile?</string>
+    <string name="settings_backup_copy_confirm_title">Copy settings?</string>
+    <string name="settings_backup_copy_confirm_message">Settings from %1$s will replace the settings of %2$s. API keys, addons, Live TV, trackers and your Nuvio account are not copied. Plugins are copied.</string>
+    <string name="settings_backup_copy_action">Copy</string>
+    <string name="settings_backup_copying">Copying settings…</string>
+    <string name="settings_backup_copy_done">Settings copied to %1$s</string>
+    <string name="settings_backup_copy_partial">Settings copied to %1$s, but some sections couldn\'t be applied</string>
+    <string name="settings_backup_copy_failed">Couldn\'t copy settings to %1$s</string>
 </resources>

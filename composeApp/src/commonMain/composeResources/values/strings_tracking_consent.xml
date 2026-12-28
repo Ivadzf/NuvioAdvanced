@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_tracking_consent_title">Connect %1$s?</string>
+    <string name="settings_tracking_consent_body">Nothing is sent to %1$s until you connect. After connecting, this profile sends %1$s what you watch: playback progress, watched items, ratings and library changes, so they stay in sync. Disconnecting stops new sends; data already on %1$s stays there until you remove it in your %1$s account.</string>
+    <string name="settings_tracking_consent_checkbox">I understand and want to connect %1$s</string>
+    <string name="settings_tracking_consent_action">Connect</string>
+</resources>

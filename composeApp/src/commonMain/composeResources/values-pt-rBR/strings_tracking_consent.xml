@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_tracking_consent_title">Conectar o %1$s?</string>
+    <string name="settings_tracking_consent_body">Nada é enviado para o %1$s até você conectar. Depois de conectar, este perfil envia para o %1$s o que você assiste: progresso de reprodução, itens assistidos, avaliações e mudanças da biblioteca, para manter tudo sincronizado. Desconectar para os novos envios; o que já está no %1$s fica lá até você apagar na sua conta do %1$s.</string>
+    <string name="settings_tracking_consent_checkbox">Entendi e quero conectar o %1$s</string>
+    <string name="settings_tracking_consent_action">Conectar</string>
+</resources>

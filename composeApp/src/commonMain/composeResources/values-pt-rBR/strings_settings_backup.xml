@@ -30,4 +30,15 @@
     <string name="settings_backup_working">Selando backup…</string>
     <string name="settings_backup_import_summary">Neste arquivo: %1$d addons, %2$d listas de TV ao vivo, %3$d fontes de EPG, %4$d fontes de VOD, %5$d repositórios de plugins.</string>
     <string name="settings_backup_import_nothing_removed">Nada é apagado: addons, listas e plugins que já estão neste perfil e não estão no arquivo ficam como estão.</string>
+    <string name="settings_backup_copy_title">Copiar configurações para outro perfil</string>
+    <string name="settings_backup_copy_description">Aplica as configurações deste perfil em outro perfil deste aparelho</string>
+    <string name="settings_backup_copy_no_other_profile">Crie outro perfil primeiro para copiar as configurações</string>
+    <string name="settings_backup_copy_pick_title">Copiar configurações para qual perfil?</string>
+    <string name="settings_backup_copy_confirm_title">Copiar configurações?</string>
+    <string name="settings_backup_copy_confirm_message">As configurações de %1$s vão substituir as configurações de %2$s. Chaves de API, addons, TV ao vivo, trackers e sua conta Nuvio não são copiados. Plugins são copiados.</string>
+    <string name="settings_backup_copy_action">Copiar</string>
+    <string name="settings_backup_copying">Copiando configurações…</string>
+    <string name="settings_backup_copy_done">Configurações copiadas para %1$s</string>
+    <string name="settings_backup_copy_partial">Configurações copiadas para %1$s, mas algumas seções não puderam ser aplicadas</string>
+    <string name="settings_backup_copy_failed">Não foi possível copiar as configurações para %1$s</string>
 </resources>
