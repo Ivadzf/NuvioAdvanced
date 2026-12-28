@@ -60,7 +60,7 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           cargo install cargo-ndk --locked
 
-            - name: Build fullMobileRelease APKs
+      - name: Build fullMobileRelease APKs
         run: ./gradlew :androidApp:assembleFullMobileRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
 
       - name: Upload mobile release APKs
