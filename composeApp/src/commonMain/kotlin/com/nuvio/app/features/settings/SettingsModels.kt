@@ -277,11 +277,6 @@ internal enum class SettingsPage(
         category = SettingsCategory.Services,
         parentPage = Integrations,
     ),
-    DiscordRpc(
-        titleRes = Res.string.compose_settings_page_discord_rpc,
-        category = SettingsCategory.Services,
-        parentPage = Integrations,
-    ),
     WebDav(
         titleRes = Res.string.compose_settings_page_webdav,
         category = SettingsCategory.Services,
@@ -401,5 +396,4 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.WebDav -> Icons.Default.FolderShared
         SettingsPage.KidsMode -> Icons.Rounded.Lock
         SettingsPage.PrivateHome -> Icons.Rounded.Lock
-        SettingsPage.DiscordRpc -> Icons.Default.Link
     }

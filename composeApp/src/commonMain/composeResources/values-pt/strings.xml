@@ -2624,4 +2624,6 @@
     <string name="subtitle_reset_appearance">Repor aparência</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Renderer libmpv moderno com processamento de maior qualidade.</string>
     <string name="player_android_libmpv_output_gpu_desc">Renderer de compatibilidade para dispositivos com problemas com GPU next.</string>
+    <string name="settings_integrations_discord_removed_title">Discord (removido)</string>
+    <string name="settings_integrations_discord_removed_description">O Rich Presence foi removido: iniciava sessão com o token da sua conta do Discord, o que pode suspender a conta. Qualquer sessão guardada foi apagada.</string>
 </resources>

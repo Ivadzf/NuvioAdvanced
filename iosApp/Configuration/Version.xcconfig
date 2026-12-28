@@ -168,13 +168,21 @@
 // Davi): gratis/offline apos modelo ~30 MB baixado com consentimento,
 // secao no painel de legendas, destino pt/en/es, dois motores,
 // cache em memoria, padrao desligado. 1.1.0 mantido.
+// 10112: lote Enhanced pos-beta.12 (2026-12-28, go do Davi): fontes
+// achadas nao somem ao dar play cedo (sessao estacionada durante o
+// playback, TTL do estacionamento, release mantem 2 recentes), tipos
+// sport/event/channels nos esportes, fold com popup de velocidade e
+// botao sleep timer, e remocao completa do login Discord/Rich
+// Presence (token de conta pode suspender a conta; estado salvo e
+// apagado na primeira abertura, backup antigo ignora a secao).
+// 1.1.0 mantido.
 // 10111: desinstalar modelos ML Kit por idioma (2026-12-28, pedido do
 // Davi): painel Traduzir legenda lista os modelos baixados com botao
 // Desinstalar por idioma (confirmacao nomeia o idioma, libera ~30 MB,
 // RemoteModelManager.deleteDownloadedModel); apagar o modelo em uso
 // desliga a traducao, revoga o consentimento e volta o original.
 // 1.1.0 mantido.
-CURRENT_PROJECT_VERSION=10111
+CURRENT_PROJECT_VERSION=10112
 MARKETING_VERSION=1.1.0
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

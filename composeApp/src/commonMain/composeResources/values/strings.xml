@@ -3400,4 +3400,6 @@
     <string name="notifications_test_preview_body">Preview episode release alert.</string>
     <string name="notifications_test_send_failed">Failed to send a test notification.</string>
     <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
+    <string name="settings_integrations_discord_removed_title">Discord (removed)</string>
+    <string name="settings_integrations_discord_removed_description">Rich Presence was removed: it signed in with your Discord account token, which can get the account suspended. Any saved login was erased.</string>
 </resources>

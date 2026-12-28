@@ -33,7 +33,6 @@ import com.nuvio.app.features.addons.AddonStorage
 import com.nuvio.app.features.collection.CollectionMobileSettingsStorage
 import com.nuvio.app.features.collection.CollectionStorage
 import com.nuvio.app.features.debrid.DebridSettingsStorage
-import com.nuvio.app.features.discord.DiscordRpcStorage
 import com.nuvio.app.features.downloads.DownloadNetworkGuard
 import com.nuvio.app.features.downloads.DownloadsLiveStatusPlatform
 import com.nuvio.app.features.downloads.DownloadsPlatformDownloader
@@ -225,7 +224,7 @@ open class MainActivity : AppCompatActivity() {
         PlatformWeTrakrSyncStorage.initialize(applicationContext)
         PlatformPublicMetaDbAuthPersistence.initialize(applicationContext)
         PlatformPublicMetaDbSyncStorage.initialize(applicationContext)
-        DiscordRpcStorage.initialize(applicationContext)
+        clearLegacyDiscordRpcState()
         SimklAuthStorage.initialize(applicationContext)
         SimklSyncStorage.initialize(applicationContext)
         LibraryDisplaySettingsStorage.initialize(applicationContext)
@@ -351,6 +350,32 @@ open class MainActivity : AppCompatActivity() {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    /**
+     * Discord Rich Presence was removed (it signed in with the user's
+     * account token, which can get the account suspended). Anyone who had
+     * connected still has the token, settings and login session saved;
+     * wipe them once, the first time this version opens.
+     */
+    private fun clearLegacyDiscordRpcState() {
+        runCatching {
+            val preferences = applicationContext.getSharedPreferences(
+                "nuvio_discord_rpc",
+                android.content.Context.MODE_PRIVATE,
+            )
+            if (preferences.all.isEmpty()) return
+            preferences.edit().clear().commit()
+            runCatching {
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    .deleteEntry("com.nuvio.media.discord.token.v1")
+            }
+            // The login WebView session lived in the shared cookie/storage
+            // jars; clear them like the old logout did.
+            runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+            runCatching { android.webkit.CookieManager.getInstance().flush() }
+            runCatching { android.webkit.WebStorage.getInstance().deleteAllData() }
+        }
     }
 
     private fun handleIncomingAppIntent(intent: Intent?) {

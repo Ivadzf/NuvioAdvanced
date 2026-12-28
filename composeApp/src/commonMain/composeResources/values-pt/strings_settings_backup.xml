@@ -2,7 +2,7 @@
 <resources>
     <string name="settings_backup_section">CÓPIA DE SEGURANÇA</string>
     <string name="settings_backup_include_sensitive">Incluir informações sensíveis</string>
-    <string name="settings_backup_include_sensitive_description">Adiciona chaves de API, chaves de debrid, addons, TV em direto (com as credenciais das listas) e o ID da aplicação do Discord dentro do ficheiro selado. Nunca saem da aplicação sem cifra</string>
+    <string name="settings_backup_include_sensitive_description">Adiciona chaves de API, chaves de debrid, addons e TV em direto (com as credenciais das listas) dentro do ficheiro selado. Nunca saem da aplicação sem cifra</string>
     <string name="settings_backup_export">Exportar definições</string>
     <string name="settings_backup_export_description">Guarda as definições e os plugins num ficheiro selado com a sua palavra-passe. Coleções, trackers e a sua conta Nuvio nunca são incluídos</string>
     <string name="settings_backup_export_done">Definições exportadas</string>
