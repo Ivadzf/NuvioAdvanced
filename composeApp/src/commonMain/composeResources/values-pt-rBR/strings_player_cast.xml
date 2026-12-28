@@ -4,4 +4,11 @@
     <string name="player_cast_separate_audio">Esta fonte toca o áudio de outro stream, então não dá para transmitir. A reprodução continua no celular — tente outra fonte para transmitir.</string>
     <string name="player_cast_subtitle_not_sent">A legenda externa não vai para a TV (só WebVTT/TTML sem cabeçalho), então a transmissão continua sem ela.</string>
     <string name="player_cast_connect_failed">Não deu para conectar no dispositivo Cast. A reprodução continua no celular.</string>
+    <string name="player_dlna_tv">TV DLNA</string>
+    <string name="player_dlna_searching">Procurando TVs DLNA…</string>
+    <string name="player_dlna_none_found">Nenhuma TV DLNA encontrada nesta rede.</string>
+    <string name="player_dlna_disconnect">Desconectar da TV</string>
+    <string name="player_dlna_close">Fechar</string>
+    <string name="player_dlna_playback_failed">A TV não conseguiu reproduzir este stream. A reprodução continua no celular.</string>
+    <string name="player_cast_chromecast">Chromecast</string>
 </resources>

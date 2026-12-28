@@ -5,19 +5,26 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -183,6 +190,20 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private var lastRemoteEnded: Boolean = false
     private var started = false
 
+    // DLNA (UPnP Play to) shares this bridge: same button, overlay, snapshot
+    // and controller routing as Cast, so the player UI needs no second path.
+    var dlnaDevices by mutableStateOf<List<PlayerDlnaDevice>>(emptyList())
+        private set
+    var pickerVisible by mutableStateOf(false)
+        private set
+    var dlnaDiscovering by mutableStateOf(false)
+        private set
+    private var dlnaSession: PlayerDlnaSession? = null
+    private var dlnaDevice: PlayerDlnaDevice? = null
+    private var dlnaLoadedUrl: String? = null
+    private var dlnaDiscoveryRunning = false
+    val isDlnaActive: Boolean get() = dlnaSession != null
+
     private val castStateListener = CastStateListener { state ->
         castState = state
         if (!isCasting) emitLocal()
@@ -222,8 +243,15 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     fun start() {
-        val cast = castContext ?: return
         if (started) return
+        val cast = castContext
+        if (cast == null) {
+            // No Google Play services: Chromecast is out, DLNA still works.
+            started = true
+            emitLocal()
+            discoverDlna()
+            return
+        }
         started = true
         pendingStop?.let { stopHandler.removeCallbacks(it) }
         pendingStop = null
@@ -240,6 +268,42 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             ?.takeIf { it.isConnected }
             ?.let(::onSessionAvailable)
         emitLocal()
+        discoverDlna()
+    }
+
+    /** SSDP discovery on a background thread, multicast lock held while it runs. */
+    fun discoverDlna() {
+        if (dlnaDiscoveryRunning) return
+        dlnaDiscoveryRunning = true
+        dlnaDiscovering = true
+        Thread({
+            val wifi = runCatching {
+                appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            }.getOrNull()
+            val lock = runCatching {
+                wifi?.createMulticastLock("nuvio-dlna-discovery")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }.getOrNull()
+            try {
+                discoverDlnaDevices(durationMs = 6_000L) { device ->
+                    mainHandler.post {
+                        if (dlnaDevices.none { it.udn == device.udn }) {
+                            dlnaDevices = dlnaDevices + device
+                            InAppLogger.info("Player/DLNA", "renderer found count=${dlnaDevices.size}")
+                            if (!isCasting) emitLocal()
+                        }
+                    }
+                }
+            } finally {
+                runCatching { if (lock?.isHeld == true) lock.release() }
+                mainHandler.post {
+                    dlnaDiscoveryRunning = false
+                    dlnaDiscovering = false
+                }
+            }
+        }, "nuvio-dlna-discovery").apply { isDaemon = true; start() }
     }
 
     fun release() {
@@ -250,6 +314,11 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             cast.sessionManager.removeSessionManagerListener(sessionListener, CastSession::class.java)
         }
         started = false
+        pickerVisible = false
+        dlnaSession?.stop()
+        dlnaSession = null
+        dlnaDevice = null
+        dlnaLoadedUrl = null
         val hadMedia = isCasting && loadedUrl != null
         detachClient()
         mainHandler.removeCallbacksAndMessages(null)
@@ -295,6 +364,18 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     fun showDialog() {
+        discoverDlna()
+        // With a DLNA TV around (or already playing on one) the picker lists
+        // both kinds of receiver; pure Chromecast keeps the system dialog.
+        if (dlnaDevices.isNotEmpty() || dlnaSession != null) {
+            pickerVisible = true
+            return
+        }
+        showCastDialog()
+    }
+
+    fun showCastDialog() {
+        pickerVisible = false
         val cast = castContext ?: return
         val activity = hostContext.findHostActivity() ?: return
         if (activity.isFinishing) return
@@ -308,14 +389,186 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         }
     }
 
+    fun dismissPicker() {
+        pickerVisible = false
+    }
+
+    fun chooseDlna(device: PlayerDlnaDevice) {
+        pickerVisible = false
+        val src = source ?: return
+        val blockReason = playerCastBlockReason(src)
+        if (blockReason != null) {
+            // Same limit as Cast: the TV fetches the link itself and cannot
+            // send the header this source needs. Say so, keep playing here.
+            InAppLogger.warn(
+                "Player/DLNA",
+                "source not playable on TV reason=$blockReason live=${src.liveStream} " +
+                    "requestHeaders=${InAppLogger.headerKeys(src.requestHeaders)} " +
+                    "url=${InAppLogger.redactUrl(src.url)}",
+            )
+            showMessage(
+                when (blockReason) {
+                    PlayerCastBlockReason.HEADER_REQUIRED -> Res.string.player_cast_header_required
+                    PlayerCastBlockReason.SEPARATE_AUDIO -> Res.string.player_cast_separate_audio
+                    PlayerCastBlockReason.DRM,
+                    PlayerCastBlockReason.UNSUPPORTED_URL -> Res.string.player_cast_stream_unsupported
+                },
+            )
+            return
+        }
+        startDlnaSession(device, src)
+    }
+
+    /** Stop playing on the DLNA TV and come back to the phone where it was. */
+    fun disconnectDlna() {
+        pickerVisible = false
+        val session = dlnaSession ?: return
+        val resumeAt = lastRemotePositionMs
+        val resumePlaying = lastRemotePlaying
+        val ended = lastRemoteEnded
+        session.stop()
+        dlnaSession = null
+        dlnaDevice = null
+        dlnaLoadedUrl = null
+        isCasting = false
+        deviceName = null
+        externalSubtitleDropped = false
+        if (!ended) {
+            if (source?.liveStream == true) {
+                delegate?.play()
+            } else {
+                delegate?.seekTo(resumeAt)
+                if (resumePlaying) delegate?.play()
+            }
+        }
+        emitLocal()
+    }
+
+    private fun chooseDlnaWarningOnly(src: PlayerCastSource) {
+        val blockReason = playerCastBlockReason(src) ?: return
+        if (warnedUrl == src.url) return
+        warnedUrl = src.url
+        showMessage(
+            when (blockReason) {
+                PlayerCastBlockReason.HEADER_REQUIRED -> Res.string.player_cast_header_required
+                PlayerCastBlockReason.SEPARATE_AUDIO -> Res.string.player_cast_separate_audio
+                PlayerCastBlockReason.DRM,
+                PlayerCastBlockReason.UNSUPPORTED_URL -> Res.string.player_cast_stream_unsupported
+            },
+        )
+    }
+
+    private fun startDlnaSession(device: PlayerDlnaDevice, src: PlayerCastSource) {
+        dlnaSession?.stop()
+        // A Cast session and a DLNA session never play at the same time.
+        if (session != null) runCatching { castContext?.sessionManager?.endCurrentSession(true) }
+        val startMs = if (src.liveStream) {
+            0L
+        } else {
+            latestLocal.positionMs.takeIf { it > 0L } ?: src.initialPositionMs ?: 0L
+        }
+        pendingStartMs = startMs
+        lastRemotePositionMs = startMs
+        lastRemotePlaying = false
+        lastRemoteEnded = false
+        dlnaDevice = device
+        dlnaLoadedUrl = src.url
+        deviceName = device.name
+        isCasting = true
+        externalSubtitleDropped = src.externalSubtitles.isNotEmpty()
+        delegate?.pause()
+        InAppLogger.info(
+            "Player/DLNA",
+            "loading on TV live=${src.liveStream} startMs=$startMs " +
+                "streamType=${src.streamType ?: "unknown"} url=${InAppLogger.redactUrl(src.url)}",
+        )
+        val mimeType = dlnaMimeType(
+            url = src.url,
+            declaredMimeType = playbackMediaItemFromUrl(
+                url = src.url,
+                responseHeaders = src.responseHeaders,
+                streamType = src.streamType,
+            ).localConfiguration?.mimeType,
+        )
+        val newSession = PlayerDlnaSession(
+            device = device,
+            url = src.url,
+            title = nowPlaying?.title,
+            mimeType = mimeType,
+            startPositionMs = startMs,
+            liveStream = src.liveStream,
+            onStatus = { status -> mainHandler.post { onDlnaStatus(status) } },
+        )
+        dlnaSession = newSession
+        newSession.start()
+        emitDlnaRemote()
+    }
+
+    private fun onDlnaStatus(status: PlayerDlnaStatus) {
+        if (dlnaSession == null) return
+        when (status.state) {
+            PlayerDlnaState.FAILED -> {
+                InAppLogger.warn("Player/DLNA", "TV playback failed; back on phone")
+                showMessage(Res.string.player_dlna_playback_failed)
+                disconnectDlnaAfterFailure(status)
+            }
+            PlayerDlnaState.STOPPED -> Unit // disconnectDlna already handled the return
+            else -> {
+                lastRemotePositionMs = status.positionMs
+                lastRemotePlaying = status.state == PlayerDlnaState.PLAYING ||
+                    status.state == PlayerDlnaState.BUFFERING
+                lastRemoteEnded = status.state == PlayerDlnaState.ENDED
+                emitDlnaRemote(status)
+            }
+        }
+    }
+
+    private fun disconnectDlnaAfterFailure(status: PlayerDlnaStatus) {
+        val resumeAt = status.positionMs.takeIf { it > 0L } ?: lastRemotePositionMs
+        dlnaSession = null
+        dlnaDevice = null
+        dlnaLoadedUrl = null
+        isCasting = false
+        deviceName = null
+        externalSubtitleDropped = false
+        if (source?.liveStream == true) {
+            delegate?.play()
+        } else {
+            delegate?.seekTo(resumeAt)
+            delegate?.play()
+        }
+        emitLocal()
+    }
+
+    private fun emitDlnaRemote(status: PlayerDlnaStatus? = dlnaSession?.lastStatus) {
+        val current = status ?: return
+        val durationMs = current.durationMs.takeIf { it > 0L } ?: latestLocal.durationMs
+        snapshotSink(
+            latestLocal.copy(
+                isLoading = current.state == PlayerDlnaState.CONNECTING ||
+                    current.state == PlayerDlnaState.BUFFERING,
+                isPlaying = current.state == PlayerDlnaState.PLAYING ||
+                    current.state == PlayerDlnaState.BUFFERING,
+                isEnded = current.state == PlayerDlnaState.ENDED,
+                durationMs = durationMs,
+                positionMs = current.positionMs,
+                bufferedPositionMs = current.positionMs,
+                castAvailable = true,
+                castDeviceName = deviceName,
+            ),
+        )
+    }
+
     fun play(): Boolean {
         if (!isCasting) return false
+        dlnaSession?.let { it.play(); return true }
         client?.takeIf { loadedUrl != null }?.play()
         return true
     }
 
     fun pause(): Boolean {
         if (!isCasting) return false
+        dlnaSession?.let { it.pause(); return true }
         client?.takeIf { loadedUrl != null }?.pause()
         return true
     }
@@ -325,6 +578,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         // Live TV has no position to seek to on the receiver; swallow the
         // seek instead of moving the paused local player behind the cast.
         if (source?.liveStream == true) return true
+        dlnaSession?.let { it.seekTo(positionMs.coerceAtLeast(0L)); return true }
         val target = positionMs.coerceAtLeast(0L)
         client?.takeIf { loadedUrl != null }?.seek(
             MediaSeekOptions.Builder().setPosition(target).build(),
@@ -334,20 +588,31 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun seekBy(offsetMs: Long): Boolean {
         if (!isCasting) return false
-        val current = client?.approximateStreamPosition ?: lastRemotePositionMs
-        val duration = client?.streamDuration?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val current = dlnaSession?.lastStatus?.positionMs
+            ?: client?.approximateStreamPosition
+            ?: lastRemotePositionMs
+        val duration = dlnaSession?.lastStatus?.durationMs?.takeIf { it > 0L }
+            ?: client?.streamDuration?.takeIf { it > 0L }
+            ?: Long.MAX_VALUE
         return seekTo((current + offsetMs).coerceIn(0L, duration))
     }
 
     fun setSpeed(speed: Float): Boolean {
         if (!isCasting) return false
         if (source?.liveStream == true) return true
+        dlnaSession?.let { it.setSpeed(speed.coerceIn(0.5f, 2f)); return true }
         client?.takeIf { loadedUrl != null }?.setPlaybackRate(speed.toDouble().coerceIn(0.5, 2.0))
         return true
     }
 
     fun retry(): Boolean {
         if (!isCasting) return false
+        val device = dlnaDevice
+        val src = source
+        if (device != null && src != null) {
+            startDlnaSession(device, src)
+            return true
+        }
         loadedUrl = null
         ensureLoaded()
         return true
@@ -355,6 +620,9 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun remoteVolume(): PlayerAudioLevel? {
         if (!isCasting) return null
+        dlnaSession?.volumeFraction?.let { fraction ->
+            return PlayerAudioLevel(fraction = fraction, isMuted = fraction <= 0.001f)
+        }
         val current = session ?: return null
         return runCatching {
             PlayerAudioLevel(
@@ -366,6 +634,11 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun setRemoteVolume(level: Float): PlayerAudioLevel? {
         if (!isCasting) return null
+        dlnaSession?.let { dlna ->
+            val target = level.coerceIn(0f, 1f)
+            dlna.setVolume(target)
+            return PlayerAudioLevel(fraction = target, isMuted = target <= 0.001f)
+        }
         val current = session ?: return null
         val target = level.coerceIn(0f, 1f)
         return runCatching {
@@ -375,6 +648,9 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     private fun onSessionAvailable(newSession: CastSession) {
+        // DLNA is playing: a Cast session appearing must not steal the
+        // overlay/snapshot from the TV that is actually playing.
+        if (dlnaSession != null) return
         detachClient()
         session = newSession
         deviceName = newSession.castDevice?.friendlyName
@@ -390,6 +666,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     private fun onSessionGone(endedSession: CastSession) {
+        if (dlnaSession != null) return
         if (session != null && session !== endedSession) return
         val wasCasting = isCasting
         val resumeAt = lastRemotePositionMs
@@ -427,6 +704,18 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     private fun refreshMode() {
         val src = source
+        val activeDlnaDevice = dlnaDevice
+        if (activeDlnaDevice != null && dlnaSession != null) {
+            if (src == null || playerCastBlockReason(src) != null) {
+                // New source cannot play on the TV (header/DRM/...): stop
+                // there and keep playing on the phone, with the same warning.
+                if (src != null) chooseDlnaWarningOnly(src)
+                disconnectDlna()
+            } else if (dlnaLoadedUrl != src.url) {
+                startDlnaSession(activeDlnaDevice, src)
+            }
+            return
+        }
         val connected = session?.isConnected == true && client != null
         val blockReason = src?.let(::playerCastBlockReason)
         val castable = src != null && blockReason == null
@@ -602,7 +891,8 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private fun emitLocal() {
         snapshotSink(
             latestLocal.copy(
-                castAvailable = castContext != null && (castState != CastState.NO_DEVICES_AVAILABLE || hasCastRoutes()),
+                castAvailable = dlnaDevices.isNotEmpty() || dlnaSession != null ||
+                    (castContext != null && (castState != CastState.NO_DEVICES_AVAILABLE || hasCastRoutes())),
                 castDeviceName = deviceName,
             ),
         )
@@ -729,6 +1019,73 @@ internal fun rememberPlayerCastBridge(enabled: Boolean): PlayerCastBridge? {
 
 @Composable
 internal fun PlayerCastOverlay(bridge: PlayerCastBridge, modifier: Modifier = Modifier) {
+    if (bridge.pickerVisible) {
+        AlertDialog(
+            onDismissRequest = { bridge.dismissPicker() },
+            title = { Text(text = stringResource(Res.string.player_cast)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (bridge.dlnaDevices.isEmpty()) {
+                        Text(
+                            text = stringResource(
+                                if (bridge.dlnaDiscovering) {
+                                    Res.string.player_dlna_searching
+                                } else {
+                                    Res.string.player_dlna_none_found
+                                },
+                            ),
+                        )
+                    }
+                    bridge.dlnaDevices.forEach { device ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { bridge.chooseDlna(device) }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                            )
+                            Column {
+                                Text(text = device.name)
+                                Text(
+                                    text = stringResource(Res.string.player_dlna_tv),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { bridge.showCastDialog() }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CastConnected,
+                            contentDescription = null,
+                        )
+                        Text(text = stringResource(Res.string.player_cast_chromecast))
+                    }
+                    if (bridge.isDlnaActive) {
+                        TextButton(onClick = { bridge.disconnectDlna() }) {
+                            Text(text = stringResource(Res.string.player_dlna_disconnect))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { bridge.dismissPicker() }) {
+                    Text(text = stringResource(Res.string.player_dlna_close))
+                }
+            },
+        )
+    }
     if (!bridge.isCasting) return
     Box(
         modifier = modifier.background(Color.Black),

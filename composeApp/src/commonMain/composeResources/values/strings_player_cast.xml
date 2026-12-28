@@ -4,4 +4,11 @@
     <string name="player_cast_separate_audio">This source plays audio from a separate stream, so it can\'t be cast. Playback continues on this device — try another source to cast.</string>
     <string name="player_cast_subtitle_not_sent">The external subtitle can\'t be sent to the TV (only WebVTT/TTML without headers), so casting continues without it.</string>
     <string name="player_cast_connect_failed">Couldn\'t connect to the Cast device. Playback continues on this device.</string>
+    <string name="player_dlna_tv">DLNA TV</string>
+    <string name="player_dlna_searching">Searching for DLNA TVs…</string>
+    <string name="player_dlna_none_found">No DLNA TV found on this network.</string>
+    <string name="player_dlna_disconnect">Disconnect from TV</string>
+    <string name="player_dlna_close">Close</string>
+    <string name="player_dlna_playback_failed">The TV couldn\'t play this stream. Playback continues on this device.</string>
+    <string name="player_cast_chromecast">Chromecast</string>
 </resources>

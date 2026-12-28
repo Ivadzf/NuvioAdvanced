@@ -13,3 +13,15 @@ Os shaders `Nuvio_FSR_RCAS.glsl` e `Nuvio_Vibrance.glsl`
 própria, escrita para o hook `MAIN` do libmpv neste app, seguindo o
 mesmo padrão dos demais presets (sharpen/deband/upscale). Este arquivo
 registra a origem da ideia e a licença do projeto de referência.
+
+## DLNA (transmitir para TV sem Chromecast)
+
+O suporte a DLNA/UPnP ("Play to") adicionado em dezembro de 2026 é
+adaptado do suporte a DLNA do **MKCinema**, de Dee Lavish
+(https://github.com/itbelikethatbruh/MKCinema), projeto sob a
+**GNU General Public License v3** com termos adicionais da seção 7.
+Este app é baseado em parte nesse trabalho: a descoberta SSDP e o
+controle SOAP (AVTransport/RenderingControl) seguem o desenho do
+`Dlna.java` original, reescritos em Kotlin para o player do Advanced
+(modificado em dezembro de 2026). O nome e o logo do MKCinema não são
+usados aqui.
