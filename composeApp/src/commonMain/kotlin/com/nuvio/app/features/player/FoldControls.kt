@@ -132,6 +132,11 @@ internal fun FoldControls(
     onChaptersClick: (() -> Unit)?,
     chapters: List<PlayerChapter>,
     onSpeedClick: () -> Unit,
+    speedPickerVisible: Boolean = false,
+    onSpeedSelected: (Float) -> Unit = {},
+    onSpeedPickerDismiss: () -> Unit = {},
+    onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onVideoColorClick: (() -> Unit)? = null,
@@ -163,6 +168,11 @@ internal fun FoldControls(
         onChaptersClick = onChaptersClick,
         onNextEpisodeClick = null,
         onSpeedClick = onSpeedClick,
+        speedPickerVisible = speedPickerVisible,
+        onSpeedSelected = onSpeedSelected,
+        onSpeedPickerDismiss = onSpeedPickerDismiss,
+        onSleepTimerClick = onSleepTimerClick,
+        sleepTimerActive = sleepTimerActive,
         onResizeModeClick = onResizeModeClick,
         onVideoSettingsClick = onVideoSettingsClick,
         onVideoColorClick = onVideoColorClick,
@@ -342,11 +352,16 @@ internal fun FoldControls(
             horizontalArrangement = Arrangement.spacedBy(TileGap),
         ) {
             actions.forEach { action ->
-                ActionTile(
-                    action = action,
-                    onClick = interact(action.onClick),
-                    onLongClick = action.onLongClick?.let { interact(it) },
-                )
+                Box {
+                    ActionTile(
+                        action = action,
+                        onClick = interact(action.onClick),
+                        onLongClick = action.onLongClick?.let { interact(it) },
+                    )
+                    // Anchored popups (playback speed) render here; without
+                    // this the speed tile toggled state nothing showed.
+                    action.popup?.invoke()
+                }
             }
         }
     }
@@ -455,9 +470,9 @@ private fun ActionTile(action: PlayerControlAction, onClick: () -> Unit, onLongC
     Tile(onClick = onClick, onLongClick = onLongClick, modifier = Modifier.width(92.dp).height(76.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (action.painter != null) {
-                Icon(action.painter, null, tint = Color.White, modifier = Modifier.size(NuvioTokens.Icon.md))
+                Icon(action.painter, null, tint = action.tint, modifier = Modifier.size(NuvioTokens.Icon.md))
             } else if (action.icon != null) {
-                Icon(action.icon, null, tint = Color.White, modifier = Modifier.size(NuvioTokens.Icon.md))
+                Icon(action.icon, null, tint = action.tint, modifier = Modifier.size(NuvioTokens.Icon.md))
             }
             Spacer(Modifier.height(6.dp))
             Text(

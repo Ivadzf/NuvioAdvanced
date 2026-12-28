@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
@@ -88,6 +89,8 @@ internal class StreamSearchTargets(
  */
 internal object StreamSearchSessions {
     private const val MAX_SESSIONS = 12
+    private const val PARK_WAIT_STEPS = 20
+    private const val PARK_WAIT_STEP_MS = 250L
 
     private val log = Logger.withTag("StreamSearchSessions")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -102,6 +105,8 @@ internal object StreamSearchSessions {
     private class Session(val totalTasks: Int) {
         val progress = MutableStateFlow(Progress())
         var job: Job? = null
+
+        @Volatile
         var completedAtMs: Long? = null
         var completedTtlMs: Long = STREAM_SEARCH_COMPLETED_TTL_MS
         var invalidated = false
@@ -109,14 +114,48 @@ internal object StreamSearchSessions {
 
         @Volatile
         var abandoned = false
+
+        /**
+         * When the user pressed play while this search was still running (or
+         * just after it finished). A parked session keeps the results it
+         * already found for the reuse TTL counted from the parking, instead
+         * of being dropped as abandoned or for skipped plugin scrapers, so
+         * coming back to the source list does not redo the whole search.
+         */
+        @Volatile
+        var parkedAtMs: Long? = null
     }
 
     @Volatile
     private var latestSession: Session? = null
 
     private fun Session.isAbandoned(): Boolean {
+        if (parkedAtMs != null) return false
         if (!abandoned && latestSession !== this && progress.subscriptionCount.value == 0) abandoned = true
         return abandoned
+    }
+
+    /** Parks [session] for playback; see [Session.parkedAtMs]. */
+    private fun park(key: StreamSearchKey, session: Session) {
+        if (session.invalidated || session.parkedAtMs != null) return
+        val now = epochMs()
+        session.parkedAtMs = now
+        session.abandoned = false
+        val completedAt = session.completedAtMs
+        if (completedAt != null) {
+            // Already finished: the reuse window counts from the parking,
+            // and a search that found something is kept for the full TTL
+            // even if it was partial (plugin scrapers skipped for playback).
+            if (now > completedAt) session.completedAtMs = now
+            val hasResults = session.progress.value.completions.any { completion ->
+                when (completion) {
+                    is StreamLoadCompletion.Addon -> completion.group.streams.isNotEmpty()
+                    is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
+                }
+            }
+            if (hasResults) session.completedTtlMs = STREAM_SEARCH_COMPLETED_TTL_MS
+        }
+        log.d { "Parked source search for ${key.type} ${key.videoId} during playback" }
     }
 
     /**
@@ -139,25 +178,53 @@ internal object StreamSearchSessions {
         )
         val session = acquire(key, targets, forceRefresh)
         var emitted = 0
-        emitAll(
-            session.progress.transformWhile { progress ->
-                while (emitted < progress.completions.size) {
-                    emit(progress.completions[emitted])
-                    emitted++
+        try {
+            emitAll(
+                session.progress.transformWhile { progress ->
+                    while (emitted < progress.completions.size) {
+                        emit(progress.completions[emitted])
+                        emitted++
+                    }
+                    !progress.isComplete
+                },
+            )
+        } finally {
+            // Pressing play early leaves this collector before the search
+            // ends. Park the session so the results already found survive
+            // until the user comes back to the source list. Playback may
+            // only register a moment after this screen goes away, so wait
+            // briefly for it instead of guessing from the cancellation.
+            if (PlaybackActivity.isActive) {
+                park(key, session)
+            } else if (!session.progress.value.isComplete) {
+                scope.launch {
+                    repeat(PARK_WAIT_STEPS) {
+                        delay(PARK_WAIT_STEP_MS)
+                        if (PlaybackActivity.isActive) {
+                            if (session.progress.subscriptionCount.value == 0) park(key, session)
+                            return@launch
+                        }
+                    }
                 }
-                !progress.isComplete
-            },
-        )
+            }
+        }
     }
 
     fun releaseIdleSessions() {
         scope.launch {
             mutex.withLock {
-                val latest = sessions.keys.lastOrNull()
+                // Keep the two most recent finished searches (the title being
+                // watched and the next episode's), plus any session parked
+                // for playback, whose results the user may still come back to.
+                val keep = sessions.entries
+                    .filter { it.value.completedAtMs != null }
+                    .takeLast(2)
+                    .map { it.key }
+                    .toSet()
                 val iterator = sessions.entries.iterator()
                 while (iterator.hasNext()) {
                     val (key, session) = iterator.next()
-                    if (key != latest && session.completedAtMs != null) {
+                    if (key !in keep && session.parkedAtMs == null && session.completedAtMs != null) {
                         iterator.remove()
                         session.cancel()
                     }
@@ -183,6 +250,13 @@ internal object StreamSearchSessions {
             } else {
                 sessions[key]?.let { existing ->
                     latestSession = existing
+                    if (existing.parkedAtMs != null) {
+                        // The user came back to the source list: the parked
+                        // results are reused as they are, no new search round.
+                        existing.parkedAtMs = null
+                        log.d { "Reusing parked source search for ${key.type} ${key.videoId}" }
+                        return@withLock existing
+                    }
                     if (existing.abandoned) {
                         sessions.remove(key)?.cancel()
                         return@let
@@ -225,15 +299,25 @@ internal object StreamSearchSessions {
     private suspend fun complete(key: StreamSearchKey, session: Session) {
         session.progress.update { it.copy(isComplete = true) }
         if (session.invalidated) return
+        // A search that finishes while the user is already watching (play
+        // pressed before it ended) is parked, so its results are kept for
+        // the return to the source list instead of dropped as partial.
+        if (session.parkedAtMs == null && PlaybackActivity.isActive &&
+            session.progress.subscriptionCount.value == 0
+        ) {
+            park(key, session)
+        }
         mutex.withLock {
             if (sessions[key] !== session) return@withLock
             val reuseTtlMs = streamSearchReuseTtlMs(
                 completions = session.progress.value.completions,
                 pluginsSkipped = session.pluginsSkipped,
                 abandoned = session.abandoned,
+                parked = session.parkedAtMs != null,
             )
             if (reuseTtlMs != null) {
-                session.completedAtMs = epochMs()
+                val parkedAt = session.parkedAtMs
+                session.completedAtMs = if (parkedAt != null) maxOf(epochMs(), parkedAt) else epochMs()
                 session.completedTtlMs = reuseTtlMs
             } else {
                 sessions.remove(key)
@@ -247,7 +331,8 @@ internal object StreamSearchSessions {
         while (iterator.hasNext()) {
             val session = iterator.next().value
             val completedAt = session.completedAtMs ?: continue
-            if (now - completedAt >= session.completedTtlMs) {
+            val reuseStartMs = maxOf(completedAt, session.parkedAtMs ?: completedAt)
+            if (now - reuseStartMs >= session.completedTtlMs) {
                 iterator.remove()
                 session.cancel()
             }
@@ -460,14 +545,21 @@ internal fun streamSearchReuseTtlMs(
     completions: List<StreamLoadCompletion>,
     pluginsSkipped: Boolean,
     abandoned: Boolean,
+    parked: Boolean = false,
 ): Long? {
-    if (pluginsSkipped || abandoned) return null
     val hasResults = completions.any { completion ->
         when (completion) {
             is StreamLoadCompletion.Addon -> completion.group.streams.isNotEmpty()
             is StreamLoadCompletion.PluginScraper -> completion.streams.isNotEmpty()
         }
     }
+    // Parked for playback: what was already found is kept for the full TTL
+    // (counted from the parking) even when plugin scrapers were skipped to
+    // protect playback or nobody was subscribed anymore. An empty parked
+    // result still follows the normal rule below, so an errored empty
+    // search is retried instead of shown as "no sources".
+    if (parked && hasResults) return STREAM_SEARCH_COMPLETED_TTL_MS
+    if (pluginsSkipped || abandoned) return null
     val hasError = completions.any { completion ->
         when (completion) {
             is StreamLoadCompletion.Addon -> !completion.group.error.isNullOrBlank()

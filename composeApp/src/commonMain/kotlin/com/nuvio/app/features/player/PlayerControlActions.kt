@@ -520,6 +520,11 @@ internal fun playerControlActions(
     onChaptersClick: (() -> Unit)?,
     onNextEpisodeClick: (() -> Unit)?,
     onSpeedClick: () -> Unit,
+    speedPickerVisible: Boolean = false,
+    onSpeedSelected: (Float) -> Unit = {},
+    onSpeedPickerDismiss: () -> Unit = {},
+    onSleepTimerClick: (() -> Unit)? = null,
+    sleepTimerActive: Boolean = false,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
     onVideoColorClick: (() -> Unit)? = null,
@@ -565,7 +570,24 @@ internal fun playerControlActions(
         PlayerControlAction(
             "${stringResource(Res.string.compose_player_speed)} ${formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)}",
             onSpeedClick, icon = Icons.Rounded.Speed,
+            // Without the popup the fold layout's speed button toggled state
+            // nothing rendered, so tapping it opened nothing.
+            popup = {
+                PlayerSpeedPopup(
+                    visible = speedPickerVisible,
+                    currentSpeed = playbackSnapshot.playbackSpeed,
+                    onSpeedSelected = onSpeedSelected,
+                    onDismiss = onSpeedPickerDismiss,
+                )
+            },
         ),
+        onSleepTimerClick?.let {
+            PlayerControlAction(
+                stringResource(Res.string.player_sleep_timer), it,
+                icon = Icons.Rounded.Timer,
+                tint = if (sleepTimerActive) MaterialTheme.colorScheme.primary else Color.White,
+            )
+        },
         PlayerControlAction(
             stringResource(resizeMode.labelRes), onResizeModeClick,
             painter = appIconPainter(AppIconResource.PlayerAspectRatio),

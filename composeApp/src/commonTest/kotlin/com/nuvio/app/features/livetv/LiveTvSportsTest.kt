@@ -93,6 +93,18 @@ class LiveTvSportsTest {
     }
 
     @Test
+    fun sportsCatalogTypesIncludeSingularForms() {
+        // Addons declaring type "sport"/"event" (singular) must reach the
+        // sports tab, not only "sports"/"events".
+        for (type in listOf("tv", "sport", "sports", "channel", "channels", "event", "events", "Sport", "EVENT")) {
+            assertTrue(isLiveTvSportsCatalogType(type), type)
+        }
+        for (type in listOf("movie", "series", "anime", "")) {
+            assertFalse(isLiveTvSportsCatalogType(type), type)
+        }
+    }
+
+    @Test
     fun followedTeamsRoundTripAndKey() {
         val teams = listOf(
             LiveTvFollowedTeam("espn:10", "Flamengo"),

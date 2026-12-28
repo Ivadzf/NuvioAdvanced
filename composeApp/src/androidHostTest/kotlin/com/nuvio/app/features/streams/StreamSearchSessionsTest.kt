@@ -109,6 +109,36 @@ class StreamSearchSessionsTest {
         assertNull(streamSearchReuseTtlMs(pluginErrorEmpty, pluginsSkipped = false, abandoned = false))
         assertNull(streamSearchReuseTtlMs(clean, pluginsSkipped = true, abandoned = false))
         assertNull(streamSearchReuseTtlMs(clean, pluginsSkipped = false, abandoned = true))
+        // Parked for playback (play pressed before the search ended): what
+        // was found is kept even with plugins skipped or no subscriber left.
+        assertEquals(
+            STREAM_SEARCH_COMPLETED_TTL_MS,
+            streamSearchReuseTtlMs(clean, pluginsSkipped = true, abandoned = true, parked = true),
+        )
+        assertEquals(
+            STREAM_SEARCH_COMPLETED_TTL_MS,
+            streamSearchReuseTtlMs(partial, pluginsSkipped = true, abandoned = false, parked = true),
+        )
+        // But an empty parked result with an error is still never kept.
+        assertNull(streamSearchReuseTtlMs(errorEmpty, pluginsSkipped = true, abandoned = false, parked = true))
+    }
+
+    @Test
+    fun releaseIdleSessionsKeepsTheTwoMostRecentSearches() = runBlocking {
+        StreamSearchSessions.search(PROFILE, targets(episode = 1), forceRefresh = false).toList()
+        StreamSearchSessions.search(PROFILE, targets(episode = 2), forceRefresh = false).toList()
+        StreamSearchSessions.search(PROFILE, targets(episode = 3), forceRefresh = false).toList()
+        assertEquals(3, loads)
+
+        StreamSearchSessions.releaseIdleSessions()
+        delay(300)
+
+        // The two most recent survive the release; the oldest is searched again.
+        StreamSearchSessions.search(PROFILE, targets(episode = 3), forceRefresh = false).toList()
+        StreamSearchSessions.search(PROFILE, targets(episode = 2), forceRefresh = false).toList()
+        assertEquals(3, loads)
+        StreamSearchSessions.search(PROFILE, targets(episode = 1), forceRefresh = false).toList()
+        assertEquals(4, loads)
     }
 
     @Test

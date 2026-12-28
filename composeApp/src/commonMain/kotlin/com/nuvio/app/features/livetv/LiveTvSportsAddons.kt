@@ -66,7 +66,6 @@ object LiveTvSportsAddonRepository {
     private const val SettingsPath = "live_tv/sports_addon_sources.json"
     private const val RefreshIntervalMs = 10L * 60L * 1000L
     private const val CatalogTimeoutMs = 20_000L
-    private val sportsCatalogTypes = setOf("tv", "sports", "channel", "events")
     private val defaultCatalogHint = Regex("live|event|sport|match|game|fixture", RegexOption.IGNORE_CASE)
     private val json = Json { ignoreUnknownKeys = true }
     private val overridesSerializer = MapSerializer(String.serializer(), Boolean.serializer())
@@ -187,7 +186,7 @@ object LiveTvSportsAddonRepository {
         if (!addon.isActive) return emptyList()
         return manifest.catalogs
             .filter { catalog ->
-                catalog.type.lowercase() in sportsCatalogTypes &&
+                isLiveTvSportsCatalogType(catalog.type) &&
                     catalog.extra.none { it.isRequired } &&
                     manifest.resources.any { it.name == "meta" && (it.types.isEmpty() || catalog.type in it.types) }
             }
@@ -203,7 +202,8 @@ object LiveTvSportsAddonRepository {
     }
 
     private fun isDefaultSportsCatalog(catalog: LiveTvSportsAddonCatalog): Boolean =
-        catalog.type.equals("sports", ignoreCase = true) ||
+        catalog.type.equals("sport", ignoreCase = true) ||
+            catalog.type.equals("sports", ignoreCase = true) ||
             defaultCatalogHint.containsMatchIn(catalog.catalogId) ||
             defaultCatalogHint.containsMatchIn(catalog.catalogName)
 }
@@ -322,3 +322,11 @@ internal fun matchSportsAddonEvents(
         }
         .distinctBy { it.addonName }
 }
+
+/**
+ * Catalog types an addon may use for live sports/events. The singular forms
+ * ("sport", "event") are what some addons declare; without them their catalog
+ * never reached the sports tab at all.
+ */
+internal fun isLiveTvSportsCatalogType(type: String): Boolean =
+    type.lowercase() in setOf("tv", "sport", "sports", "channel", "channels", "event", "events")
