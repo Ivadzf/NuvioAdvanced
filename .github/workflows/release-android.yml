@@ -60,13 +60,40 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           cargo install cargo-ndk --locked
 
-      - name: Build fullRelease APKs
-        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+            - name: Build fullMobileRelease APKs
+        run: ./gradlew :androidApp:assembleFullMobileRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
 
-      - name: Upload release APKs
+      - name: Upload mobile release APKs
         uses: actions/upload-artifact@v7
         with:
           name: nuvio-advanced-android-release
-          path: androidApp/build/outputs/apk/full/release/*.apk
+          path: androidApp/build/outputs/apk/fullMobile/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # Invocacao separada: splits de ABI so ARM p/ TV (ver androidApp/build.gradle.kts).
+      - name: Build fullTvRelease APKs (ARM only)
+        run: ./gradlew :androidApp:assembleFullTvRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+
+      - name: Rename TV APKs with -tv- segment for the in-app updater
+        run: |
+          set -euo pipefail
+          mkdir -p dist-tv
+          for abi in armeabi-v7a arm64-v8a; do
+            apk="$(ls androidApp/build/outputs/apk/fullTv/release/*"${abi}"*.apk)"
+            cp "${apk}" "dist-tv/nuvio-advanced-tv-${abi}.apk"
+          done
+          # Trava: TV nao publica x86/x86_64 nem APK sem o segmento -tv-.
+          if ls androidApp/build/outputs/apk/fullTv/release/*x86*.apk >/dev/null 2>&1; then
+            echo "APK x86 de TV gerado; build de TV tem que ser invocacao separada." >&2
+            exit 1
+          fi
+          ls -l dist-tv
+
+      - name: Upload TV release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-advanced-android-tv-release
+          path: dist-tv/*.apk
           if-no-files-found: error
           retention-days: 14
