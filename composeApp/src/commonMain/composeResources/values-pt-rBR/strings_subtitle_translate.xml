@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_translate_title">Traduzir legenda</string>
+    <string name="subtitle_translate_toggle">Traduzir neste aparelho</string>
+    <string name="subtitle_translate_hint">Grátis e offline depois que o modelo de idioma baixa. Desligar volta o original.</string>
+    <string name="subtitle_translate_consent">A tradução precisa de um modelo de idioma de cerca de 30 MB por idioma, baixado uma vez neste aparelho. Depois disso nada sai do aparelho.</string>
+    <string name="subtitle_translate_download">Baixar modelo e ligar</string>
+    <string name="subtitle_translate_downloading">Baixando modelo de idioma…</string>
+    <string name="subtitle_translate_ready">Modelo pronto — traduzindo neste aparelho.</string>
+    <string name="subtitle_translate_failed">Não deu para baixar ou traduzir. A legenda original fica.</string>
+    <string name="subtitle_translate_no_subtitle">Escolha uma legenda primeiro — a tradução segue a legenda principal.</string>
+    <string name="subtitle_translate_unsupported">Tradução de legenda ainda não está disponível nesta plataforma.</string>
+    <string name="subtitle_translate_target">Traduzir para</string>
+    <string name="subtitle_translate_pt_note">O português do modelo no aparelho é genérico, não brasileiro.</string>
+</resources>

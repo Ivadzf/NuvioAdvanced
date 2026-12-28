@@ -32,6 +32,8 @@ internal class SubtitleCuePresenter(
     private val style: () -> SubtitleStyleState,
     private val forceTop: Boolean = false,
     private val alwaysStyled: Boolean = false,
+    // Só a legenda principal traduz; a segunda fica no idioma dela.
+    private val translatePrimary: Boolean = false,
 ) {
     var cues by mutableStateOf(StyledSubtitleCues())
         private set
@@ -45,14 +47,16 @@ internal class SubtitleCuePresenter(
     }
 
     fun refresh(): List<Cue> {
-        if (!canStyle || (!alwaysStyled && !style().usesStyledOverlay)) {
+        val translateActive = translatePrimary &&
+            SubtitleTranslateRepository.current().enabled
+        if (!canStyle || (!alwaysStyled && !translateActive && !style().usesStyledOverlay)) {
             cues = StyledSubtitleCues()
             return if (alwaysStyled) emptyList() else lastCues
         }
         cues = styledSubtitleCues(
             lastCues.filter { !it.text.isNullOrBlank() }.map { cue ->
                 StyledSubtitleBlock(
-                    text = cue.text?.toSubtitleAnnotatedString() ?: AnnotatedString(""),
+                    text = cue.translatedAnnotatedString(translateActive),
                     vertical = if (forceTop) {
                         SubtitleVerticalPosition.TOP
                     } else {
@@ -63,6 +67,24 @@ internal class SubtitleCuePresenter(
             },
         )
         return if (alwaysStyled) emptyList() else lastCues.filter { it.text == null }
+    }
+
+    /**
+     * Texto da cue traduzido quando a tradução está ligada e já voltou
+     * do ML Kit; enquanto não volta (ou se falhar), o original fica.
+     * Bitmap (text == null) nunca passa por aqui.
+     */
+    private fun Cue.translatedAnnotatedString(translateActive: Boolean): AnnotatedString {
+        val raw = text?.toString().orEmpty()
+        if (!translateActive || raw.isBlank()) {
+            return text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
+        }
+        val translated = MlKitSubtitleTranslator.translateAsync(raw) { refresh() }
+        return if (translated != null) {
+            AnnotatedString(translated)
+        } else {
+            text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
+        }
     }
 }
 

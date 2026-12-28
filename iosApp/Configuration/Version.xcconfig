@@ -164,7 +164,11 @@
 // controle SOAP AVTransport/RenderingControl, TV busca o link;
 // fonte com header obrigatorio bloqueada com aviso igual Cast).
 // Adaptado do MKCinema (GPL, credito em NOTICE.md). 1.1.0 mantido.
-CURRENT_PROJECT_VERSION=10109
+// 10110: traducao de legenda ML Kit no aparelho (2026-12-28, go do
+// Davi): gratis/offline apos modelo ~30 MB baixado com consentimento,
+// secao no painel de legendas, destino pt/en/es, dois motores,
+// cache em memoria, padrao desligado. 1.1.0 mantido.
+CURRENT_PROJECT_VERSION=10110
 MARKETING_VERSION=1.1.0
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

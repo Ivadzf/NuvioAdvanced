@@ -198,6 +198,7 @@ open class MainActivity : AppCompatActivity() {
         com.nuvio.app.features.player.SubtitleTtsSettingsStorage.initialize(applicationContext)
         com.nuvio.app.features.party.voice.TurnSettingsStorage.initialize(applicationContext)
         com.nuvio.app.features.player.SecondSubtitleSettingsStorage.initialize(applicationContext)
+        com.nuvio.app.features.player.SubtitleTranslateSettingsStorage.initialize(applicationContext)
         CardPreviewSettingsStorage.initialize(applicationContext)
         SearchHistoryStorage.initialize(applicationContext)
         SeasonViewModeStorage.initialize(applicationContext)

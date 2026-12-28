@@ -81,6 +81,18 @@ import nuvio.composeapp.generated.resources.second_subtitle_unsupported
 import nuvio.composeapp.generated.resources.second_subtitle_embedded_needs_external
 import nuvio.composeapp.generated.resources.second_subtitle_same_as_main
 import nuvio.composeapp.generated.resources.second_subtitle_bitmap_unsupported
+import nuvio.composeapp.generated.resources.subtitle_translate_title
+import nuvio.composeapp.generated.resources.subtitle_translate_toggle
+import nuvio.composeapp.generated.resources.subtitle_translate_hint
+import nuvio.composeapp.generated.resources.subtitle_translate_consent
+import nuvio.composeapp.generated.resources.subtitle_translate_download
+import nuvio.composeapp.generated.resources.subtitle_translate_downloading
+import nuvio.composeapp.generated.resources.subtitle_translate_ready
+import nuvio.composeapp.generated.resources.subtitle_translate_failed
+import nuvio.composeapp.generated.resources.subtitle_translate_no_subtitle
+import nuvio.composeapp.generated.resources.subtitle_translate_unsupported
+import nuvio.composeapp.generated.resources.subtitle_translate_target
+import nuvio.composeapp.generated.resources.subtitle_translate_pt_note
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -198,11 +210,11 @@ fun SubtitleModal(
     }
 
     LaunchedEffect(playbackLanguageKey) {
-        SubtitleTtsRepository.setLanguageHint(
-            playbackLanguageKey.takeIf {
-                it != SubtitleOffLanguageKey && it != SubtitleUnknownLanguageKey
-            },
-        )
+        val hint = playbackLanguageKey.takeIf {
+            it != SubtitleOffLanguageKey && it != SubtitleUnknownLanguageKey
+        }
+        SubtitleTtsRepository.setLanguageHint(hint)
+        SubtitleTranslateRepository.setSourceLanguageHint(hint)
     }
 
     LaunchedEffect(playbackLanguageKey, playbackOptionId) {
@@ -411,6 +423,10 @@ fun SubtitleModal(
                                 hasActiveSubtitle =
                                     playbackLanguageKey != SubtitleOffLanguageKey,
                                 showHeading = styleVisible,
+                            )
+                            SubtitleTranslateSection(
+                                hasActiveSubtitle =
+                                    playbackLanguageKey != SubtitleOffLanguageKey,
                             )
                         }
                     }
@@ -802,6 +818,167 @@ private fun SubtitleTtsSection(
                 },
                 valueRange = 0f..1f,
             )
+        }
+    }
+}
+
+/**
+ * Tradução da legenda principal no aparelho (ML Kit): interruptor por
+ * perfil, consentimento explícito pro download do modelo (~30 MB) e
+ * idioma destino. Desligado por padrão; sem consentir, nada baixa.
+ */
+@Composable
+private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
+    val tokens = MaterialTheme.nuvio
+    LaunchedEffect(Unit) { SubtitleTranslateRepository.ensureLoaded() }
+    val settings by SubtitleTranslateRepository.settings.collectAsState()
+    val status by SubtitleTranslateRepository.status.collectAsState()
+    var showConsent by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.subtitle_translate_title),
+            color = tokens.colors.textMuted,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_toggle),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_hint),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(
+                checked = settings.enabled,
+                enabled = !isIos,
+                onCheckedChange = { enabled ->
+                    if (enabled && !settings.downloadConsented) {
+                        showConsent = true
+                    } else {
+                        showConsent = false
+                        SubtitleTranslateRepository.update(
+                            settings.copy(enabled = enabled),
+                        )
+                        if (enabled) prefetchSubtitleTranslateModel()
+                    }
+                },
+            )
+        }
+        when {
+            isIos -> Text(
+                text = stringResource(Res.string.subtitle_translate_unsupported),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            showConsent && !settings.downloadConsented -> {
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_consent),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_download),
+                    color = tokens.colors.onAccent,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.colors.accent)
+                        .clickableIncludingFlingStop(
+                            onClick = {
+                                showConsent = false
+                                SubtitleTranslateRepository.update(
+                                    settings.copy(
+                                        enabled = true,
+                                        downloadConsented = true,
+                                    ),
+                                )
+                                prefetchSubtitleTranslateModel()
+                            },
+                        )
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+
+            settings.enabled && !hasActiveSubtitle -> Text(
+                text = stringResource(Res.string.subtitle_translate_no_subtitle),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (settings.enabled && !isIos) {
+            Text(
+                text = stringResource(Res.string.subtitle_translate_target),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SubtitleTranslateSettings.SUPPORTED_TARGETS.forEach { target ->
+                    val selected = target == settings.targetLanguage
+                    Text(
+                        text = languageLabelForCode(target),
+                        color = if (selected) tokens.colors.onAccent else Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) tokens.colors.accent
+                                else Color.White.copy(alpha = 0.08f),
+                            )
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    SubtitleTranslateRepository.update(
+                                        settings.copy(targetLanguage = target),
+                                    )
+                                    prefetchSubtitleTranslateModel()
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            if (settings.targetLanguage == "pt") {
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_pt_note),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val statusText = when (status) {
+                SubtitleTranslateStatus.DOWNLOADING_MODEL ->
+                    stringResource(Res.string.subtitle_translate_downloading)
+
+                SubtitleTranslateStatus.READY ->
+                    stringResource(Res.string.subtitle_translate_ready)
+
+                SubtitleTranslateStatus.FAILED ->
+                    stringResource(Res.string.subtitle_translate_failed)
+
+                SubtitleTranslateStatus.IDLE -> null
+            }
+            if (statusText != null) {
+                Text(
+                    text = statusText,
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

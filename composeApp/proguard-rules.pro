@@ -86,3 +86,9 @@
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }
+
+# ML Kit Translate (traducao de legenda no aparelho): pacote inteiro,
+# incluindo pontes internas/JNI, igual a licao do WebRTC (10034-10036).
+-keep class com.google.mlkit.** { *; }
+-keep interface com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**

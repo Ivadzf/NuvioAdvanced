@@ -536,7 +536,9 @@ private fun ExoPlayerSurface(
     val latestVideoAspectRatio = rememberUpdatedState(videoAspectRatio)
     val latestControlsVisible = rememberUpdatedState(controlsVisible)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
-    val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter(style = { currentSubtitleStyle }) }
+    val subtitlePresenter = remember(playerSourceKey) {
+        SubtitleCuePresenter(style = { currentSubtitleStyle }, translatePrimary = true)
+    }
     // Segunda legenda: mesmo estilo/fonte da principal, sempre no topo pelo
     // overlay estilizado (bitmap descartado no presenter).
     val secondarySubtitlePresenter = remember(playerSourceKey) {
@@ -2803,6 +2805,14 @@ private fun ExoPlayerSurface(
         }
     }
 
+    // Ligar/desligar a tradução no painel vale na hora, mesmo pausado:
+    // reapresenta a cue atual (traduzida ou original de volta).
+    LaunchedEffect(exoPlayer) {
+        SubtitleTranslateRepository.settings.collect {
+            playerViewRef?.subtitleView?.setCues(subtitlePresenter.refresh())
+        }
+    }
+
     Box(modifier = modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -3273,6 +3283,14 @@ private fun LibmpvPlayerSurface(
             .map { it.nightMode }
             .distinctUntilChanged()
             .collect { view.applyNightMode(it) }
+    }
+
+    // Ligar/desligar a tradução vale na hora, mesmo pausado.
+    LaunchedEffect(playerViewRef) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        SubtitleTranslateRepository.settings.collect {
+            view.updateStyledSubtitle()
+        }
     }
 
     LaunchedEffect(playerViewRef) {
@@ -3830,7 +3848,11 @@ private class NuvioLibmpvView(
                 }
                 appliedAssBold = assBold
             }
-            val styled = style.requiresComposeStyledOverlay && SubtitleRendering.supportsTextOverlay(codec)
+            // Tradução ligada força o overlay de texto (é onde o texto
+            // traduzido entra); legenda de imagem segue nativa.
+            val translateActive = SubtitleTranslateRepository.current().enabled
+            val styled = (style.requiresComposeStyledOverlay || translateActive) &&
+                SubtitleRendering.supportsTextOverlay(codec)
             if (styled != styledSubtitleVisible) {
                 mpv.setPropertyBoolean("sub-visibility", !styled)
                 styledSubtitleVisible = styled
@@ -3840,7 +3862,26 @@ private class NuvioLibmpvView(
             } else {
                 ""
             }
-            val cues = parseMpvSubtitleText(text)
+            val parsed = parseMpvSubtitleText(text)
+            val cues = if (translateActive && styled) {
+                StyledSubtitleCues(
+                    parsed.blocks.map { block ->
+                        val raw = block.text.text
+                        val translated = MlKitSubtitleTranslator.translateAsync(raw) {
+                            updateStyledSubtitle()
+                        }
+                        if (translated != null) {
+                            block.copy(
+                                text = androidx.compose.ui.text.AnnotatedString(translated),
+                            )
+                        } else {
+                            block
+                        }
+                    },
+                )
+            } else {
+                parsed
+            }
             post {
                 if (!released.get()) {
                     subtitleCues = cues

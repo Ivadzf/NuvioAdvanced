@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_translate_title">Translate subtitle</string>
+    <string name="subtitle_translate_toggle">Translate on this device</string>
+    <string name="subtitle_translate_hint">Free and offline after the language model downloads. The original comes back when you turn it off.</string>
+    <string name="subtitle_translate_consent">Translation needs a language model of about 30 MB per language, downloaded once to this device. Nothing leaves the device after that.</string>
+    <string name="subtitle_translate_download">Download model and turn on</string>
+    <string name="subtitle_translate_downloading">Downloading language model…</string>
+    <string name="subtitle_translate_ready">Model ready — translating on this device.</string>
+    <string name="subtitle_translate_failed">Could not download or translate. The original subtitle stays.</string>
+    <string name="subtitle_translate_no_subtitle">Pick a subtitle first — translation follows the main subtitle.</string>
+    <string name="subtitle_translate_unsupported">Subtitle translation is not available on this platform yet.</string>
+    <string name="subtitle_translate_target">Translate to</string>
+    <string name="subtitle_translate_pt_note">Portuguese from the on-device model is generic, not Brazilian.</string>
+</resources>
