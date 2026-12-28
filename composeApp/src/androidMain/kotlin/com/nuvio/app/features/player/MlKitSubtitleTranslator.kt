@@ -16,24 +16,44 @@ import com.nuvio.app.core.logging.InAppLogger
  * título não retraduz. Falha em qualquer etapa mantém o texto original
  * e avisa no painel pelo status; nunca trava a reprodução.
  *
- * A cue atual mostra o original enquanto a tradução não volta; quando
- * volta, [onTranslated] pede o refresh de quem apresentou a cue.
+ * Sincronia: a cue atual mostra o original enquanto a tradução não
+ * volta. Cada pedido captura a geração da tradução e o par de
+ * idiomas; ao concluir, [onTranslated] só roda se a geração ainda for
+ * a atual (mesma faixa/destino/perfil, tradução ligada) — tradução
+ * atrasada de cue/faixa anterior entra no cache, mas nunca é aplicada
+ * na tela. Quem apresenta a cue ainda confere se ela continua sendo a
+ * cue exibida antes de re-renderizar. Pedidos repetidos do mesmo
+ * texto compartilham a tradução em voo sem perder o callback de
+ * nenhum deles, e pedido feito enquanto o modelo baixa espera na
+ * fila do par em vez de ser descartado.
  */
 internal object MlKitSubtitleTranslator {
     private const val MAX_CACHE_ENTRIES = 4000
+    private const val MAX_PENDING_CALLBACKS = 8
 
     private val cache = object : LinkedHashMap<String, String>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
             size > MAX_CACHE_ENTRIES
     }
-    private val pending = mutableSetOf<String>()
+
+    /** Callback esperando uma tradução: geração/par capturados + aviso. */
+    private class PendingCallback(
+        val generation: Long,
+        val sourceCode: String,
+        val targetCode: String,
+        val onTranslated: () -> Unit,
+    )
+
+    private val pending = mutableMapOf<String, MutableList<PendingCallback>>()
     private val translators = mutableMapOf<String, Translator>()
     private val modelReady = mutableSetOf<String>()
     private val modelDownloading = mutableSetOf<String>()
+    private val modelWaiters = mutableMapOf<String, MutableList<(Boolean) -> Unit>>()
 
     /**
      * Tradução pronta do cache, ou null (original fica na tela e a
-     * tradução é pedida; [onTranslated] roda na thread principal).
+     * tradução é pedida; [onTranslated] roda na thread principal só se
+     * a geração/par capturados ainda forem os atuais ao concluir).
      */
     fun translateAsync(rawText: String, onTranslated: () -> Unit): String? {
         val settings = SubtitleTranslateRepository.current()
@@ -47,12 +67,18 @@ internal object MlKitSubtitleTranslator {
         if (source == target) return null
         val sourceCode = TranslateLanguage.fromLanguageTag(source) ?: return null
         val targetCode = TranslateLanguage.fromLanguageTag(target) ?: return null
+        val generation = SubtitleTranslateRepository.generation
 
         val cacheKey = "$sourceCode|$targetCode|$text"
         synchronized(cache) { cache[cacheKey] }?.let { return it }
+        val callback = PendingCallback(generation, sourceCode, targetCode, onTranslated)
         val alreadyPending = synchronized(pending) {
-            if (cacheKey in pending) true else {
-                pending += cacheKey
+            val callbacks = pending[cacheKey]
+            if (callbacks != null) {
+                if (callbacks.size < MAX_PENDING_CALLBACKS) callbacks += callback
+                true
+            } else {
+                pending[cacheKey] = mutableListOf(callback)
                 false
             }
         }
@@ -71,7 +97,7 @@ internal object MlKitSubtitleTranslator {
         }
         ensureModel(translator, pairKey) { ready ->
             if (!ready) {
-                synchronized(pending) { pending -= cacheKey }
+                synchronized(pending) { pending.remove(cacheKey) }
                 return@ensureModel
             }
             translator.translate(text)
@@ -80,11 +106,20 @@ internal object MlKitSubtitleTranslator {
                     if (cleaned.isNotEmpty()) {
                         synchronized(cache) { cache[cacheKey] = cleaned }
                     }
-                    synchronized(pending) { pending -= cacheKey }
-                    onTranslated()
+                    val callbacks = synchronized(pending) {
+                        pending.remove(cacheKey).orEmpty()
+                    }
+                    // Só avisa quem ainda está na mesma geração/par:
+                    // cue, faixa, destino ou perfil trocou no caminho,
+                    // o resultado fica só no cache e não toca a tela.
+                    callbacks.forEach { pendingCallback ->
+                        if (isStillCurrent(pendingCallback)) {
+                            pendingCallback.onTranslated()
+                        }
+                    }
                 }
                 .addOnFailureListener { error ->
-                    synchronized(pending) { pending -= cacheKey }
+                    synchronized(pending) { pending.remove(cacheKey) }
                     InAppLogger.warn(
                         "Player/Translate",
                         "mlkit translate failed: ${error.localizedMessage ?: error::class.simpleName}",
@@ -93,6 +128,25 @@ internal object MlKitSubtitleTranslator {
                 }
         }
         return null
+    }
+
+    /**
+     * O pedido ainda vale pra tela? Mesma geração (nada de
+     * ligar/desligar, destino, faixa ou perfil mudou), tradução ligada
+     * e consentida, e o par origem/destino continua o mesmo.
+     */
+    private fun isStillCurrent(callback: PendingCallback): Boolean {
+        if (callback.generation != SubtitleTranslateRepository.generation) {
+            return false
+        }
+        val settings = SubtitleTranslateRepository.current()
+        if (!settings.enabled || !settings.downloadConsented) return false
+        if (settings.targetLanguage != callback.targetCode) return false
+        val source = normalizeTranslateLanguageCode(
+            SubtitleTranslateRepository.sourceLanguageHint,
+        ) ?: TranslateLanguage.ENGLISH
+        val sourceCode = TranslateLanguage.fromLanguageTag(source) ?: return false
+        return sourceCode == callback.sourceCode
     }
 
     /** Baixa o modelo do par atual (consentimento já dado no painel). */
@@ -187,11 +241,15 @@ internal object MlKitSubtitleTranslator {
 
     /**
      * Sem o modelo, nenhum par com o idioma pode seguir "pronto" nem
-     * traduzir do cache: fecha tradutores e limpa os registros do par.
+     * traduzir do cache: fecha tradutores e limpa os registros do par,
+     * incluindo callbacks e esperas de download do idioma.
      */
     private fun evictLanguage(code: String) {
         fun pairUsesLanguage(pairKey: String): Boolean =
             pairKey.split("|").contains(code)
+
+        fun cacheKeyUsesLanguage(cacheKey: String): Boolean =
+            cacheKey.startsWith("$code|") || cacheKey.contains("|$code|")
 
         val evicted = synchronized(translators) {
             val keys = translators.keys.filter { pairKey -> pairUsesLanguage(pairKey) }
@@ -206,15 +264,16 @@ internal object MlKitSubtitleTranslator {
         synchronized(modelDownloading) {
             modelDownloading.removeAll { pairKey -> pairUsesLanguage(pairKey) }
         }
+        val orphanedWaiters = synchronized(modelWaiters) {
+            val keys = modelWaiters.keys.filter { pairKey -> pairUsesLanguage(pairKey) }
+            keys.flatMap { pairKey -> modelWaiters.remove(pairKey).orEmpty() }
+        }
+        orphanedWaiters.forEach { waiter -> waiter(false) }
         synchronized(cache) {
-            cache.keys.removeAll { cacheKey ->
-                cacheKey.startsWith("$code|") || cacheKey.contains("|$code|")
-            }
+            cache.keys.removeAll { cacheKey -> cacheKeyUsesLanguage(cacheKey) }
         }
         synchronized(pending) {
-            pending.removeAll { cacheKey ->
-                cacheKey.startsWith("$code|") || cacheKey.contains("|$code|")
-            }
+            pending.keys.removeAll { cacheKey -> cacheKeyUsesLanguage(cacheKey) }
         }
     }
 
@@ -230,17 +289,20 @@ internal object MlKitSubtitleTranslator {
             }
         }
         val alreadyDownloading = synchronized(modelDownloading) {
-            if (pairKey in modelDownloading) true else {
+            if (pairKey in modelDownloading) {
+                // Outro pedido já está baixando: entra na fila do par e
+                // é avisado quando o download termina, sem descartar a
+                // cue nem baixar duas vezes.
+                synchronized(modelWaiters) {
+                    modelWaiters.getOrPut(pairKey) { mutableListOf() } += onReady
+                }
+                true
+            } else {
                 modelDownloading += pairKey
                 false
             }
         }
-        if (alreadyDownloading) {
-            // Outro pedido já está baixando: espera curta e tenta de novo
-            // pelo próximo cue/refresh, sem fila própria.
-            onReady(false)
-            return
-        }
+        if (alreadyDownloading) return
         SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.DOWNLOADING_MODEL)
         translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
             .addOnSuccessListener {
@@ -249,6 +311,7 @@ internal object MlKitSubtitleTranslator {
                 SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.READY)
                 refreshDownloadedModels()
                 onReady(true)
+                drainModelWaiters(pairKey, ready = true)
             }
             .addOnFailureListener { error ->
                 synchronized(modelDownloading) { modelDownloading -= pairKey }
@@ -258,6 +321,14 @@ internal object MlKitSubtitleTranslator {
                 )
                 SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
                 onReady(false)
+                drainModelWaiters(pairKey, ready = false)
             }
+    }
+
+    private fun drainModelWaiters(pairKey: String, ready: Boolean) {
+        val waiters = synchronized(modelWaiters) {
+            modelWaiters.remove(pairKey).orEmpty()
+        }
+        waiters.forEach { waiter -> waiter(ready) }
     }
 }

@@ -9,8 +9,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * depois do modelo). Por perfil, desligada por padrão: sem ligar, nada
  * muda no player e nenhum modelo é baixado. [downloadConsented] registra
  * o consentimento explícito pro download do modelo (~30 MB por idioma);
- * ligar sem consentir não baixa nada. [targetLanguage] é código ML Kit
- * ("pt", "en", "es"); o idioma de origem vem da faixa selecionada.
+ * ligar sem consentir não baixa nada, e trocar pra um destino cujo
+ * modelo ainda não baixou pede consentimento de novo no painel.
+ * [targetLanguage] é código ML Kit (qualquer um de [SUPPORTED_TARGETS],
+ * padrão "pt"); o idioma de origem vem da faixa selecionada.
  * Português do ML Kit é genérico, não pt-BR — a UI avisa.
  */
 data class SubtitleTranslateSettings(
@@ -24,7 +26,21 @@ data class SubtitleTranslateSettings(
     )
 
     companion object {
-        val SUPPORTED_TARGETS = listOf("pt", "en", "es")
+        /**
+         * Todos os idiomas do ML Kit Translate (`TranslateLanguage`,
+         * conferido na doc oficial em 2026-12-28): 59 códigos BCP-47.
+         * O motor ainda valida cada código com
+         * `TranslateLanguage.fromLanguageTag` antes de traduzir/baixar,
+         * então um código fora da lib instalada nunca baixa nem traduz.
+         */
+        val SUPPORTED_TARGETS = listOf(
+            "af", "sq", "ar", "be", "bn", "bg", "ca", "zh", "hr", "cs",
+            "da", "nl", "en", "eo", "et", "fi", "fr", "gl", "ka", "de",
+            "el", "gu", "ht", "he", "hi", "hu", "is", "id", "ga", "it",
+            "ja", "kn", "ko", "lv", "lt", "mk", "ms", "mt", "mr", "no",
+            "fa", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sw", "sv",
+            "tl", "ta", "te", "th", "tr", "uk", "ur", "vi", "cy",
+        )
     }
 }
 
@@ -110,6 +126,22 @@ object SubtitleTranslateRepository {
     var sourceLanguageHint: String? = null
         private set
 
+    /**
+     * Geração da tradução: sobe a cada mudança que invalida tradução em
+     * voo (ligar/desligar, trocar destino/consentimento, trocar a faixa
+     * de origem, trocar de perfil, desinstalar modelo em uso). Quem
+     * pede tradução captura a geração e só aplica o resultado se ela
+     * ainda for a atual — tradução atrasada de cue/faixa/título
+     * anterior nunca sobrescreve a cue da tela.
+     */
+    @Volatile
+    var generation: Long = 0L
+        private set
+
+    private fun bumpGeneration() {
+        generation += 1L
+    }
+
     private var hasLoaded = false
 
     fun ensureLoaded() {
@@ -129,6 +161,7 @@ object SubtitleTranslateRepository {
         ensureLoaded()
         val normalized = settings.normalized()
         if (normalized == _settings.value) return
+        bumpGeneration()
         if (!normalized.enabled) _status.value = SubtitleTranslateStatus.IDLE
         _settings.value = normalized
         SubtitleTranslateSettingsStorage.savePayload(
@@ -171,12 +204,17 @@ object SubtitleTranslateRepository {
     }
 
     fun setSourceLanguageHint(language: String?) {
-        sourceLanguageHint = language?.trim()?.takeIf { it.isNotEmpty() }
+        val hint = language?.trim()?.takeIf { it.isNotEmpty() }
+        if (hint == sourceLanguageHint) return
+        sourceLanguageHint = hint
+        // Faixa de origem trocou: tradução em voo era de outra faixa.
+        bumpGeneration()
     }
 
     fun onProfileChanged() {
         hasLoaded = false
         sourceLanguageHint = null
+        bumpGeneration()
         _status.value = SubtitleTranslateStatus.IDLE
         _settings.value = SubtitleTranslateSettings()
         ensureLoaded()
@@ -205,6 +243,53 @@ internal fun normalizeTranslateLanguageCode(raw: String?): String? {
         "rus" -> "ru"
         "ara" -> "ar"
         "hin" -> "hi"
+        "afr" -> "af"
+        "sqi", "alb" -> "sq"
+        "bel" -> "be"
+        "ben" -> "bn"
+        "bul" -> "bg"
+        "cat" -> "ca"
+        "hrv" -> "hr"
+        "ces", "cze" -> "cs"
+        "dan" -> "da"
+        "nld", "dut" -> "nl"
+        "epo" -> "eo"
+        "est" -> "et"
+        "fin" -> "fi"
+        "glg" -> "gl"
+        "kat", "geo" -> "ka"
+        "ell", "gre" -> "el"
+        "guj" -> "gu"
+        "hat" -> "ht"
+        "heb", "iw" -> "he"
+        "hun" -> "hu"
+        "isl", "ice" -> "is"
+        "ind", "in" -> "id"
+        "gle" -> "ga"
+        "kan" -> "kn"
+        "lav" -> "lv"
+        "lit" -> "lt"
+        "mkd", "mac" -> "mk"
+        "msa", "may" -> "ms"
+        "mlt" -> "mt"
+        "mar" -> "mr"
+        "nor", "nob", "nno" -> "no"
+        "fas", "per" -> "fa"
+        "pol" -> "pl"
+        "ron", "rum" -> "ro"
+        "slk", "slo" -> "sk"
+        "slv" -> "sl"
+        "swa" -> "sw"
+        "swe" -> "sv"
+        "tgl", "fil" -> "tl"
+        "tam" -> "ta"
+        "tel" -> "te"
+        "tha" -> "th"
+        "tur" -> "tr"
+        "ukr" -> "uk"
+        "urd" -> "ur"
+        "vie" -> "vi"
+        "cym", "wel" -> "cy"
         else -> base.takeIf { it.length in 2..3 }
     }
 }

@@ -18,4 +18,12 @@
     <string name="subtitle_translate_delete_confirm">Desinstalar o modelo de %1$s? Libera cerca de 30 MB. Se estiver em uso, a tradução desliga e a legenda original volta. Só baixa de novo depois se você concordar.</string>
     <string name="subtitle_translate_delete_confirm_button">Desinstalar modelo</string>
     <string name="subtitle_translate_delete_cancel">Cancelar</string>
+    <string name="subtitle_translate_search_hint">Buscar idioma</string>
+    <string name="subtitle_translate_search_empty">Nenhum idioma corresponde a %1$s.</string>
+    <string name="subtitle_translate_model_downloaded">Baixado</string>
+    <string name="subtitle_translate_target_consent">O modelo de %1$s ainda não está neste aparelho. Baixar cerca de 30 MB para traduzir para %1$s? Depois disso nada sai do aparelho.</string>
+    <string name="subtitle_translate_target_download">Baixar modelo de %1$s</string>
+    <string name="subtitle_translate_lang_pt">Português</string>
+    <string name="subtitle_translate_lang_eo">Esperanto</string>
+    <string name="subtitle_translate_lang_ht">Crioulo haitiano</string>
 </resources>

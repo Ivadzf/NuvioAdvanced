@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -99,6 +101,14 @@ import nuvio.composeapp.generated.resources.subtitle_translate_uninstall
 import nuvio.composeapp.generated.resources.subtitle_translate_delete_confirm
 import nuvio.composeapp.generated.resources.subtitle_translate_delete_confirm_button
 import nuvio.composeapp.generated.resources.subtitle_translate_delete_cancel
+import nuvio.composeapp.generated.resources.subtitle_translate_search_hint
+import nuvio.composeapp.generated.resources.subtitle_translate_search_empty
+import nuvio.composeapp.generated.resources.subtitle_translate_model_downloaded
+import nuvio.composeapp.generated.resources.subtitle_translate_target_consent
+import nuvio.composeapp.generated.resources.subtitle_translate_target_download
+import nuvio.composeapp.generated.resources.subtitle_translate_lang_pt
+import nuvio.composeapp.generated.resources.subtitle_translate_lang_eo
+import nuvio.composeapp.generated.resources.subtitle_translate_lang_ht
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -829,9 +839,38 @@ private fun SubtitleTtsSection(
 }
 
 /**
+ * Nome localizado do idioma destino/modelo do ML Kit. Reusa os nomes
+ * de idioma do app; "pt" é o português genérico do modelo (não o de
+ * Portugal nem pt-BR) e eo/ht, que o app não listava, têm nome próprio.
+ */
+@Composable
+private fun subtitleTranslateLanguageLabel(code: String): String = when (code) {
+    "pt" -> stringResource(Res.string.subtitle_translate_lang_pt)
+    "eo" -> stringResource(Res.string.subtitle_translate_lang_eo)
+    "ht" -> stringResource(Res.string.subtitle_translate_lang_ht)
+    else -> languageLabelForCode(code)
+}
+
+/** Busca de idioma sem caixa nem acento ("japones" acha "Japonês"). */
+private fun foldLanguageSearch(value: String): String =
+    value.lowercase()
+        .replace('á', 'a').replace('à', 'a').replace('â', 'a')
+        .replace('ã', 'a').replace('ä', 'a')
+        .replace('é', 'e').replace('è', 'e').replace('ê', 'e')
+        .replace('ë', 'e')
+        .replace('í', 'i').replace('ì', 'i').replace('î', 'i')
+        .replace('ï', 'i')
+        .replace('ó', 'o').replace('ò', 'o').replace('ô', 'o')
+        .replace('õ', 'o').replace('ö', 'o')
+        .replace('ú', 'u').replace('ù', 'u').replace('û', 'u')
+        .replace('ü', 'u')
+        .replace('ç', 'c').replace('ñ', 'n')
+
+/**
  * Tradução da legenda principal no aparelho (ML Kit): interruptor por
- * perfil, consentimento explícito pro download do modelo (~30 MB) e
- * idioma destino. Desligado por padrão; sem consentir, nada baixa.
+ * perfil, consentimento explícito pro download do modelo (~30 MB por
+ * idioma) e destino entre todos os idiomas do ML Kit, com busca.
+ * Desligado por padrão; sem consentir, nada baixa.
  */
 @Composable
 private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
@@ -845,6 +884,12 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
     val downloadedModels by SubtitleTranslateRepository.downloadedModels.collectAsState()
     var showConsent by remember { mutableStateOf(false) }
     var pendingDeleteLanguage by remember { mutableStateOf<String?>(null) }
+    var showTargetLanguages by remember { mutableStateOf(false) }
+    var targetLanguageSearch by remember { mutableStateOf("") }
+    // Destino escolhido cujo modelo ainda não está no aparelho: só
+    // baixa (e só vira destino) depois do consentimento nomeando o
+    // idioma e os ~30 MB. Cancelar mantém o destino atual.
+    var pendingTargetLanguage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier.padding(top = 18.dp),
@@ -938,27 +983,221 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SubtitleTranslateSettings.SUPPORTED_TARGETS.forEach { target ->
-                    val selected = target == settings.targetLanguage
+            // Todos os idiomas do ML Kit, com busca: o chip mostra o
+            // destino atual e abre a lista; modelo que ainda não está
+            // no aparelho só baixa com consentimento nomeando o idioma.
+            val targetLabels = mutableListOf<Pair<String, String>>()
+            for (target in SubtitleTranslateSettings.SUPPORTED_TARGETS) {
+                targetLabels += target to subtitleTranslateLanguageLabel(target)
+            }
+            targetLabels.sortBy { (_, label) -> label.lowercase() }
+            Text(
+                text = "${subtitleTranslateLanguageLabel(settings.targetLanguage)} " +
+                    "(${settings.targetLanguage.uppercase()})",
+                color = tokens.colors.onAccent,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tokens.colors.accent)
+                    .clickableIncludingFlingStop(
+                        onClick = {
+                            showTargetLanguages = !showTargetLanguages
+                            if (showTargetLanguages) {
+                                refreshDownloadedSubtitleTranslateModels()
+                            }
+                        },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+            if (showTargetLanguages) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    if (targetLanguageSearch.isEmpty()) {
+                        Text(
+                            text = stringResource(
+                                Res.string.subtitle_translate_search_hint,
+                            ),
+                            color = tokens.colors.textMuted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = targetLanguageSearch,
+                        onValueChange = { targetLanguageSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color.White,
+                        ),
+                        cursorBrush = SolidColor(tokens.colors.accent),
+                        singleLine = true,
+                    )
+                }
+                val search = foldLanguageSearch(targetLanguageSearch.trim())
+                val visibleTargets = targetLabels.filter { (target, label) ->
+                    search.isEmpty() ||
+                        foldLanguageSearch(label).contains(search) ||
+                        target.contains(search)
+                }
+                if (visibleTargets.isEmpty()) {
                     Text(
-                        text = languageLabelForCode(target),
-                        color = if (selected) tokens.colors.onAccent else Color.White,
+                        text = stringResource(
+                            Res.string.subtitle_translate_search_empty,
+                            targetLanguageSearch.trim(),
+                        ),
+                        color = tokens.colors.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 264.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    visibleTargets.forEach { (target, label) ->
+                        val selected = target == settings.targetLanguage
+                        val downloaded = target in downloadedModels
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) {
+                                        tokens.colors.accent.copy(alpha = 0.22f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                )
+                                .clickableIncludingFlingStop(
+                                    onClick = {
+                                        if (selected) {
+                                            showTargetLanguages = false
+                                        } else {
+                                            val source = normalizeTranslateLanguageCode(
+                                                SubtitleTranslateRepository
+                                                    .sourceLanguageHint,
+                                            )
+                                            val sourceModelMissing =
+                                                source != null &&
+                                                    source != target &&
+                                                    source in SubtitleTranslateSettings
+                                                        .SUPPORTED_TARGETS &&
+                                                    source !in downloadedModels
+                                            if (downloaded && !sourceModelMissing) {
+                                                SubtitleTranslateRepository.update(
+                                                    settings.copy(
+                                                        targetLanguage = target,
+                                                    ),
+                                                )
+                                                prefetchSubtitleTranslateModel()
+                                                showTargetLanguages = false
+                                            } else {
+                                                // Sem o modelo no aparelho,
+                                                // nada baixa sem o
+                                                // consentimento abaixo.
+                                                pendingTargetLanguage = target
+                                                showTargetLanguages = false
+                                            }
+                                        }
+                                    },
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "$label (${target.uppercase()})",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = tokens.colors.accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            } else if (downloaded) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string
+                                            .subtitle_translate_model_downloaded,
+                                    ),
+                                    color = tokens.colors.textMuted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            val pendingTarget = pendingTargetLanguage
+            if (pendingTarget != null) {
+                val pendingLabel = subtitleTranslateLanguageLabel(pendingTarget)
+                Text(
+                    text = if (pendingTarget in downloadedModels) {
+                        // Destino já baixado; falta o modelo da origem.
+                        stringResource(Res.string.subtitle_translate_consent)
+                    } else {
+                        stringResource(
+                            Res.string.subtitle_translate_target_consent,
+                            pendingLabel,
+                        )
+                    },
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_target_download,
+                            pendingLabel,
+                        ),
+                        color = tokens.colors.onAccent,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (selected) tokens.colors.accent
-                                else Color.White.copy(alpha = 0.08f),
-                            )
+                            .background(tokens.colors.accent)
                             .clickableIncludingFlingStop(
                                 onClick = {
+                                    pendingTargetLanguage = null
                                     SubtitleTranslateRepository.update(
-                                        settings.copy(targetLanguage = target),
+                                        settings.copy(
+                                            targetLanguage = pendingTarget,
+                                            downloadConsented = true,
+                                        ),
                                     )
                                     prefetchSubtitleTranslateModel()
                                 },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_delete_cancel,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { pendingTargetLanguage = null },
                             )
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     )
@@ -1013,7 +1252,8 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${languageLabelForCode(language)} (${language.uppercase()})",
+                        text = "${subtitleTranslateLanguageLabel(language)} " +
+                            "(${language.uppercase()})",
                         color = Color.White,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
@@ -1040,7 +1280,7 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 Text(
                     text = stringResource(
                         Res.string.subtitle_translate_delete_confirm,
-                        languageLabelForCode(pendingDelete),
+                        subtitleTranslateLanguageLabel(pendingDelete),
                     ),
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,

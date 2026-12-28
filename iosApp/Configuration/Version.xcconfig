@@ -182,7 +182,15 @@
 // RemoteModelManager.deleteDownloadedModel); apagar o modelo em uso
 // desliga a traducao, revoga o consentimento e volta o original.
 // 1.1.0 mantido.
-CURRENT_PROJECT_VERSION=10112
+// 10113: traducao ML Kit sincronia + todos os idiomas (2026-12-28,
+// relato do Davi: palavras fora de ordem/antigas reapareciam).
+// Pedido captura geracao+par e callback atrasado nao toca a tela
+// (Exo: geracao por cue no presenter; mpv: sequencia monotica no
+// overlay); callback repetido nao se perde e espera do modelo vira
+// fila. Destino: os 59 idiomas do TranslateLanguage com busca e
+// nomes localizados, consentimento ~30 MB por modelo novo.
+// 1.1.0 mantido.
+CURRENT_PROJECT_VERSION=10113
 MARKETING_VERSION=1.1.0
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -18,4 +18,12 @@
     <string name="subtitle_translate_delete_confirm">Uninstall the %1$s model? It frees about 30 MB. If it is in use, translation turns off and the original subtitle comes back. It downloads again later only if you agree.</string>
     <string name="subtitle_translate_delete_confirm_button">Uninstall model</string>
     <string name="subtitle_translate_delete_cancel">Cancel</string>
+    <string name="subtitle_translate_search_hint">Search language</string>
+    <string name="subtitle_translate_search_empty">No language matches %1$s.</string>
+    <string name="subtitle_translate_model_downloaded">Downloaded</string>
+    <string name="subtitle_translate_target_consent">The %1$s model is not on this device yet. Download about 30 MB to translate to %1$s? Nothing leaves the device after that.</string>
+    <string name="subtitle_translate_target_download">Download %1$s model</string>
+    <string name="subtitle_translate_lang_pt">Portuguese</string>
+    <string name="subtitle_translate_lang_eo">Esperanto</string>
+    <string name="subtitle_translate_lang_ht">Haitian Creole</string>
 </resources>

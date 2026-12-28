@@ -64,6 +64,44 @@ class SubtitleTranslateSettingsTest {
     }
 
     @Test
+    fun allMlKitTargetsAcceptedAndDefaultStaysPortuguese() {
+        // Os 59 idiomas do TranslateLanguage, sem duplicado, e destino
+        // fora da lista continua caindo no padrão pt.
+        assertEquals(59, SubtitleTranslateSettings.SUPPORTED_TARGETS.size)
+        assertEquals(
+            SubtitleTranslateSettings.SUPPORTED_TARGETS.size,
+            SubtitleTranslateSettings.SUPPORTED_TARGETS.distinct().size,
+        )
+        assertEquals("pt", SubtitleTranslateSettings().targetLanguage)
+        listOf("ja", "eo", "ht", "zh", "tl", "cy").forEach { target ->
+            assertEquals(
+                target,
+                SubtitleTranslateSettings(targetLanguage = target)
+                    .normalized().targetLanguage,
+            )
+            assertEquals(
+                target,
+                parseSubtitleTranslatePayload("1;$target;1").targetLanguage,
+            )
+        }
+        assertEquals(
+            "pt",
+            SubtitleTranslateSettings(targetLanguage = "am")
+                .normalized().targetLanguage,
+        )
+    }
+
+    @Test
+    fun sourceAliasesNormalizeToMlKitCodes() {
+        assertEquals("tl", normalizeTranslateLanguageCode("fil"))
+        assertEquals("he", normalizeTranslateLanguageCode("iw"))
+        assertEquals("id", normalizeTranslateLanguageCode("in"))
+        assertEquals("ka", normalizeTranslateLanguageCode("kat"))
+        assertEquals("ht", normalizeTranslateLanguageCode("hat"))
+        assertEquals("eo", normalizeTranslateLanguageCode("epo"))
+    }
+
+    @Test
     fun cleanTextKeepsLinesAndDropsTags() {
         assertEquals(
             "Hello there.\nGeneral Kenobi!",

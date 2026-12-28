@@ -40,10 +40,27 @@ internal class SubtitleCuePresenter(
     private var lastCues = emptyList<Cue>()
     private var canStyle = true
 
+    /**
+     * Geração da cue exibida: sobe a cada [present] (cue nova, seek,
+     * troca de faixa/título). A tradução assíncrona captura a geração
+     * do pedido e só re-renderiza se ela ainda for a da tela — cue que
+     * já saiu nunca volta por cima da atual, e cue futura nunca entra
+     * antes da hora. Pausar não sobe a geração: a mesma cue continua
+     * na tela e recebe a tradução quando ela volta.
+     */
+    private var cueGeneration = 0L
+
     fun present(cues: List<Cue>, canStyle: Boolean = this.canStyle): List<Cue> {
+        cueGeneration += 1L
         this.lastCues = cues
         this.canStyle = canStyle
         return refresh()
+    }
+
+    /** Refresh vindo de tradução pronta: só se a cue ainda é a mesma. */
+    private fun refreshIfCueCurrent(expectedCueGeneration: Long) {
+        if (expectedCueGeneration != cueGeneration) return
+        refresh()
     }
 
     fun refresh(): List<Cue> {
@@ -79,7 +96,10 @@ internal class SubtitleCuePresenter(
         if (!translateActive || raw.isBlank()) {
             return text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
         }
-        val translated = MlKitSubtitleTranslator.translateAsync(raw) { refresh() }
+        val expectedCueGeneration = cueGeneration
+        val translated = MlKitSubtitleTranslator.translateAsync(raw) {
+            refreshIfCueCurrent(expectedCueGeneration)
+        }
         return if (translated != null) {
             AnnotatedString(translated)
         } else {

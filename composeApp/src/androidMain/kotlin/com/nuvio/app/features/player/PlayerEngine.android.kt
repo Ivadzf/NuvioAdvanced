@@ -3784,6 +3784,14 @@ private class NuvioLibmpvView(
         private set
     var subtitleStyle by mutableStateOf(SubtitleStyleState.DEFAULT)
         private set
+
+    // Sequência monotônica das atualizações do overlay: post atrasado
+    // (tradução que voltou tarde, seek, troca de faixa) nunca cobre a
+    // cue mais nova já postada, e atualização velha nem posta se uma
+    // mais nova já está na fila do mpv.
+    private val styledSubtitleSeq = AtomicLong(0L)
+    private val styledSubtitleLatestUnconditionalSeq = AtomicLong(0L)
+    private var styledSubtitlePostedSeq = 0L
     private var appliedSubtitleStyle = SubtitleStyleState.DEFAULT
     private var styledSubtitleVisible = false
     private var appliedAssOverride: String? = null
@@ -3825,6 +3833,19 @@ private class NuvioLibmpvView(
     }
 
     fun updateStyledSubtitle() {
+        updateStyledSubtitle(fromTranslation = false)
+    }
+
+    private fun updateStyledSubtitle(fromTranslation: Boolean) {
+        val seq = styledSubtitleSeq.incrementAndGet()
+        if (!fromTranslation) {
+            var previous = styledSubtitleLatestUnconditionalSeq.get()
+            while (seq > previous &&
+                !styledSubtitleLatestUnconditionalSeq.compareAndSet(previous, seq)
+            ) {
+                previous = styledSubtitleLatestUnconditionalSeq.get()
+            }
+        }
         executeMpv {
             val codec = mpv.getPropertyString("current-tracks/sub/codec").orEmpty()
             val style = appliedSubtitleStyle
@@ -3867,8 +3888,11 @@ private class NuvioLibmpvView(
                 StyledSubtitleCues(
                     parsed.blocks.map { block ->
                         val raw = block.text.text
+                        // Callback só dispara na mesma geração/par e
+                        // relê o sub-text vivo: o que posta é sempre a
+                        // cue atual, nunca o texto atrasado do pedido.
                         val translated = MlKitSubtitleTranslator.translateAsync(raw) {
-                            updateStyledSubtitle()
+                            updateStyledSubtitle(fromTranslation = true)
                         }
                         if (translated != null) {
                             block.copy(
@@ -3882,8 +3906,15 @@ private class NuvioLibmpvView(
             } else {
                 parsed
             }
+            // Uma atualização incondicional mais nova já está na fila:
+            // ela relê o sub-text atual e posta; esta, velha, não posta
+            // por cima (cue antiga não reaparece depois de seek/troca).
+            if (seq < styledSubtitleLatestUnconditionalSeq.get()) {
+                return@executeMpv
+            }
             post {
-                if (!released.get()) {
+                if (!released.get() && seq >= styledSubtitlePostedSeq) {
+                    styledSubtitlePostedSeq = seq
                     subtitleCues = cues
                     subtitleStyle = style
                 }
