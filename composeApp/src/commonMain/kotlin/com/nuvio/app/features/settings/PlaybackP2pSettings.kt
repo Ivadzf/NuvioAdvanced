@@ -16,7 +16,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.deeplink.handleDirectMagnetInput
 import com.nuvio.app.features.p2p.P2pConsentDialog
+import com.nuvio.app.features.p2p.activeTorrServerUrl
+import com.nuvio.app.features.p2p.parseDirectMagnet
 import com.nuvio.app.features.p2p.P2pCacheClearResult
 import com.nuvio.app.features.p2p.P2pCacheSize
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -51,6 +54,10 @@ internal fun PlaybackP2pSettings(
         mutableStateOf(p2pSettings.torrServerUrl)
     }
     var torrServerTestState by remember { mutableStateOf<TorrServerTestState>(TorrServerTestState.Idle) }
+    var magnetDraft by remember { mutableStateOf("") }
+    var magnetInvalid by remember { mutableStateOf(false) }
+    // Magnet colado com o P2P desligado: espera o consentimento p/ tocar.
+    var pendingMagnetInput by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
             title = stringResource(Res.string.settings_playback_section_p2p),
@@ -125,6 +132,67 @@ internal fun PlaybackP2pSettings(
                             runCatching { P2pStreamingEngine.clearCache() }
                                 .onSuccess { p2pCacheClearResult = it }
                                 .onFailure { p2pCacheClearFailed = true }
+                        }
+                    },
+                )
+            }
+        }
+
+        SettingsSection(
+            title = stringResource(Res.string.settings_magnet_direct_section),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = magnetDraft,
+                        onValueChange = { value ->
+                            magnetDraft = value
+                            magnetInvalid = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = false,
+                        maxLines = 3,
+                        label = {
+                            Text(stringResource(Res.string.settings_magnet_direct_title))
+                        },
+                        placeholder = {
+                            Text(stringResource(Res.string.settings_magnet_direct_label))
+                        },
+                        supportingText = {
+                            Text(
+                                stringResource(
+                                    if (magnetInvalid) {
+                                        Res.string.settings_magnet_direct_invalid
+                                    } else {
+                                        Res.string.settings_magnet_direct_hint
+                                    },
+                                ),
+                            )
+                        },
+                        isError = magnetInvalid,
+                    )
+                }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsClickableRow(
+                    title = stringResource(Res.string.settings_magnet_direct_play),
+                    isTablet = isTablet,
+                    onClick = {
+                        val input = magnetDraft.trim()
+                        if (parseDirectMagnet(input) == null) {
+                            magnetInvalid = true
+                        } else if (!p2pSettings.p2pEnabled &&
+                            activeTorrServerUrl(p2pSettings) == null
+                        ) {
+                            pendingMagnetInput = input
+                            showP2pConsentDialog = true
+                        } else {
+                            magnetInvalid = !handleDirectMagnetInput(input)
                         }
                     },
                 )
@@ -269,8 +337,15 @@ internal fun PlaybackP2pSettings(
             onEnableP2p = {
                 P2pSettingsRepository.setP2pEnabled(true)
                 showP2pConsentDialog = false
+                pendingMagnetInput?.let { input ->
+                    pendingMagnetInput = null
+                    handleDirectMagnetInput(input)
+                }
             },
-            onDismiss = { showP2pConsentDialog = false },
+            onDismiss = {
+                showP2pConsentDialog = false
+                pendingMagnetInput = null
+            },
         )
     }
 }

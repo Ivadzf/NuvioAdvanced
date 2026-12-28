@@ -106,9 +106,13 @@ import com.nuvio.app.features.streams.BingeGroupCacheStorage
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentStorage
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesStorage
 import com.nuvio.app.features.watchprogress.ResumePromptStorage
+import com.nuvio.app.features.watchprogress.ContinueSurfacesSync
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressStorage
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 open class MainActivity : AppCompatActivity() {
@@ -260,6 +264,22 @@ open class MainActivity : AppCompatActivity() {
         initializeSafely("liveTvReminders") { LiveTvReminderPlatform.initialize(applicationContext) }
         initializeSafely("liveTvRecordingRules") { LiveTvRecordingRulePlatform.initialize(applicationContext) }
         initializeSafely("liveTvRemindersBind") { LiveTvReminderPlatform.bindActivity(this) }
+        // Widget Continue + Watch Next do sistema: sincroniza quando a
+        // lista de continuar assistindo muda de verdade (ids/ordem ou
+        // faixa de 2% de progresso), nao a cada tick do player.
+        startupScope.launch {
+            WatchProgressRepository.uiState
+                .map { state -> state.continueWatchingEntries }
+                .distinctUntilChanged { previous, current ->
+                    previous.continueSurfacesSignature() ==
+                        current.continueSurfacesSignature()
+                }
+                .collect { entries ->
+                    initializeSafely("continueSurfacesSync") {
+                        ContinueSurfacesSync.sync(applicationContext, entries)
+                    }
+                }
+        }
         splashScreen.setKeepOnScreenCondition { !contentReady }
         splashScreen.setOnExitAnimationListener {
             it.remove()
@@ -338,3 +358,9 @@ open class MainActivity : AppCompatActivity() {
         handleAppUrl(appUrl)
     }
 }
+
+private fun List<com.nuvio.app.features.watchprogress.WatchProgressEntry>.continueSurfacesSignature(): String =
+    joinToString("|") { entry ->
+        val percentBucket = (entry.progressFraction * 50f).toInt()
+        "${entry.parentMetaId}:${entry.videoId}:$percentBucket:${entry.title}"
+    }

@@ -9,4 +9,8 @@
     <string name="party_voice_notification_mute">Mute</string>
     <string name="party_voice_notification_unmute">Unmute</string>
     <string name="party_voice_notification_leave">Leave voice</string>
+    <string name="widget_continue_title">Continue watching</string>
+    <string name="widget_continue_empty">Nothing in progress yet. Tap to open Nuvio Advanced.</string>
+    <string name="widget_continue_description">Your in-progress movies and episodes</string>
+    <string name="widget_continue_watched_percent">%1$d%% watched</string>
 </resources>

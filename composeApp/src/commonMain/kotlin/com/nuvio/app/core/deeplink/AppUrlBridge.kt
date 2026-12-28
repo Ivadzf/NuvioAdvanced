@@ -1,6 +1,9 @@
 package com.nuvio.app.core.deeplink
 
 import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
+import com.nuvio.app.features.p2p.DirectMagnet
+import com.nuvio.app.features.p2p.extractDirectMagnetFromText
+import com.nuvio.app.features.p2p.parseDirectMagnet
 import com.nuvio.app.features.party.PARTY_CODE_LENGTH
 import com.nuvio.app.features.party.normalizePartyCode
 import com.nuvio.app.features.player.infusePlaybackCallbacks
@@ -34,6 +37,9 @@ internal sealed interface AppDeepLink {
 
     /** Lembrete de jogo sem canal casado: abre a aba de esportes. */
     data object LiveTvSports : AppDeepLink
+
+    /** Magnet direto (colado, compartilhado ou aberto de outro app). */
+    data class Magnet(val magnet: DirectMagnet) : AppDeepLink
 }
 
 internal object AppDeepLinkRepository {
@@ -46,6 +52,10 @@ internal object AppDeepLinkRepository {
         }
     }
 
+    fun handleMagnet(magnet: DirectMagnet) {
+        _pendingDeepLink.value = AppDeepLink.Magnet(magnet)
+    }
+
     fun markConsumed(deepLink: AppDeepLink) {
         if (_pendingDeepLink.value == deepLink) {
             _pendingDeepLink.value = null
@@ -56,11 +66,27 @@ internal object AppDeepLinkRepository {
 fun handleAppUrl(url: String) {
     val normalizedUrl = url.trim()
     if (normalizedUrl.isBlank()) return
+    // Magnet nao e callback de tracking nem de player externo: vai direto
+    // p/ a fila de deeplink, que abre o player pelo motor P2P/TorrServer.
+    parseDirectMagnet(normalizedUrl)?.let { magnet ->
+        AppDeepLinkRepository.handleMagnet(magnet)
+        return
+    }
     if (infusePlaybackCallbacks.handleUrl(normalizedUrl)) return
 
     ensureTrackingProvidersRegistered()
     TrackingProviderRegistry.handleAuthCallback(normalizedUrl)
     AppDeepLinkRepository.handleUrl(normalizedUrl)
+}
+
+/**
+ * Entrada do campo "colar magnet" e do texto compartilhado: aceita magnet,
+ * hash puro ou texto com um magnet dentro. Devolve false se nao reconhecer.
+ */
+fun handleDirectMagnetInput(input: String): Boolean {
+    val magnet = extractDirectMagnetFromText(input.trim()) ?: return false
+    AppDeepLinkRepository.handleMagnet(magnet)
+    return true
 }
 
 fun buildMetaDeepLinkUrl(
@@ -83,6 +109,9 @@ fun buildLiveTvChannelDeepLinkUrl(channelId: String): String = buildString {
 fun buildLiveTvSportsDeepLinkUrl(): String = "nuvio://live-tv?section=sports"
 
 internal fun parseAppDeepLink(url: String): AppDeepLink? {
+    parseDirectMagnet(url.trim())?.let { magnet ->
+        return AppDeepLink.Magnet(magnet)
+    }
     val parsedUrl = runCatching { Url(url) }.getOrNull() ?: return null
     val scheme = parsedUrl.protocol.name.lowercase()
     if (scheme == "stremio") {
@@ -116,6 +145,10 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "imdb", "tmdb" -> parseProviderMetaDeepLink(host, pathSegments, parsedUrl)
 
         "downloads" -> AppDeepLink.Downloads
+
+        "magnet" -> firstParameter(parsedUrl, "uri", "url", "link", "hash", "infoHash")
+            ?.let(::parseDirectMagnet)
+            ?.let(AppDeepLink::Magnet)
 
         "live-tv", "livetv" -> firstParameter(parsedUrl, "channelId", "channel_id", "id")
             ?.takeIf(String::isNotBlank)

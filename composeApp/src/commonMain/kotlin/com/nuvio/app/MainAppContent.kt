@@ -167,6 +167,7 @@ import com.nuvio.app.features.livetv.LiveTvVodPlayback
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.party.PartyEvent
 import com.nuvio.app.features.party.PartyMedia
@@ -1124,6 +1125,64 @@ internal fun MainAppContent(
                                 ),
                             )
                             navController.navigate(PlayerRoute(launchId = launchId))
+                        }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    is AppDeepLink.Magnet -> {
+                        // Magnet direto: mesmo caminho das fontes torrent
+                        // (motor P2P local ou TorrServer do usuario). Sem
+                        // nenhum dos dois ligados, avisa e abre a tela onde
+                        // liga, em vez de abrir um player que nao toca.
+                        val magnet = deepLink.magnet
+                        val canPlayTorrent = P2pSettingsRepository.isVisible &&
+                            (p2pSettingsUiState.p2pEnabled ||
+                                activeTorrServerUrl(p2pSettingsUiState) != null)
+                        if (!canPlayTorrent) {
+                            NuvioToastController.show(
+                                getString(Res.string.magnet_direct_needs_p2p),
+                            )
+                            if (useNativeNavigation) {
+                                activateTab(AppScreenTab.Settings)
+                                navController.navigate(
+                                    SettingsPageRoute(
+                                        pageName = "Playback",
+                                        title = getString(
+                                            Res.string.compose_settings_page_playback,
+                                        ),
+                                    ),
+                                ) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                requestedSettingsPageName = "Playback"
+                                activateTab(AppScreenTab.Settings)
+                            }
+                        } else {
+                            val magnetTitle = magnet.title
+                            val launchId = PlayerLaunchStore.put(
+                                PlayerLaunch(
+                                    profileId = activePlaybackProfileId,
+                                    title = magnetTitle,
+                                    sourceUrl = "torrent://${magnet.infoHash}",
+                                    streamTitle = magnetTitle,
+                                    providerName = getString(
+                                        Res.string.magnet_direct_provider,
+                                    ),
+                                    providerAddonId = "magnet-direct",
+                                    contentType = "magnet",
+                                    videoId = "magnet:${magnet.infoHash}",
+                                    parentMetaId = "magnet:${magnet.infoHash}",
+                                    parentMetaType = "magnet",
+                                    torrentInfoHash = magnet.infoHash,
+                                    torrentFileIdx = null,
+                                    torrentFilename = magnet.displayName,
+                                    torrentTrackers = magnet.trackers,
+                                ),
+                            )
+                            navController.navigate(
+                                PlayerRoute(launchId = launchId, title = magnetTitle),
+                            )
                         }
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }

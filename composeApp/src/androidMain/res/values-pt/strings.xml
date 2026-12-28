@@ -8,4 +8,8 @@
     <string name="party_voice_notification_mute">Silenciar</string>
     <string name="party_voice_notification_unmute">Ativar microfone</string>
     <string name="party_voice_notification_leave">Sair da voz</string>
+    <string name="widget_continue_title">Continuar a ver</string>
+    <string name="widget_continue_empty">Nada em curso ainda. Toque para abrir o Nuvio Advanced.</string>
+    <string name="widget_continue_description">Os seus filmes e episódios em curso</string>
+    <string name="widget_continue_watched_percent">%1$d%% visto</string>
 </resources>

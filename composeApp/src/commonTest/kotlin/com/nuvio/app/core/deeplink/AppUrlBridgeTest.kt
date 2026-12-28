@@ -1,5 +1,6 @@
 package com.nuvio.app.core.deeplink
 
+import com.nuvio.app.features.p2p.DirectMagnet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,6 +63,19 @@ class AppUrlBridgeTest {
         assertEquals(
             AppDeepLink.Meta(type = "series", id = "tmdb:1399"),
             parseAppDeepLink("nuvio://tmdb/tv/1399"),
+        )
+    }
+
+    @Test
+    fun `parses direct magnet deeplinks`() {
+        val hash = "0123456789abcdef0123456789abcdef01234567"
+        assertEquals(
+            AppDeepLink.Magnet(DirectMagnet(infoHash = hash, displayName = "Filme")),
+            parseAppDeepLink("magnet:?xt=urn:btih:$hash&dn=Filme"),
+        )
+        assertEquals(
+            AppDeepLink.Magnet(DirectMagnet(infoHash = hash)),
+            parseAppDeepLink("nuvio://magnet?hash=$hash"),
         )
     }
 

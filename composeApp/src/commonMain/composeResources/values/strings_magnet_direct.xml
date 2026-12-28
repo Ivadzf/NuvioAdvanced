@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_magnet_direct_section">Direct magnet</string>
+    <string name="settings_magnet_direct_title">Paste a magnet or hash</string>
+    <string name="settings_magnet_direct_hint">Plays through the local P2P engine or your TorrServer, same as torrent sources from add-ons.</string>
+    <string name="settings_magnet_direct_label">magnet:?xt=urn:btih:… or hash</string>
+    <string name="settings_magnet_direct_play">Play magnet</string>
+    <string name="settings_magnet_direct_invalid">That does not look like a magnet link or torrent hash.</string>
+    <string name="magnet_direct_needs_p2p">Enable the P2P engine or your TorrServer in Settings &gt; Playback to play magnets.</string>
+    <string name="magnet_direct_provider">Direct magnet</string>
+</resources>

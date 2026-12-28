@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_magnet_direct_section">Magnet direto</string>
+    <string name="settings_magnet_direct_title">Colar um magnet ou hash</string>
+    <string name="settings_magnet_direct_hint">Toca pelo motor P2P local ou pelo seu TorrServer, igual às fontes torrent dos addons.</string>
+    <string name="settings_magnet_direct_label">magnet:?xt=urn:btih:… ou hash</string>
+    <string name="settings_magnet_direct_play">Tocar magnet</string>
+    <string name="settings_magnet_direct_invalid">Isso não parece um link magnet nem um hash de torrent.</string>
+    <string name="magnet_direct_needs_p2p">Ative o motor P2P ou o seu TorrServer em Configurações &gt; Reprodução para tocar magnets.</string>
+    <string name="magnet_direct_provider">Magnet direto</string>
+</resources>

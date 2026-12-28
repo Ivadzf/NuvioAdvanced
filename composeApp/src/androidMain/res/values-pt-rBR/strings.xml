@@ -8,4 +8,8 @@
     <string name="party_voice_notification_mute">Mutar</string>
     <string name="party_voice_notification_unmute">Desmutar</string>
     <string name="party_voice_notification_leave">Sair da voz</string>
+    <string name="widget_continue_title">Continuar assistindo</string>
+    <string name="widget_continue_empty">Nada em andamento ainda. Toque para abrir o Nuvio Advanced.</string>
+    <string name="widget_continue_description">Seus filmes e episódios em andamento</string>
+    <string name="widget_continue_watched_percent">%1$d%% assistido</string>
 </resources>
