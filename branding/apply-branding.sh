@@ -31,4 +31,12 @@ base64 --decode branding/launch_symbol_advanced.png.b64 > composeApp/src/commonM
 # Animação de abertura (Lottie): gradientes verde/amarelo/azul em todas as variantes.
 python3 branding/recolor-splash.py composeApp/src/commonMain/composeResources/files/splash*.json
 
+# Banner Leanback da Android TV: PNG 640x360 (320x180dp em xhdpi) com a
+# logo Advanced BR + nome, sem esticar. Substitui o fallback XML do flavor
+# tv (removido aqui p/ nao disputar o mesmo nome de recurso em outra
+# densidade); o flavor mobile nao tem banner e nao e afetado.
+mkdir -p androidApp/src/tv/res/drawable-xhdpi
+base64 --decode branding/tv_banner_advanced.png.b64 > androidApp/src/tv/res/drawable-xhdpi/tv_banner.png
+rm -f androidApp/src/tv/res/drawable/tv_banner.xml
+
 echo "Identidade Nuvio Advanced aplicada."

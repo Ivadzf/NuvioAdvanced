@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.DialogSurface
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvInitialFocus
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -159,6 +161,7 @@ fun PinEntryDialog(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
+                        .tvFocusRing(shape = RoundedCornerShape(8.dp), focusedScale = 1.04f)
                         .clickable(onClick = onForgotPin)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -231,6 +234,7 @@ private fun PinKeypad(
                                     .size(64.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .tvFocusRing(shape = CircleShape, focusedScale = 1.08f)
                                     .clickable(onClick = onBackspace),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -248,6 +252,8 @@ private fun PinKeypad(
                                     .size(64.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .tvInitialFocus(enabled = key == "1")
+                                    .tvFocusRing(shape = CircleShape, focusedScale = 1.08f)
                                     .clickable { onDigit(key) },
                                 contentAlignment = Alignment.Center,
                             ) {

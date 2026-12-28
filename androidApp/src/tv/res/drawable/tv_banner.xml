@@ -1,20 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Banner Leanback 320x180 (proporcao exigida pela home da Android TV).
-     Sem binario novo: fundo escuro do app + icone atual (branding BR aplicado
-     no CI sobre @mipmap/ic_launcher) centrado. Trocar por arte 320x180
-     dedicada quando houver; o nome tv_banner fica. -->
+     Este XML e o fallback de build sem branding: composicao larga com o
+     icone a esquerda e faixas verde/amarelo/azul na base, sem esticar o
+     icone quadrado. No build de release o branding/apply-branding.sh
+     substitui este arquivo pelo PNG 640x360 (320x180dp em xhdpi) com a
+     logo Advanced BR + nome (branding/tv_banner_advanced.png.b64). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <size
                 android:width="320dp"
                 android:height="180dp" />
-            <solid android:color="#0D0D0D" />
+            <gradient
+                android:angle="0"
+                android:startColor="#0A1A12"
+                android:centerColor="#0D0D0D"
+                android:endColor="#0A1226" />
+        </shape>
+    </item>
+    <!-- Icone quadrado sem esticar, a esquerda com respiro. -->
+    <item
+        android:width="168dp"
+        android:height="168dp"
+        android:left="16dp"
+        android:bottom="8dp"
+        android:gravity="left|center_vertical"
+        android:drawable="@mipmap/ic_launcher" />
+    <!-- Faixas BR na base (verde/amarelo/azul). -->
+    <item
+        android:width="107dp"
+        android:height="4dp"
+        android:gravity="bottom|left">
+        <shape android:shape="rectangle">
+            <solid android:color="#009C3B" />
         </shape>
     </item>
     <item
-        android:width="132dp"
-        android:height="132dp"
-        android:gravity="center"
-        android:drawable="@mipmap/ic_launcher" />
+        android:width="107dp"
+        android:height="4dp"
+        android:left="107dp"
+        android:gravity="bottom|left">
+        <shape android:shape="rectangle">
+            <solid android:color="#FFDF00" />
+        </shape>
+    </item>
+    <item
+        android:width="106dp"
+        android:height="4dp"
+        android:gravity="bottom|right">
+        <shape android:shape="rectangle">
+            <solid android:color="#002776" />
+        </shape>
+    </item>
 </layer-list>

@@ -42,10 +42,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,8 +70,9 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioToastHost
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.rememberIsTvFormFactor
 import com.nuvio.app.core.ui.tvFocusRing
-import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.membership.CosmeticEntitlement
 import com.nuvio.app.features.settings.AppBrandWordmark
 import com.nuvio.app.features.settings.SupporterBadgeIfPresent
@@ -96,6 +102,79 @@ fun ProfileSelectionScreen(
     var pendingPinSelection by remember { mutableStateOf<Pair<NuvioProfile, Offset>?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
     var biometricAuthenticating by remember { mutableStateOf(false) }
+
+    // Android TV: grafo de foco D-pad explicito (gate isTv; no mobile nada
+    // disto entra na arvore e o toque fica identico). Sem isto a navegacao
+    // espacial pulava pro botao voltar no canto, o anel era clipado pelo
+    // scroll horizontal e o foco inicial caia sempre no primeiro perfil,
+    // sem retry se o pedido chegasse antes do layout.
+    val isTv = rememberIsTvFormFactor()
+    // Um requester por item da grade (perfis + card Adicionar).
+    val itemFocusRequesters = remember { List(MAX_PROFILES + 1) { FocusRequester() } }
+    val manageFocusRequester = remember { FocusRequester() }
+    val signInFocusRequester = remember { FocusRequester() }
+    // Sobrevive a ida/volta da edicao de perfil: o foco volta pro item
+    // onde estava, nao pro primeiro da lista.
+    var lastFocusedItemIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var tvInitialFocusClaimed by remember { mutableStateOf(false) }
+
+    // Voltar na TV sai do modo de edicao antes de sair da tela. No mobile
+    // o handler fica desabilitado e o voltar continua o do AppGate.
+    PlatformBackHandler(enabled = isTv && isEditMode && pendingPinSelection == null) {
+        val focusedWasAddCard = (lastFocusedItemIndex ?: -1) >= profileState.profiles.size
+        isEditMode = false
+        if (focusedWasAddCard) {
+            // O card Adicionar some ao sair da edicao; sem isto o foco
+            // morre junto e o D-pad fica sem destino.
+            scope.launch {
+                delay(60)
+                runCatching { manageFocusRequester.requestFocus() }
+            }
+        }
+    }
+
+    // Foco inicial na TV: perfil ativo (ou ultimo focado ao voltar da
+    // edicao), com retry curto ate o no entrar na arvore de foco.
+    val profilesForFocus = profileState.profiles
+    LaunchedEffect(isTv, interactionEnabled, contentVisible, profilesForFocus.size) {
+        if (!isTv || !interactionEnabled || !contentVisible) return@LaunchedEffect
+        if (tvInitialFocusClaimed || profilesForFocus.isEmpty()) return@LaunchedEffect
+        val activeIndex = profilesForFocus.indexOfFirst { it.profileIndex == activeProfileIndex }
+        val targetIndex = (lastFocusedItemIndex ?: activeIndex.takeIf { it >= 0 } ?: 0)
+            .coerceIn(0, profilesForFocus.lastIndex)
+        repeat(12) {
+            val claimed = runCatching {
+                itemFocusRequesters[targetIndex].requestFocus()
+            }.getOrDefault(false)
+            if (claimed) {
+                tvInitialFocusClaimed = true
+                return@LaunchedEffect
+            }
+            delay(90)
+        }
+    }
+
+    // Modifier de foco de um item da grade: setas deterministicas entre
+    // perfis/Adicionar e pra baixo no Gerenciar; pra cima na primeira
+    // fileira fica no item (nao escapa pro botao voltar do canto).
+    fun itemTvFocusModifier(index: Int, items: Int, columns: Int): Modifier {
+        if (!isTv) return Modifier
+        val leftIndex = if (index % columns == 0) index else index - 1
+        val rightIndex = if (index % columns == columns - 1 || index == items - 1) index else index + 1
+        val upIndex = index - columns
+        val downIndex = index + columns
+        return Modifier
+            .focusRequester(itemFocusRequesters[index])
+            .onFocusChanged { state ->
+                if (state.isFocused) lastFocusedItemIndex = index
+            }
+            .focusProperties {
+                left = itemFocusRequesters[leftIndex]
+                right = itemFocusRequesters[rightIndex]
+                up = if (upIndex >= 0) itemFocusRequesters[upIndex] else itemFocusRequesters[index]
+                down = if (downIndex < items) itemFocusRequesters[downIndex] else manageFocusRequester
+            }
+    }
 
     val titleAlpha = remember { Animatable(0f) }
     val titleOffset = remember { Animatable(20f) }
@@ -271,7 +350,13 @@ fun ProfileSelectionScreen(
                         Row(
                             modifier = Modifier
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 4.dp),
+                                // Na TV o padding extra e o respiro do anel de
+                                // foco + escala; sem ele o scroll clipava o
+                                // anel do item focado nas bordas.
+                                .padding(
+                                    horizontal = if (isTv) 16.dp else 4.dp,
+                                    vertical = if (isTv) 14.dp else 0.dp,
+                                ),
                             horizontalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             for (currentIndex in 0 until items) {
@@ -282,7 +367,11 @@ fun ProfileSelectionScreen(
                                         isEditMode = isEditMode,
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
-                                        tvInitialFocus = currentIndex == 0,
+                                        tvFocusModifier = itemTvFocusModifier(
+                                            index = currentIndex,
+                                            items = items,
+                                            columns = maxOf(items, 1),
+                                        ),
                                         onClick = { tapCenter ->
                                             onProfileClick(profile, tapCenter)
                                         },
@@ -291,6 +380,11 @@ fun ProfileSelectionScreen(
                                     AddProfileCard(
                                         animDelay = currentIndex * 80,
                                         enabled = interactionEnabled,
+                                        tvFocusModifier = itemTvFocusModifier(
+                                            index = currentIndex,
+                                            items = items,
+                                            columns = maxOf(items, 1),
+                                        ),
                                         onClick = onAddProfile,
                                     )
                                 }
@@ -301,7 +395,9 @@ fun ProfileSelectionScreen(
                     Column(
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (isTv) 14.dp else 0.dp),
                     ) {
                         var index = 0
                         while (index < items) {
@@ -319,7 +415,11 @@ fun ProfileSelectionScreen(
                                                 isEditMode = isEditMode,
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
-                                                tvInitialFocus = currentIndex == 0,
+                                                tvFocusModifier = itemTvFocusModifier(
+                                                    index = currentIndex,
+                                                    items = items,
+                                                    columns = 2,
+                                                ),
                                                 onClick = { tapCenter ->
                                                     onProfileClick(profile, tapCenter)
                                                 },
@@ -328,6 +428,11 @@ fun ProfileSelectionScreen(
                                             AddProfileCard(
                                                 animDelay = currentIndex * 80,
                                                 enabled = interactionEnabled,
+                                                tvFocusModifier = itemTvFocusModifier(
+                                                    index = currentIndex,
+                                                    items = items,
+                                                    columns = 2,
+                                                ),
                                                 onClick = onAddProfile,
                                             )
                                         }
@@ -359,8 +464,29 @@ fun ProfileSelectionScreen(
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
                             shape = RoundedCornerShape(24.dp),
                         )
+                        .then(
+                            if (isTv) {
+                                Modifier
+                                    .focusRequester(manageFocusRequester)
+                                    .focusProperties {
+                                        up = itemFocusRequesters[
+                                            (lastFocusedItemIndex ?: 0).coerceIn(0, maxOf(items - 1, 0))
+                                        ]
+                                        down = if (onSignInWithAccount != null) {
+                                            signInFocusRequester
+                                        } else {
+                                            manageFocusRequester
+                                        }
+                                        left = manageFocusRequester
+                                        right = manageFocusRequester
+                                    }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .tvFocusRing(shape = RoundedCornerShape(24.dp), focusedScale = 1.04f)
                         .clickable(enabled = interactionEnabled) { isEditMode = !isEditMode }
+                        .semantics { role = Role.Button }
                         .padding(horizontal = 24.dp, vertical = 10.dp),
                 ) {
                     Text(
@@ -386,8 +512,23 @@ fun ProfileSelectionScreen(
                         modifier = Modifier
                             .graphicsLayer { alpha = manageAlpha.value }
                             .clip(RoundedCornerShape(24.dp))
+                            .then(
+                                if (isTv) {
+                                    Modifier
+                                        .focusRequester(signInFocusRequester)
+                                        .focusProperties {
+                                            up = manageFocusRequester
+                                            down = signInFocusRequester
+                                            left = signInFocusRequester
+                                            right = signInFocusRequester
+                                        }
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .tvFocusRing(shape = RoundedCornerShape(24.dp), focusedScale = 1.04f)
                             .clickable(enabled = interactionEnabled, onClick = onSignInWithAccount)
+                            .semantics { role = Role.Button }
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                     )
                 }
@@ -420,7 +561,19 @@ fun ProfileSelectionScreen(
                     onProfileSelected(profile, tapCenter)
                 }
             },
-            onDismiss = { pendingPinSelection = null },
+            onDismiss = {
+                pendingPinSelection = null
+                if (isTv) {
+                    // O foco estava no teclado do PIN; devolve pro perfil
+                    // que abriu o dialogo em vez de deixar o D-pad orfao.
+                    scope.launch {
+                        delay(60)
+                        runCatching {
+                            itemFocusRequesters[lastFocusedItemIndex ?: 0].requestFocus()
+                        }
+                    }
+                }
+            },
         )
     }
 }
@@ -432,7 +585,7 @@ private fun ProfileAvatarCard(
     animDelay: Int,
     enabled: Boolean,
     onClick: (Offset) -> Unit,
-    tvInitialFocus: Boolean = false,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val avatarColor = remember(profile.avatarColorHex) {
         parseHexColor(profile.avatarColorHex)
@@ -475,7 +628,7 @@ private fun ProfileAvatarCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
-            .tvInitialFocus(enabled = tvInitialFocus && enabled)
+            .then(tvFocusModifier)
             .tvFocusRing(shape = RoundedCornerShape(20.dp), focusedScale = 1.06f)
             .clickable(
                 enabled = enabled,
@@ -618,6 +771,7 @@ private fun AddProfileCard(
     animDelay: Int,
     enabled: Boolean,
     onClick: () -> Unit,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val animAlpha = remember { Animatable(0f) }
     val animScale = remember { Animatable(0.85f) }
@@ -645,6 +799,7 @@ private fun AddProfileCard(
                 translationY = animOffset.value
             }
             .clip(RoundedCornerShape(20.dp))
+            .then(tvFocusModifier)
             .tvFocusRing(shape = RoundedCornerShape(20.dp), focusedScale = 1.06f)
             .clickable(
                 enabled = enabled,
@@ -652,6 +807,7 @@ private fun AddProfileCard(
                 indication = null,
                 onClick = onClick,
             )
+            .semantics { role = Role.Button }
             .padding(8.dp),
     ) {
         Box(
