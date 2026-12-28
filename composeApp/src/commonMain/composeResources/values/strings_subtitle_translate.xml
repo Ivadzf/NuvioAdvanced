@@ -12,4 +12,10 @@
     <string name="subtitle_translate_unsupported">Subtitle translation is not available on this platform yet.</string>
     <string name="subtitle_translate_target">Translate to</string>
     <string name="subtitle_translate_pt_note">Portuguese from the on-device model is generic, not Brazilian.</string>
+    <string name="subtitle_translate_models_title">Downloaded language models</string>
+    <string name="subtitle_translate_models_empty">No language model downloaded yet.</string>
+    <string name="subtitle_translate_uninstall">Uninstall</string>
+    <string name="subtitle_translate_delete_confirm">Uninstall the %1$s model? It frees about 30 MB. If it is in use, translation turns off and the original subtitle comes back. It downloads again later only if you agree.</string>
+    <string name="subtitle_translate_delete_confirm_button">Uninstall model</string>
+    <string name="subtitle_translate_delete_cancel">Cancel</string>
 </resources>

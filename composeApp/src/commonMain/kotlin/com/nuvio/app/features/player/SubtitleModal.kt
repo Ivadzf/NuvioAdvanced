@@ -93,6 +93,12 @@ import nuvio.composeapp.generated.resources.subtitle_translate_no_subtitle
 import nuvio.composeapp.generated.resources.subtitle_translate_unsupported
 import nuvio.composeapp.generated.resources.subtitle_translate_target
 import nuvio.composeapp.generated.resources.subtitle_translate_pt_note
+import nuvio.composeapp.generated.resources.subtitle_translate_models_title
+import nuvio.composeapp.generated.resources.subtitle_translate_models_empty
+import nuvio.composeapp.generated.resources.subtitle_translate_uninstall
+import nuvio.composeapp.generated.resources.subtitle_translate_delete_confirm
+import nuvio.composeapp.generated.resources.subtitle_translate_delete_confirm_button
+import nuvio.composeapp.generated.resources.subtitle_translate_delete_cancel
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -830,10 +836,15 @@ private fun SubtitleTtsSection(
 @Composable
 private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
     val tokens = MaterialTheme.nuvio
-    LaunchedEffect(Unit) { SubtitleTranslateRepository.ensureLoaded() }
+    LaunchedEffect(Unit) {
+        SubtitleTranslateRepository.ensureLoaded()
+        refreshDownloadedSubtitleTranslateModels()
+    }
     val settings by SubtitleTranslateRepository.settings.collectAsState()
     val status by SubtitleTranslateRepository.status.collectAsState()
+    val downloadedModels by SubtitleTranslateRepository.downloadedModels.collectAsState()
     var showConsent by remember { mutableStateOf(false) }
+    var pendingDeleteLanguage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier.padding(top = 18.dp),
@@ -978,6 +989,99 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+        }
+        // Modelos baixados ficam visíveis mesmo com a tradução
+        // desligada: desinstalar libera ~30 MB por idioma.
+        if (!isIos) {
+            Text(
+                text = stringResource(Res.string.subtitle_translate_models_title),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (downloadedModels.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.subtitle_translate_models_empty),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            downloadedModels.forEach { language ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${languageLabelForCode(language)} (${language.uppercase()})",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(Res.string.subtitle_translate_uninstall),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { pendingDeleteLanguage = language },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            val pendingDelete = pendingDeleteLanguage
+            if (pendingDelete != null) {
+                Text(
+                    text = stringResource(
+                        Res.string.subtitle_translate_delete_confirm,
+                        languageLabelForCode(pendingDelete),
+                    ),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_delete_confirm_button,
+                        ),
+                        color = tokens.colors.onAccent,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tokens.colors.accent)
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    pendingDeleteLanguage = null
+                                    deleteDownloadedSubtitleTranslateModel(
+                                        pendingDelete,
+                                    )
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_delete_cancel,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { pendingDeleteLanguage = null },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }

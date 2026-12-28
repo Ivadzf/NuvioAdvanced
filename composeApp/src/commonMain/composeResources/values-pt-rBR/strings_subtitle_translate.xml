@@ -12,4 +12,10 @@
     <string name="subtitle_translate_unsupported">Tradução de legenda ainda não está disponível nesta plataforma.</string>
     <string name="subtitle_translate_target">Traduzir para</string>
     <string name="subtitle_translate_pt_note">O português do modelo no aparelho é genérico, não brasileiro.</string>
+    <string name="subtitle_translate_models_title">Modelos de idioma baixados</string>
+    <string name="subtitle_translate_models_empty">Nenhum modelo de idioma baixado ainda.</string>
+    <string name="subtitle_translate_uninstall">Desinstalar</string>
+    <string name="subtitle_translate_delete_confirm">Desinstalar o modelo de %1$s? Libera cerca de 30 MB. Se estiver em uso, a tradução desliga e a legenda original volta. Só baixa de novo depois se você concordar.</string>
+    <string name="subtitle_translate_delete_confirm_button">Desinstalar modelo</string>
+    <string name="subtitle_translate_delete_cancel">Cancelar</string>
 </resources>

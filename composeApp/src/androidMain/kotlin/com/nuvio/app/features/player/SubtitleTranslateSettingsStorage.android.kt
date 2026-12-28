@@ -28,3 +28,11 @@ actual object SubtitleTranslateSettingsStorage {
 internal actual fun prefetchSubtitleTranslateModel() {
     MlKitSubtitleTranslator.prefetchModel()
 }
+
+internal actual fun refreshDownloadedSubtitleTranslateModels() {
+    MlKitSubtitleTranslator.refreshDownloadedModels()
+}
+
+internal actual fun deleteDownloadedSubtitleTranslateModel(language: String) {
+    MlKitSubtitleTranslator.deleteDownloadedModel(language)
+}

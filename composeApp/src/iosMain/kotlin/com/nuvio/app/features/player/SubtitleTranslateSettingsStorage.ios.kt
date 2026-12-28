@@ -15,3 +15,7 @@ actual object SubtitleTranslateSettingsStorage {
 }
 
 internal actual fun prefetchSubtitleTranslateModel() = Unit
+
+internal actual fun refreshDownloadedSubtitleTranslateModels() = Unit
+
+internal actual fun deleteDownloadedSubtitleTranslateModel(language: String) = Unit

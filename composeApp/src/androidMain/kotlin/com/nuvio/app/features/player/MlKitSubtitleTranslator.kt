@@ -1,7 +1,9 @@
 package com.nuvio.app.features.player
 
 import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
@@ -117,6 +119,105 @@ internal object MlKitSubtitleTranslator {
         ensureModel(translator, pairKey) { }
     }
 
+    /** Lista no painel os modelos baixados, lidos do ML Kit. */
+    fun refreshDownloadedModels() {
+        runCatching {
+            RemoteModelManager.getInstance()
+                .getDownloadedModels(TranslateRemoteModel::class.java)
+                .addOnSuccessListener { models ->
+                    SubtitleTranslateRepository.reportDownloadedModels(
+                        models.map { model -> model.language },
+                    )
+                }
+                .addOnFailureListener { error ->
+                    InAppLogger.warn(
+                        "Player/Translate",
+                        "mlkit list models failed: ${error.localizedMessage ?: error::class.simpleName}",
+                    )
+                }
+        }.onFailure { error ->
+            InAppLogger.warn(
+                "Player/Translate",
+                "mlkit list models failed: ${error.localizedMessage ?: error::class.simpleName}",
+            )
+        }
+    }
+
+    /**
+     * Desinstala o modelo do idioma (libera ~30 MB) pela API oficial.
+     * Sucesso: fecha os tradutores do idioma, limpa cache/prontidão e
+     * avisa o repositório (modelo em uso desliga a tradução e revoga o
+     * consentimento). Falha: o modelo continua na lista relida.
+     */
+    fun deleteDownloadedModel(language: String) {
+        val code = TranslateLanguage.fromLanguageTag(language)
+        if (code == null) {
+            InAppLogger.warn(
+                "Player/Translate",
+                "mlkit delete model skipped: unsupported language $language",
+            )
+            refreshDownloadedModels()
+            return
+        }
+        runCatching {
+            RemoteModelManager.getInstance()
+                .deleteDownloadedModel(
+                    TranslateRemoteModel.Builder(code).build(),
+                )
+                .addOnSuccessListener {
+                    evictLanguage(code)
+                    SubtitleTranslateRepository.onDownloadedModelDeleted(code)
+                    refreshDownloadedModels()
+                }
+                .addOnFailureListener { error ->
+                    InAppLogger.warn(
+                        "Player/Translate",
+                        "mlkit delete model failed: ${error.localizedMessage ?: error::class.simpleName}",
+                    )
+                    refreshDownloadedModels()
+                }
+        }.onFailure { error ->
+            InAppLogger.warn(
+                "Player/Translate",
+                "mlkit delete model failed: ${error.localizedMessage ?: error::class.simpleName}",
+            )
+            refreshDownloadedModels()
+        }
+    }
+
+    /**
+     * Sem o modelo, nenhum par com o idioma pode seguir "pronto" nem
+     * traduzir do cache: fecha tradutores e limpa os registros do par.
+     */
+    private fun evictLanguage(code: String) {
+        fun pairUsesLanguage(pairKey: String): Boolean =
+            pairKey.split("|").contains(code)
+
+        val evicted = synchronized(translators) {
+            val keys = translators.keys.filter { pairKey -> pairUsesLanguage(pairKey) }
+            keys.mapNotNull { pairKey -> translators.remove(pairKey) }
+        }
+        evicted.forEach { translator ->
+            runCatching { translator.close() }
+        }
+        synchronized(modelReady) {
+            modelReady.removeAll { pairKey -> pairUsesLanguage(pairKey) }
+        }
+        synchronized(modelDownloading) {
+            modelDownloading.removeAll { pairKey -> pairUsesLanguage(pairKey) }
+        }
+        synchronized(cache) {
+            cache.keys.removeAll { cacheKey ->
+                cacheKey.startsWith("$code|") || cacheKey.contains("|$code|")
+            }
+        }
+        synchronized(pending) {
+            pending.removeAll { cacheKey ->
+                cacheKey.startsWith("$code|") || cacheKey.contains("|$code|")
+            }
+        }
+    }
+
     private fun ensureModel(
         translator: Translator,
         pairKey: String,
@@ -146,6 +247,7 @@ internal object MlKitSubtitleTranslator {
                 synchronized(modelDownloading) { modelDownloading -= pairKey }
                 synchronized(modelReady) { modelReady += pairKey }
                 SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.READY)
+                refreshDownloadedModels()
                 onReady(true)
             }
             .addOnFailureListener { error ->

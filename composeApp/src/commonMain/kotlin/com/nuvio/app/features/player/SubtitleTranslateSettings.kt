@@ -31,6 +31,33 @@ data class SubtitleTranslateSettings(
 /** Baixa o modelo do par atual se a tradução estiver ligada e consentida. */
 internal expect fun prefetchSubtitleTranslateModel()
 
+/** Relê do aparelho quais modelos de idioma estão baixados (~30 MB cada). */
+internal expect fun refreshDownloadedSubtitleTranslateModels()
+
+/**
+ * Desinstala o modelo do idioma [language] (código ML Kit, ex. "pt"),
+ * liberando ~30 MB. Se for o modelo em uso, a tradução desliga, o
+ * consentimento de download é revogado (religar pede de novo) e a
+ * legenda original volta; modelo fora de uso só sai da lista.
+ */
+internal expect fun deleteDownloadedSubtitleTranslateModel(language: String)
+
+/**
+ * O modelo [deletedLanguage] é o que a tradução atual usa? Destino
+ * escolhido ou origem da faixa (sem dica, o motor assume inglês).
+ * Desligada, nenhum modelo está em uso.
+ */
+internal fun subtitleTranslateModelInUse(
+    settings: SubtitleTranslateSettings,
+    sourceLanguageHint: String?,
+    deletedLanguage: String,
+): Boolean {
+    if (!settings.enabled) return false
+    val deleted = normalizeTranslateLanguageCode(deletedLanguage) ?: return false
+    val source = normalizeTranslateLanguageCode(sourceLanguageHint) ?: "en"
+    return deleted == settings.targetLanguage || deleted == source
+}
+
 internal expect object SubtitleTranslateSettingsStorage {
     fun loadPayload(): String?
     fun savePayload(payload: String)
@@ -70,6 +97,10 @@ object SubtitleTranslateRepository {
     private val _status = MutableStateFlow(SubtitleTranslateStatus.IDLE)
     val status: StateFlow<SubtitleTranslateStatus> = _status.asStateFlow()
 
+    /** Códigos ML Kit dos modelos baixados no aparelho; o painel lista. */
+    private val _downloadedModels = MutableStateFlow<List<String>>(emptyList())
+    val downloadedModels: StateFlow<List<String>> = _downloadedModels.asStateFlow()
+
     /**
      * Idioma da legenda principal selecionada, avisado pelo painel.
      * É a origem da tradução; sem dica, o motor assume inglês.
@@ -107,6 +138,36 @@ object SubtitleTranslateRepository {
 
     fun reportStatus(status: SubtitleTranslateStatus) {
         _status.value = status
+    }
+
+    fun reportDownloadedModels(models: List<String>) {
+        _downloadedModels.value = models
+            .mapNotNull { model -> normalizeTranslateLanguageCode(model) }
+            .distinct()
+            .sorted()
+    }
+
+    /**
+     * Modelo desinstalado no aparelho: sai da lista na hora e, se era o
+     * em uso, desliga a tradução e revoga o consentimento — religar
+     * pede o download de novo e a legenda original já voltou pelo
+     * coletor de [settings] nos motores. Retorna se estava em uso.
+     */
+    fun onDownloadedModelDeleted(language: String): Boolean {
+        val deleted = normalizeTranslateLanguageCode(language) ?: return false
+        _downloadedModels.value = _downloadedModels.value - deleted
+        val inUse = subtitleTranslateModelInUse(
+            settings = current(),
+            sourceLanguageHint = sourceLanguageHint,
+            deletedLanguage = deleted,
+        )
+        if (inUse) {
+            update(
+                _settings.value.copy(enabled = false, downloadConsented = false),
+            )
+            _status.value = SubtitleTranslateStatus.IDLE
+        }
+        return inUse
     }
 
     fun setSourceLanguageHint(language: String?) {

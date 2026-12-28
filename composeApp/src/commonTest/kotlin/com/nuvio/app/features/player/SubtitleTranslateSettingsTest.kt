@@ -2,7 +2,9 @@ package com.nuvio.app.features.player
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SubtitleTranslateSettingsTest {
     @Test
@@ -36,6 +38,29 @@ class SubtitleTranslateSettingsTest {
         assertEquals("ja", normalizeTranslateLanguageCode("jpn"))
         assertNull(normalizeTranslateLanguageCode("und"))
         assertNull(normalizeTranslateLanguageCode(null))
+    }
+
+    @Test
+    fun deletedModelInUseOnlyWhenEnabledAndSourceOrTarget() {
+        val enabled = SubtitleTranslateSettings(
+            enabled = true,
+            targetLanguage = "pt",
+            downloadConsented = true,
+        )
+        // Destino e origem da faixa estão em uso; outro idioma, não.
+        assertTrue(subtitleTranslateModelInUse(enabled, "en", "pt"))
+        assertTrue(subtitleTranslateModelInUse(enabled, "ja", "ja"))
+        assertFalse(subtitleTranslateModelInUse(enabled, "en", "es"))
+        // Sem dica de origem o motor assume inglês.
+        assertTrue(subtitleTranslateModelInUse(enabled, null, "en"))
+        // Desligada, nenhum modelo está em uso.
+        assertFalse(
+            subtitleTranslateModelInUse(
+                enabled.copy(enabled = false),
+                "en",
+                "pt",
+            ),
+        )
     }
 
     @Test
