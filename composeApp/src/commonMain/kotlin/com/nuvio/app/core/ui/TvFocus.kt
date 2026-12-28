@@ -14,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.ExperimentalFocusRestorerApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
@@ -105,7 +104,6 @@ fun Modifier.tvInitialFocus(enabled: Boolean = true): Modifier {
  * foco volta ao contêiner (voltar de detalhes/sheet), em vez de pular
  * pro primeiro item.
  */
-@OptIn(ExperimentalFocusRestorerApi::class)
 @Composable
 fun Modifier.tvFocusRestorer(): Modifier {
     val isTv = rememberIsTvFormFactor()
