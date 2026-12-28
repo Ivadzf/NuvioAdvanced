@@ -53,8 +53,11 @@ val buildsReleaseApks = requestedTaskNames.any {
 // Splits de ABI sao globais no AGP (nao por flavor). TV so tem ARM: quando a
 // invocacao pede so variantes Tv de release (ex.: assembleFullTvRelease, como
 // no workflow), os splits saem so armeabi-v7a/arm64-v8a. Invocacao mista ou
-// agregada mantem as 4 ABIs do mobile; o flavor tv tambem restringe via
-// abiFilters, entao APK x86 de TV nunca carrega lib nativa nem deve ser publicado.
+// agregada mantem as 4 ABIs do mobile. NAO restringir o flavor tv via
+// ndk.abiFilters: o AGP reprova a configuracao quando splits.abi esta
+// presente ("Conflicting configuration ... in ndk abiFilters cannot be
+// present when splits abi filters are set") e nem o mobile builda. A
+// separacao ARM da TV e pela invocacao separada no workflow.
 val releaseAssembleTaskNames = requestedTaskNames.filter {
     it.startsWith("assemble", ignoreCase = true) && it.endsWith("Release", ignoreCase = true)
 }
@@ -108,9 +111,7 @@ android {
             // aqui exige buildFeatures.resValues ligado, senao o AGP
             // reprova a configuracao ("custom resource values, but the
             // feature is disabled") e nem o mobile builda.
-            ndk {
-                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
-            }
+            // Sem ndk.abiFilters aqui: conflita com splits.abi (ver acima).
         }
     }
 
