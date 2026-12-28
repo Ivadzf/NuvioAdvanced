@@ -34,6 +34,7 @@ fun HomePosterCard(
     onLongClick: (() -> Unit)? = null,
     onFocused: (() -> Unit)? = null,
     tvInitialFocusEnabled: Boolean = false,
+    tvFocusModifier: Modifier = Modifier,
     showLandscapeOverlay: Boolean = true,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
@@ -80,6 +81,7 @@ fun HomePosterCard(
         onLongClick = onLongClick,
         onFocused = onFocused,
         tvInitialFocusEnabled = tvInitialFocusEnabled,
+        tvFocusModifier = tvFocusModifier,
         previewOverlay = {
             CardTrailerPreviewOverlay(
                 controller = cardPreview,

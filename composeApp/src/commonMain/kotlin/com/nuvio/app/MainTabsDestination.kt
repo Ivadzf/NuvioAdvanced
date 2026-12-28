@@ -34,7 +34,9 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.LocalNuvioTabletNavLayout
 import com.nuvio.app.core.ui.floatingNavigationBarPadding
 import com.nuvio.app.core.ui.rememberIsTvFormFactor
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvFocusTarget
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.nuvio
 import androidx.compose.foundation.background
@@ -529,6 +531,14 @@ private fun TvSidebar(
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
+    // Com a Home ativa, direita de qualquer icone entra na primeira
+    // fileira; nas outras abas o destino e a busca espacial do
+    // conteudo da aba (requester da Home nem esta composto).
+    val rightToHomeContent = if (highlightedTab == AppScreenTab.Home) {
+        Modifier.tvFocusTarget(right = TvHomeFocusRequesters.firstRowItem)
+    } else {
+        Modifier
+    }
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -543,24 +553,34 @@ private fun TvSidebar(
             label = stringResource(Res.string.compose_nav_home),
             icon = Icons.Filled.Home,
             onClick = { onTabSelected(AppScreenTab.Home) },
+            // TV: direita sai da sidebar pra primeira fileira da Home
+            // (busca espacial nao atravessava a coluna); esquerda do
+            // primeiro item da fileira volta pra ca.
+            tvFocusModifier = Modifier.tvFocusTarget(
+                requester = TvHomeFocusRequesters.sidebarHome,
+                right = TvHomeFocusRequesters.firstRowItem,
+            ),
         )
         if (AppScreenTab.Search !in hiddenTabs) TvSidebarItem(
             selected = highlightedTab == AppScreenTab.Search,
             label = stringResource(Res.string.compose_nav_search),
             drawable = Res.drawable.sidebar_search,
             onClick = { onTabSelected(AppScreenTab.Search) },
+            tvFocusModifier = rightToHomeContent,
         )
         if (AppScreenTab.Library !in hiddenTabs) TvSidebarItem(
             selected = highlightedTab == AppScreenTab.Library,
             label = stringResource(Res.string.compose_nav_library),
             drawable = Res.drawable.sidebar_library,
             onClick = { onTabSelected(AppScreenTab.Library) },
+            tvFocusModifier = rightToHomeContent,
         )
         if (showLiveTv && AppScreenTab.LiveTv !in hiddenTabs) TvSidebarItem(
             selected = highlightedTab == AppScreenTab.LiveTv,
             label = stringResource(Res.string.compose_nav_live_tv),
             icon = Icons.Filled.Tv,
             onClick = { onTabSelected(AppScreenTab.LiveTv) },
+            tvFocusModifier = rightToHomeContent,
         )
         Spacer(modifier = Modifier.weight(1f))
         TvSidebarItem(
@@ -568,6 +588,7 @@ private fun TvSidebar(
             label = stringResource(Res.string.compose_nav_profile),
             icon = Icons.Filled.Settings,
             onClick = { onTabSelected(AppScreenTab.Settings) },
+            tvFocusModifier = rightToHomeContent,
         )
     }
 }
@@ -579,6 +600,7 @@ private fun TvSidebarItem(
     icon: ImageVector? = null,
     drawable: DrawableResource? = null,
     onClick: () -> Unit,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
     Box(
@@ -586,6 +608,7 @@ private fun TvSidebarItem(
             .size(52.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) tokens.colors.overlaySelected else Color.Transparent)
+            .then(tvFocusModifier)
             .tvFocusRing(shape = RoundedCornerShape(16.dp), focusedScale = 1.08f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

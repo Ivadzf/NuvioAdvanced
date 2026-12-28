@@ -151,6 +151,9 @@ fun NuvioPosterCard(
     // marca o card que recebe o foco inicial da Home.
     onFocused: (() -> Unit)? = null,
     tvInitialFocusEnabled: Boolean = false,
+    // TV: grafo explicito do card (requester/direcoes), aplicado antes
+    // do clickable. Vazio no mobile.
+    tvFocusModifier: Modifier = Modifier,
     previewOverlay: (@Composable BoxScope.() -> Unit)? = null,
     episodeBadgeText: String? = null,
 ) {
@@ -178,6 +181,7 @@ fun NuvioPosterCard(
                     shape = cardShape,
                     surface = NuvioCardDepthSurface.Posters,
                 )
+                .then(tvFocusModifier)
                 .tvInitialFocus(enabled = tvInitialFocusEnabled)
                 .then(
                     if (onFocused != null) {

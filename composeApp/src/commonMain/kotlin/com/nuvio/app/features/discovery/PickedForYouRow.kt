@@ -23,7 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.tvFocusTarget
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomePosterCard
@@ -52,6 +55,7 @@ internal fun PickedForYouRowSection(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     onPosterFocused: ((MetaPreview) -> Unit)? = null,
     onFeedback: (MetaPreview, Boolean) -> Unit,
+    tvInitialFocusFirstItem: Boolean = false,
 ) {
     if (picks.isEmpty()) return
     val tokens = MaterialTheme.nuvio
@@ -83,12 +87,35 @@ internal fun PickedForYouRowSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(picks, key = { pick -> pick.item.stableKey() }) { pick ->
+                val isFirstItem = pick === picks.firstOrNull()
                 PickedForYouCard(
                     pick = pick,
                     onPosterClick = onPosterClick,
                     onPosterLongClick = onPosterLongClick,
                     onPosterFocused = onPosterFocused,
                     onFeedback = onFeedback,
+                    tvFocusModifier = if (isFirstItem) {
+                        Modifier
+                            .tvFocusTarget(
+                                requester = if (tvInitialFocusFirstItem) {
+                                    TvHomeFocusRequesters.firstRowItem
+                                } else {
+                                    null
+                                },
+                                left = TvHomeFocusRequesters.sidebarHome,
+                                up = if (tvInitialFocusFirstItem) {
+                                    TvHomeFocusRequesters.hero
+                                } else {
+                                    null
+                                },
+                            )
+                            .tvInitialFocus(
+                                requester = TvHomeFocusRequesters.firstRowItem,
+                                enabled = tvInitialFocusFirstItem,
+                            )
+                    } else {
+                        Modifier
+                    },
                 )
             }
         }
@@ -102,6 +129,7 @@ private fun PickedForYouCard(
     onPosterLongClick: ((MetaPreview) -> Unit)?,
     onPosterFocused: ((MetaPreview) -> Unit)? = null,
     onFeedback: (MetaPreview, Boolean) -> Unit,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
     val posterCardStyle = rememberPosterCardStyleUiState()
@@ -112,6 +140,7 @@ private fun PickedForYouCard(
             onClick = onPosterClick?.let { click -> { click(item) } },
             onLongClick = onPosterLongClick?.let { click -> { click(item) } },
             onFocused = onPosterFocused?.let { focused -> { focused(item) } },
+            tvFocusModifier = tvFocusModifier,
         )
         Text(
             text = when (val reason = pick.reason) {

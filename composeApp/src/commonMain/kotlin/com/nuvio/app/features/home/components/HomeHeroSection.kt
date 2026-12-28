@@ -104,7 +104,9 @@ import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.core.ui.centeredVerticalBarPadding
 import com.nuvio.app.core.ui.withVerticalBar
 import com.nuvio.app.core.ui.rememberIsTvFormFactor
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvFocusTarget
 import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -284,6 +286,11 @@ private fun TvHomeHeroSection(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .tvFocusTarget(
+                        requester = TvHomeFocusRequesters.hero,
+                        left = TvHomeFocusRequesters.sidebarHome,
+                        down = TvHomeFocusRequesters.firstRowItem,
+                    )
                     .tvFocusRing(
                         shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
                         focusedScale = 1f,

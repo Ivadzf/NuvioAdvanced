@@ -117,6 +117,9 @@ fun ProfileSelectionScreen(
     // onde estava, nao pro primeiro da lista.
     var lastFocusedItemIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var tvInitialFocusClaimed by remember { mutableStateOf(false) }
+    // Foco observado NESTA composicao (lastFocused sobrevive em
+    // rememberSaveable e nao prova foco atual).
+    var tvObservedFocusIndex by remember { mutableStateOf<Int?>(null) }
 
     // Voltar na TV sai do modo de edicao antes de sair da tela. No mobile
     // o handler fica desabilitado e o voltar continua o do AppGate.
@@ -134,24 +137,32 @@ fun ProfileSelectionScreen(
     }
 
     // Foco inicial na TV: perfil ativo (ou ultimo focado ao voltar da
-    // edicao), com retry curto ate o no entrar na arvore de foco.
+    // edicao). O claim so fecha quando o foco e OBSERVADO no item
+    // (onFocusChanged grava lastFocusedItemIndex): requestFocus pode
+    // devolver true antes do clickable habilitar/animacao entrar e o
+    // foco morrer logo depois, deixando a tela igual a antes do grafo
+    // (relato Philco 10116). Se a tela perde interacao/visibilidade
+    // (edicao, transicao), o claim reabre pra devolver o foco na volta.
     val profilesForFocus = profileState.profiles
     LaunchedEffect(isTv, interactionEnabled, contentVisible, profilesForFocus.size) {
-        if (!isTv || !interactionEnabled || !contentVisible) return@LaunchedEffect
+        if (!isTv) return@LaunchedEffect
+        if (!interactionEnabled || !contentVisible) {
+            tvInitialFocusClaimed = false
+            return@LaunchedEffect
+        }
         if (tvInitialFocusClaimed || profilesForFocus.isEmpty()) return@LaunchedEffect
         val activeIndex = profilesForFocus.indexOfFirst { it.profileIndex == activeProfileIndex }
         val targetIndex = (lastFocusedItemIndex ?: activeIndex.takeIf { it >= 0 } ?: 0)
             .coerceIn(0, profilesForFocus.lastIndex)
-        repeat(12) {
-            val claimed = runCatching {
-                itemFocusRequesters[targetIndex].requestFocus()
-            }.getOrDefault(false)
-            if (claimed) {
+        repeat(30) {
+            if (tvObservedFocusIndex == targetIndex) {
                 tvInitialFocusClaimed = true
                 return@LaunchedEffect
             }
-            delay(90)
+            runCatching { itemFocusRequesters[targetIndex].requestFocus() }
+            delay(120)
         }
+        tvInitialFocusClaimed = tvObservedFocusIndex == targetIndex
     }
 
     // Modifier de foco de um item da grade: setas deterministicas entre
@@ -166,7 +177,12 @@ fun ProfileSelectionScreen(
         return Modifier
             .focusRequester(itemFocusRequesters[index])
             .onFocusChanged { state ->
-                if (state.isFocused) lastFocusedItemIndex = index
+                if (state.isFocused) {
+                    lastFocusedItemIndex = index
+                    tvObservedFocusIndex = index
+                } else if (tvObservedFocusIndex == index) {
+                    tvObservedFocusIndex = null
+                }
             }
             .focusProperties {
                 left = itemFocusRequesters[leftIndex]

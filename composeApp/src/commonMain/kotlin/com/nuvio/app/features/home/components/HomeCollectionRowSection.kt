@@ -30,7 +30,10 @@ import com.nuvio.app.core.ui.NuvioShelfSection
 import com.nuvio.app.core.ui.PosterLandscapeAspectRatio
 import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.nuvioCardDepth
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.posterCardClickable
+import com.nuvio.app.core.ui.tvFocusTarget
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.collection.Collection
 import com.nuvio.app.features.collection.CollectionFolder
@@ -43,6 +46,7 @@ fun HomeCollectionRowSection(
     sectionPadding: Dp? = null,
     animateGifs: Boolean = true,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
+    tvInitialFocusFirstItem: Boolean = false,
 ) {
     if (collection.folders.isEmpty()) return
 
@@ -53,6 +57,7 @@ fun HomeCollectionRowSection(
             sectionPadding = sectionPadding,
             animateGifs = animateGifs,
             onFolderClick = onFolderClick,
+            tvInitialFocusFirstItem = tvInitialFocusFirstItem,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -62,6 +67,7 @@ fun HomeCollectionRowSection(
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 animateGifs = animateGifs,
                 onFolderClick = onFolderClick,
+                tvInitialFocusFirstItem = tvInitialFocusFirstItem,
             )
         }
     }
@@ -74,6 +80,7 @@ private fun HomeCollectionRowSectionContent(
     sectionPadding: Dp,
     animateGifs: Boolean,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)?,
+    tvInitialFocusFirstItem: Boolean = false,
 ) {
     NuvioShelfSection(
         title = collection.title,
@@ -83,10 +90,33 @@ private fun HomeCollectionRowSectionContent(
         rowContentPadding = PaddingValues(horizontal = sectionPadding),
         key = { folder -> "collection_${collection.id}_folder_${folder.id}" },
     ) { folder ->
+        val isFirstItem = folder === collection.folders.firstOrNull()
         CollectionFolderCard(
             folder = folder,
             animateGifs = animateGifs,
             onClick = onFolderClick?.let { { it(collection.id, folder.id) } },
+            tvFocusModifier = if (isFirstItem) {
+                Modifier
+                    .tvFocusTarget(
+                        requester = if (tvInitialFocusFirstItem) {
+                            TvHomeFocusRequesters.firstRowItem
+                        } else {
+                            null
+                        },
+                        left = TvHomeFocusRequesters.sidebarHome,
+                        up = if (tvInitialFocusFirstItem) {
+                            TvHomeFocusRequesters.hero
+                        } else {
+                            null
+                        },
+                    )
+                    .tvInitialFocus(
+                        requester = TvHomeFocusRequesters.firstRowItem,
+                        enabled = tvInitialFocusFirstItem,
+                    )
+            } else {
+                Modifier
+            },
         )
     }
 }
@@ -97,6 +127,7 @@ private fun CollectionFolderCard(
     modifier: Modifier = Modifier,
     animateGifs: Boolean = true,
     onClick: (() -> Unit)? = null,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
@@ -178,6 +209,7 @@ private fun CollectionFolderCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(tvFocusModifier)
                             .posterCardClickable(onClick = onClick, onLongClick = null),
                     )
                 }

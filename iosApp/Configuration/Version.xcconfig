@@ -203,7 +203,15 @@
 // 1280px/52% tela, sem vidro/blur/lift/trailer na TV), banner
 // 320x180 logo Advanced BR + nome, foco deterministico na selecao
 // de perfil/PIN. MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10116
+// 10117: TV foco preso na sidebar (teste Philco 10116): foco inicial
+// mirava a fileira de catalogo fora da tela e morria; agora mira a
+// primeira fileira visivel (Continuar incluso, hero segue ele),
+// direita da sidebar e esquerda do primeiro item sao explicitos via
+// requesters compartilhados, cima da primeira fileira vai ao hero e
+// baixo do hero volta pra fileira. Perfil: claim do foco inicial so
+// fecha com foco observado e reabre ao voltar de edicao/transicao.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10117
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

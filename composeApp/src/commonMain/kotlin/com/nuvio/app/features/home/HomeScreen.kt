@@ -230,6 +230,24 @@ fun HomeScreen(
     } else {
         null
     }
+    // TV: hero segue o Continuar assistindo tambem (antes so catalogo/
+    // For You/Picked avisavam; focar o Continuar nao trocava o hero).
+    val onTvContinueFocused: ((ContinueWatchingItem) -> Unit)? = if (isTv) {
+        { item ->
+            tvFocusedItem = MetaPreview(
+                id = item.parentMetaId,
+                type = item.parentMetaType,
+                name = item.title,
+                poster = item.poster ?: item.imageUrl,
+                banner = item.background ?: item.episodeThumbnail,
+                logo = item.logo,
+                description = item.pauseDescription,
+                releaseInfo = item.released,
+            )
+        }
+    } else {
+        null
+    }
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
     ScreenActivityEffect(homeListState, continueWatchingListState, upcomingListState) { active ->
@@ -1211,15 +1229,61 @@ fun HomeScreen(
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
     }
-    // TV: foco inicial no primeiro poster da primeira fileira de
-    // catalogo (nao no hero, que ocupava a tela e prendia o D-pad).
-    val tvInitialFocusSectionKey = remember(isTv, enabledHomeItems, sectionsMap) {
+    // TV: foco inicial no primeiro item da primeira fileira VISIVEL na
+    // ordem do perfil (Continuar > Em breve > Picked/For You >
+    // catalogos, respeitando ordem/ocultas). Antes mirava a primeira
+    // fileira de catalogo, que com hero+Continuar+Picked na frente nem
+    // compunha na LazyColumn: o pedido morria e o foco ficava preso
+    // na sidebar, sem direita pras fileiras.
+    val tvInitialRowKey = remember(
+        isTv,
+        homeSettingsUiState.builtinRowOrder,
+        homeSettingsUiState.hiddenBuiltinRows,
+        continueWatchingPreferences.isVisible,
+        continueWatchingItems.isNotEmpty(),
+        upcomingItems.isNotEmpty(),
+        pickedForYou.isNotEmpty(),
+        forYouRows,
+        enabledHomeItems,
+        sectionsMap,
+        collectionsMap,
+    ) {
         if (!isTv) {
             null
         } else {
-            enabledHomeItems.firstOrNull { item ->
-                !item.isCollection && sectionsMap[item.key]?.items?.isNotEmpty() == true
-            }?.key
+            homeSettingsUiState.builtinRowOrder
+                .filter { it !in homeSettingsUiState.hiddenBuiltinRows }
+                .firstNotNullOfOrNull { builtinRow ->
+                    when (builtinRow) {
+                        HomeBuiltinRow.CONTINUE_WATCHING ->
+                            if (continueWatchingPreferences.isVisible && continueWatchingItems.isNotEmpty()) {
+                                "continue"
+                            } else {
+                                null
+                            }
+                        HomeBuiltinRow.UPCOMING ->
+                            if (continueWatchingPreferences.isVisible && upcomingItems.isNotEmpty()) {
+                                "upcoming"
+                            } else {
+                                null
+                            }
+                        HomeBuiltinRow.FOR_YOU -> when {
+                            pickedForYou.isNotEmpty() -> "picked"
+                            forYouRows.isNotEmpty() ->
+                                "home_for_you_${forYouRows.first().seed.type}:${forYouRows.first().seed.id}"
+                            else -> null
+                        }
+                        HomeBuiltinRow.CATALOGS -> enabledHomeItems.firstNotNullOfOrNull { item ->
+                            when {
+                                item.isCollection && collectionsMap[item.key] != null ->
+                                    "collection:${item.key}"
+                                !item.isCollection && sectionsMap[item.key]?.items?.isNotEmpty() == true ->
+                                    "catalog:${item.key}"
+                                else -> null
+                            }
+                        }
+                    }
+                }
         }
     }
     val resolvedBadgeInputs = remember(activeProfileId, effectiveWatchProgressSource) {
@@ -1406,7 +1470,9 @@ fun HomeScreen(
                             upcomingListState = upcomingListState,
                             onItemClick = onContinueWatchingClick,
                             onItemLongPress = onContinueWatchingLongPress,
-                        disintegrationRequest = continueWatchingDisintegrationRequest,
+                            disintegrationRequest = continueWatchingDisintegrationRequest,
+                            tvInitialRowKey = tvInitialRowKey,
+                            onItemFocused = onTvContinueFocused,
                         )
                         items(3, contentType = { HOME_SKELETON_ROW_CONTENT_TYPE }) {
                             HomeSkeletonRow(
@@ -1429,7 +1495,9 @@ fun HomeScreen(
                             upcomingListState = upcomingListState,
                             onItemClick = onContinueWatchingClick,
                             onItemLongPress = onContinueWatchingLongPress,
-                        disintegrationRequest = continueWatchingDisintegrationRequest,
+                            disintegrationRequest = continueWatchingDisintegrationRequest,
+                            tvInitialRowKey = tvInitialRowKey,
+                            onItemFocused = onTvContinueFocused,
                         )
                         item {
                             when {
@@ -1531,6 +1599,8 @@ fun HomeScreen(
                                     onItemClick = onContinueWatchingClick,
                                     onItemLongPress = onContinueWatchingLongPress,
                                     disintegrationRequest = continueWatchingDisintegrationRequest,
+                                    tvInitialRowKey = tvInitialRowKey,
+                                    onItemFocused = onTvContinueFocused,
                                 )
 
                                 HomeBuiltinRow.UPCOMING -> homeContinueWatchingSections(
@@ -1546,6 +1616,8 @@ fun HomeScreen(
                                     onItemClick = onContinueWatchingClick,
                                     onItemLongPress = onContinueWatchingLongPress,
                                     disintegrationRequest = continueWatchingDisintegrationRequest,
+                                    tvInitialRowKey = tvInitialRowKey,
+                                    onItemFocused = onTvContinueFocused,
                                 )
 
                                 HomeBuiltinRow.FOR_YOU -> {
@@ -1564,6 +1636,7 @@ fun HomeScreen(
                                                 onFeedback = { item, liked ->
                                                     DiscoveryPreferencesRepository.setFeedback(item, liked)
                                                 },
+                                                tvInitialFocusFirstItem = tvInitialRowKey == "picked",
                                             )
                                         }
                                     }
@@ -1599,6 +1672,8 @@ fun HomeScreen(
                                     onPosterClick = onPosterClick,
                                     onPosterLongClick = onPosterLongClick,
                                     onPosterFocused = onTvPosterFocused,
+                                    tvInitialFocusFirstItem =
+                                        tvInitialRowKey == "home_for_you_${row.seed.type}:${row.seed.id}",
                                 )
                             }
                                     }
@@ -1616,6 +1691,8 @@ fun HomeScreen(
                                             sectionPadding = homeSectionPadding,
                                             animateGifs = animateCollectionGifs,
                                             onFolderClick = onFolderClick,
+                                            tvInitialFocusFirstItem =
+                                                tvInitialRowKey == "collection:${settingsItem.key}",
                                         )
                                     }
                                 }
@@ -1638,7 +1715,8 @@ fun HomeScreen(
                                             onPosterClick = onPosterClick,
                                             onPosterLongClick = onPosterLongClick,
                                             onPosterFocused = onTvPosterFocused,
-                                            tvInitialFocusFirstItem = section.key == tvInitialFocusSectionKey,
+                                            tvInitialFocusFirstItem =
+                                                tvInitialRowKey == "catalog:${section.key}",
                                         )
                                     }
                                 }
@@ -1667,6 +1745,8 @@ private fun LazyListScope.homeContinueWatchingSections(
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
+    tvInitialRowKey: String? = null,
+    onItemFocused: ((ContinueWatchingItem) -> Unit)? = null,
 ) {
     if (!preferences.isVisible) return
 
@@ -1685,6 +1765,8 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                tvInitialFocusFirstItem = tvInitialRowKey == "continue",
+                onItemFocused = onItemFocused,
             )
         }
     }
@@ -1705,6 +1787,8 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                tvInitialFocusFirstItem = tvInitialRowKey == "upcoming",
+                onItemFocused = onItemFocused,
             )
         }
     }

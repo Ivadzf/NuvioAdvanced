@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,6 +45,72 @@ import kotlinx.coroutines.launch
  */
 @Composable
 expect fun rememberIsTvFormFactor(): Boolean
+
+/**
+ * Requesters compartilhados Home <-> sidebar de TV. A sidebar mora em
+ * MainTabsDestination e as fileiras em HomeScreen; sem um alvo comum,
+ * direita a partir da sidebar dependia so da busca espacial, que nao
+ * sai da coluna (hero full-width sobrepoe a sidebar no eixo x e os
+ * cards da primeira fileira nao sobrepoem os icones no eixo y).
+ * Uma Home so por vez: singleton e seguro.
+ */
+object TvHomeFocusRequesters {
+    /** Primeiro item da primeira fileira visivel da Home. */
+    val firstRowItem = FocusRequester()
+    /** Item Home da sidebar. */
+    val sidebarHome = FocusRequester()
+    /** Alvo clicavel do hero de TV. */
+    val hero = FocusRequester()
+}
+
+/**
+ * Liga um requester + destinos direcionais explicitos num no focavel.
+ * Aplicar ANTES do clickable/combinedClickable. Destino null = busca
+ * espacial normal naquela direcao. No mobile devolve o receiver.
+ */
+@Composable
+fun Modifier.tvFocusTarget(
+    requester: FocusRequester? = null,
+    left: FocusRequester? = null,
+    right: FocusRequester? = null,
+    up: FocusRequester? = null,
+    down: FocusRequester? = null,
+): Modifier {
+    val isTv = rememberIsTvFormFactor()
+    if (!isTv) return this
+    var result: Modifier = this
+    if (requester != null) result = result.focusRequester(requester)
+    if (left != null || right != null || up != null || down != null) {
+        result = result.focusProperties {
+            if (left != null) this.left = left
+            if (right != null) this.right = right
+            if (up != null) this.up = up
+            if (down != null) this.down = down
+        }
+    }
+    return result
+}
+
+/**
+ * Pede foco inicial pra um requester compartilhado (ja ligado via
+ * [tvFocusTarget] no mesmo no). Retry longo: a primeira fileira pode
+ * compor segundos depois da sidebar (dados chegando) e o pedido unico
+ * antigo morria antes dela existir, deixando o foco preso na sidebar.
+ */
+@Composable
+fun Modifier.tvInitialFocus(requester: FocusRequester, enabled: Boolean = true): Modifier {
+    val isTv = rememberIsTvFormFactor()
+    LaunchedEffect(enabled, isTv, requester) {
+        if (enabled && isTv) {
+            repeat(25) {
+                val ok = runCatching { requester.requestFocus() }.getOrDefault(false)
+                if (ok) return@LaunchedEffect
+                delay(160L)
+            }
+        }
+    }
+    return this
+}
 
 /**
  * Foco visivel de TV: anel na cor focusRing do tema + leve escala.
@@ -91,10 +158,10 @@ fun Modifier.tvInitialFocus(enabled: Boolean = true): Modifier {
         if (enabled && isTv) {
             // A fileira pode compor depois do hero (dados chegando):
             // tenta de novo por ~1s em vez de desistir na primeira.
-            repeat(5) {
+            repeat(25) {
                 val ok = runCatching { requester.requestFocus() }.getOrDefault(false)
                 if (ok) return@LaunchedEffect
-                delay(200L)
+                delay(160L)
             }
         }
     }

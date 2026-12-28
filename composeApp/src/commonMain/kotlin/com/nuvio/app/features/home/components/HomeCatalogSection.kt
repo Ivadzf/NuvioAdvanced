@@ -11,7 +11,10 @@ import androidx.compose.ui.unit.Dp
 import com.nuvio.app.core.ui.NuvioShelfSection
 import com.nuvio.app.core.ui.NuvioViewAllPillSize
 import com.nuvio.app.core.ui.PosterRowImagePrefetchEffect
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.tvFocusTarget
+import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
@@ -99,9 +102,35 @@ private fun HomeCatalogRowSectionContent(
         key = { item -> item.stableKey() },
         state = rowState,
     ) { item ->
+        val isFirstItem = item === entries.firstOrNull()
         HomePosterCard(
             onFocused = onPosterFocused?.let { focused -> { focused(item) } },
-            tvInitialFocusEnabled = tvInitialFocusFirstItem && item === entries.firstOrNull(),
+            // TV: primeiro item da fileira volta pra sidebar com
+            // esquerda (busca espacial nao sai/entra na coluna); se
+            // esta e a primeira fileira visivel, ele tambem e o alvo
+            // do foco inicial e do direita da sidebar.
+            tvFocusModifier = if (isFirstItem) {
+                Modifier
+                    .tvFocusTarget(
+                        requester = if (tvInitialFocusFirstItem) {
+                            TvHomeFocusRequesters.firstRowItem
+                        } else {
+                            null
+                        },
+                        left = TvHomeFocusRequesters.sidebarHome,
+                        up = if (tvInitialFocusFirstItem) {
+                            TvHomeFocusRequesters.hero
+                        } else {
+                            null
+                        },
+                    )
+                    .tvInitialFocus(
+                        requester = TvHomeFocusRequesters.firstRowItem,
+                        enabled = tvInitialFocusFirstItem,
+                    )
+            } else {
+                Modifier
+            },
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
             isWatched = WatchingState.isPosterWatched(

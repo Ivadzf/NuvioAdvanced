@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -62,7 +63,12 @@ import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.ScopedDisintegrationTracker
 import com.nuvio.app.core.ui.landscapePosterHeightForWidth
 import com.nuvio.app.core.ui.landscapePosterWidth
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.posterCardClickable
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvFocusTarget
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.core.ui.tvLongOk
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.cloudLibraryDisplayArtworkUrl
@@ -287,6 +293,10 @@ internal fun HomeContinueWatchingSection(
     onItemClick: ((ContinueWatchingItem) -> Unit)? = null,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
+    // TV: primeiro card recebe foco inicial/direita da sidebar e cada
+    // card focado avisa a Home (hero segue o Continuar tambem).
+    tvInitialFocusFirstItem: Boolean = false,
+    onItemFocused: ((ContinueWatchingItem) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -305,6 +315,8 @@ internal fun HomeContinueWatchingSection(
             onItemClick = onItemClick,
             onItemLongPress = onItemLongPress,
             disintegrationRequest = disintegrationRequest,
+            tvInitialFocusFirstItem = tvInitialFocusFirstItem,
+            onItemFocused = onItemFocused,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -322,6 +334,8 @@ internal fun HomeContinueWatchingSection(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                tvInitialFocusFirstItem = tvInitialFocusFirstItem,
+                onItemFocused = onItemFocused,
             )
         }
     }
@@ -342,6 +356,8 @@ private fun HomeContinueWatchingSectionContent(
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
+    tvInitialFocusFirstItem: Boolean = false,
+    onItemFocused: ((ContinueWatchingItem) -> Unit)? = null,
 ) {
     key(dataSourceKey) {
         val disintegration = remember {
@@ -365,6 +381,44 @@ private fun HomeContinueWatchingSectionContent(
             val item = entry.item
             val onClick = if (entry.exiting) null else onItemClick?.let { { it(item) } }
             val onLongClick = if (entry.exiting) null else onItemLongPress?.let { { it(item) } }
+            val isFirstItem = entry === displayEntries.firstOrNull()
+            // TV: grafo explicito — esquerda do primeiro card volta pra
+            // sidebar; primeira fileira visivel e alvo do foco inicial
+            // e do direita da sidebar. Foco avisa a Home p/ hero seguir.
+            val tvCardModifier = Modifier
+                .then(
+                    if (isFirstItem) {
+                        Modifier
+                            .tvFocusTarget(
+                                requester = if (tvInitialFocusFirstItem) {
+                                    TvHomeFocusRequesters.firstRowItem
+                                } else {
+                                    null
+                                },
+                                left = TvHomeFocusRequesters.sidebarHome,
+                                up = if (tvInitialFocusFirstItem) {
+                                    TvHomeFocusRequesters.hero
+                                } else {
+                                    null
+                                },
+                            )
+                            .tvInitialFocus(
+                                requester = TvHomeFocusRequesters.firstRowItem,
+                                enabled = tvInitialFocusFirstItem,
+                            )
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (onItemFocused != null) {
+                        Modifier.onFocusChanged { state ->
+                            if (state.isFocused) onItemFocused(item)
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
             DisintegratingContainer(
                 disintegrating = entry.exiting,
                 onDisintegrated = { disintegration.onDisintegrated(entry.key) },
@@ -376,6 +430,7 @@ private fun HomeContinueWatchingSectionContent(
                         blurNextUp = blurNextUp,
                         onClick = onClick,
                         onLongClick = onLongClick,
+                        tvFocusModifier = tvCardModifier,
                     )
                     ContinueWatchingSectionStyle.Wide -> ContinueWatchingWideCard(
                         item = item,
@@ -384,6 +439,7 @@ private fun HomeContinueWatchingSectionContent(
                         blurNextUp = blurNextUp,
                         onClick = onClick,
                         onLongClick = onLongClick,
+                        tvFocusModifier = tvCardModifier,
                     )
                     ContinueWatchingSectionStyle.Poster -> ContinueWatchingPosterCard(
                         item = item,
@@ -392,6 +448,7 @@ private fun HomeContinueWatchingSectionContent(
                         blurNextUp = blurNextUp,
                         onClick = onClick,
                         onLongClick = onLongClick,
+                        tvFocusModifier = tvCardModifier,
                     )
                 }
             }
@@ -681,6 +738,7 @@ private fun ContinueWatchingCard(
     blurNextUp: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val cardMetrics = remember(posterCardStyle.widthDp, posterCardStyle.cornerRadiusDp) {
@@ -730,6 +788,7 @@ private fun ContinueWatchingCard(
                 shape = RoundedCornerShape(cardMetrics.cornerRadius),
                 surface = NuvioCardDepthSurface.ContinueWatching,
             )
+            .then(tvFocusModifier)
             .posterCardClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -906,6 +965,7 @@ private fun ContinueWatchingWideCard(
     blurNextUp: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     Row(
@@ -919,6 +979,9 @@ private fun ContinueWatchingWideCard(
                 color = Color.White.copy(alpha = 0.15f),
                 shape = RoundedCornerShape(cornerRadius),
             )
+            .then(tvFocusModifier)
+            .tvFocusRing(shape = RoundedCornerShape(cornerRadius), focusedScale = 1.03f)
+            .tvLongOk(onLongClick = onLongClick)
             .combinedClickable(
                 enabled = onClick != null || onLongClick != null,
                 onClick = { onClick?.invoke() },
@@ -1044,6 +1107,7 @@ private fun ContinueWatchingPosterCard(
     blurNextUp: Boolean,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
+    tvFocusModifier: Modifier = Modifier,
 ) {
     val cornerRadius = rememberPosterCardStyleUiState().cornerRadiusDp.dp
     val imageUrl = item.continueWatchingPosterArtworkUrl(useEpisodeThumbnails)
@@ -1062,6 +1126,7 @@ private fun ContinueWatchingPosterCard(
                     shape = RoundedCornerShape(cornerRadius),
                     surface = NuvioCardDepthSurface.ContinueWatching,
                 )
+                .then(tvFocusModifier)
                 .posterCardClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
