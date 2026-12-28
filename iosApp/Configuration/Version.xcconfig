@@ -190,8 +190,11 @@
 // fila. Destino: os 59 idiomas do TranslateLanguage com busca e
 // nomes localizados, consentimento ~30 MB por modelo novo.
 // 1.1.0 mantido.
-CURRENT_PROJECT_VERSION=10113
-MARKETING_VERSION=1.1.0
+// 10114: release v1.1.1 (2026-12-28, decisao do Davi): nome sobe
+// pra 1.1.1 mantendo codigo acima de 10113 (nao volta ao esquema
+// 10101, que ja foi usado). Notas em RELEASE-1.1.1.md.
+CURRENT_PROJECT_VERSION=10114
+MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
 // aplicacao via change-list clr+append com readback no log, seek 0
