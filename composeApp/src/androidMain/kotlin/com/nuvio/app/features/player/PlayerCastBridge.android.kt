@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -204,6 +207,21 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private var dlnaDiscoveryRunning = false
     val isDlnaActive: Boolean get() = dlnaSession != null
 
+    // AirPlay shares the same bridge for the same reason as DLNA.
+    var airPlayDevices by mutableStateOf<List<PlayerAirPlayDevice>>(emptyList())
+        private set
+    var airPlayDiscovering by mutableStateOf(false)
+        private set
+    var airPlayPinVisible by mutableStateOf(false)
+        private set
+    var airPlayPinAgain by mutableStateOf(false)
+        private set
+    private var airPlaySession: PlayerAirPlaySession? = null
+    private var airPlayDevice: PlayerAirPlayDevice? = null
+    private var airPlayLoadedUrl: String? = null
+    private var airPlayDiscovery: PlayerAirPlayDiscovery? = null
+    val isAirPlayActive: Boolean get() = airPlaySession != null
+
     private val castStateListener = CastStateListener { state ->
         castState = state
         if (!isCasting) emitLocal()
@@ -250,6 +268,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             started = true
             emitLocal()
             discoverDlna()
+            discoverAirPlay()
             return
         }
         started = true
@@ -269,6 +288,41 @@ internal class PlayerCastBridge(private val hostContext: Context) {
             ?.let(::onSessionAvailable)
         emitLocal()
         discoverDlna()
+        discoverAirPlay()
+    }
+
+    /** Bonjour discovery for AirPlay receivers, multicast lock held while it runs. */
+    fun discoverAirPlay() {
+        if (airPlayDiscovery != null) return
+        airPlayDiscovering = true
+        val wifi = runCatching {
+            appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        }.getOrNull()
+        val lock = runCatching {
+            wifi?.createMulticastLock("nuvio-airplay-discovery")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+        val discovery = PlayerAirPlayDiscovery(appContext) { device ->
+            mainHandler.post {
+                if (airPlayDevices.none { it.id == device.id }) {
+                    airPlayDevices = airPlayDevices + device
+                    InAppLogger.info("Player/AirPlay", "receiver found count=${airPlayDevices.size}")
+                    if (!isCasting) emitLocal()
+                }
+            }
+        }
+        airPlayDiscovery = discovery
+        discovery.start(durationMs = 8_000L) {
+            runCatching { if (lock?.isHeld == true) lock.release() }
+            mainHandler.post {
+                if (airPlayDiscovery === discovery) {
+                    airPlayDiscovery = null
+                    airPlayDiscovering = false
+                }
+            }
+        }
     }
 
     /** SSDP discovery on a background thread, multicast lock held while it runs. */
@@ -315,6 +369,13 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         }
         started = false
         pickerVisible = false
+        airPlayPinVisible = false
+        airPlayDiscovery?.stop()
+        airPlayDiscovery = null
+        airPlaySession?.stop()
+        airPlaySession = null
+        airPlayDevice = null
+        airPlayLoadedUrl = null
         dlnaSession?.stop()
         dlnaSession = null
         dlnaDevice = null
@@ -365,9 +426,13 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun showDialog() {
         discoverDlna()
-        // With a DLNA TV around (or already playing on one) the picker lists
-        // both kinds of receiver; pure Chromecast keeps the system dialog.
-        if (dlnaDevices.isNotEmpty() || dlnaSession != null) {
+        discoverAirPlay()
+        // With a DLNA/AirPlay TV around (or already playing on one) the
+        // picker lists every kind of receiver; pure Chromecast keeps the
+        // system dialog.
+        if (dlnaDevices.isNotEmpty() || dlnaSession != null ||
+            airPlayDevices.isNotEmpty() || airPlaySession != null
+        ) {
             pickerVisible = true
             return
         }
@@ -444,6 +509,185 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         emitLocal()
     }
 
+    fun chooseAirPlay(device: PlayerAirPlayDevice) {
+        pickerVisible = false
+        val src = source ?: return
+        val blockReason = playerCastBlockReason(src)
+        if (blockReason != null) {
+            // Same limit as Cast/DLNA: the Apple TV fetches the link itself
+            // and cannot send the header this source needs.
+            InAppLogger.warn(
+                "Player/AirPlay",
+                "source not playable on TV reason=$blockReason live=${src.liveStream} " +
+                    "requestHeaders=${InAppLogger.headerKeys(src.requestHeaders)} " +
+                    "url=${InAppLogger.redactUrl(src.url)}",
+            )
+            showMessage(
+                when (blockReason) {
+                    PlayerCastBlockReason.HEADER_REQUIRED -> Res.string.player_cast_header_required
+                    PlayerCastBlockReason.SEPARATE_AUDIO -> Res.string.player_cast_separate_audio
+                    PlayerCastBlockReason.DRM,
+                    PlayerCastBlockReason.UNSUPPORTED_URL -> Res.string.player_cast_stream_unsupported
+                },
+            )
+            return
+        }
+        val mimeType = playbackMediaItemFromUrl(
+            url = src.url,
+            responseHeaders = src.responseHeaders,
+            streamType = src.streamType,
+        ).localConfiguration?.mimeType
+        if (!airPlayFormatSupported(src.url, src.streamType, mimeType)) {
+            // The Apple TV opens the link itself and cannot open MKV/DASH.
+            InAppLogger.warn(
+                "Player/AirPlay",
+                "format not playable on Apple TV streamType=${src.streamType ?: "unknown"} " +
+                    "mime=${mimeType ?: "unknown"} url=${InAppLogger.redactUrl(src.url)}",
+            )
+            showMessage(Res.string.player_airplay_format_unsupported)
+            return
+        }
+        startAirPlaySession(device, src)
+    }
+
+    /** The 4-digit code typed for the TV, or null when pairing was cancelled. */
+    fun submitAirPlayPin(pin: String?) {
+        airPlayPinVisible = false
+        airPlaySession?.submitPin(pin)
+    }
+
+    /** Stop playing on the Apple TV and come back to the phone where it was. */
+    fun disconnectAirPlay() {
+        pickerVisible = false
+        airPlayPinVisible = false
+        val session = airPlaySession ?: return
+        val resumeAt = lastRemotePositionMs
+        val resumePlaying = lastRemotePlaying
+        val ended = lastRemoteEnded
+        session.stop()
+        airPlaySession = null
+        airPlayDevice = null
+        airPlayLoadedUrl = null
+        isCasting = false
+        deviceName = null
+        externalSubtitleDropped = false
+        if (!ended) {
+            if (source?.liveStream == true) {
+                delegate?.play()
+            } else {
+                delegate?.seekTo(resumeAt)
+                if (resumePlaying) delegate?.play()
+            }
+        }
+        emitLocal()
+    }
+
+    private fun startAirPlaySession(device: PlayerAirPlayDevice, src: PlayerCastSource) {
+        airPlaySession?.stop()
+        dlnaSession?.stop()
+        dlnaSession = null
+        dlnaDevice = null
+        dlnaLoadedUrl = null
+        // A Cast session and an AirPlay session never play at the same time.
+        if (session != null) runCatching { castContext?.sessionManager?.endCurrentSession(true) }
+        val startMs = if (src.liveStream) {
+            0L
+        } else {
+            latestLocal.positionMs.takeIf { it > 0L } ?: src.initialPositionMs ?: 0L
+        }
+        pendingStartMs = startMs
+        lastRemotePositionMs = startMs
+        lastRemotePlaying = false
+        lastRemoteEnded = false
+        airPlayDevice = device
+        airPlayLoadedUrl = src.url
+        deviceName = device.name
+        isCasting = true
+        externalSubtitleDropped = src.externalSubtitles.isNotEmpty()
+        delegate?.pause()
+        InAppLogger.info(
+            "Player/AirPlay",
+            "loading on Apple TV live=${src.liveStream} startMs=$startMs " +
+                "streamType=${src.streamType ?: "unknown"} url=${InAppLogger.redactUrl(src.url)}",
+        )
+        val newSession = PlayerAirPlaySession(
+            context = appContext,
+            device = device,
+            url = src.url,
+            startPositionMs = startMs,
+            onStatus = { status -> mainHandler.post { onAirPlayStatus(status) } },
+        )
+        airPlaySession = newSession
+        newSession.start()
+        emitAirPlayRemote()
+    }
+
+    private fun onAirPlayStatus(status: PlayerAirPlayStatus) {
+        if (airPlaySession == null) return
+        when (status.state) {
+            PlayerAirPlayState.PIN -> {
+                airPlayPinAgain = status.pinAgain
+                airPlayPinVisible = true
+                emitAirPlayRemote(status)
+            }
+            PlayerAirPlayState.FAILED -> {
+                airPlayPinVisible = false
+                InAppLogger.warn("Player/AirPlay", "Apple TV playback failed; back on phone")
+                showMessage(Res.string.player_airplay_playback_failed)
+                disconnectAirPlayAfterFailure(status)
+            }
+            PlayerAirPlayState.ENDED -> {
+                airPlayPinVisible = false
+                lastRemotePositionMs = status.positionMs
+                lastRemotePlaying = false
+                lastRemoteEnded = true
+                emitAirPlayRemote(status)
+            }
+            else -> {
+                airPlayPinVisible = false
+                lastRemotePositionMs = status.positionMs
+                lastRemotePlaying = status.state == PlayerAirPlayState.PLAYING
+                lastRemoteEnded = false
+                emitAirPlayRemote(status)
+            }
+        }
+    }
+
+    private fun disconnectAirPlayAfterFailure(status: PlayerAirPlayStatus) {
+        val resumeAt = status.positionMs.takeIf { it > 0L } ?: lastRemotePositionMs
+        airPlaySession = null
+        airPlayDevice = null
+        airPlayLoadedUrl = null
+        isCasting = false
+        deviceName = null
+        externalSubtitleDropped = false
+        if (source?.liveStream == true) {
+            delegate?.play()
+        } else {
+            delegate?.seekTo(resumeAt)
+            delegate?.play()
+        }
+        emitLocal()
+    }
+
+    private fun emitAirPlayRemote(status: PlayerAirPlayStatus? = airPlaySession?.lastStatus) {
+        val current = status ?: return
+        val durationMs = current.durationMs.takeIf { it > 0L } ?: latestLocal.durationMs
+        snapshotSink(
+            latestLocal.copy(
+                isLoading = current.state == PlayerAirPlayState.CONNECTING ||
+                    current.state == PlayerAirPlayState.PIN,
+                isPlaying = current.state == PlayerAirPlayState.PLAYING,
+                isEnded = current.state == PlayerAirPlayState.ENDED,
+                durationMs = durationMs,
+                positionMs = current.positionMs,
+                bufferedPositionMs = current.positionMs,
+                castAvailable = true,
+                castDeviceName = deviceName,
+            ),
+        )
+    }
+
     private fun chooseDlnaWarningOnly(src: PlayerCastSource) {
         val blockReason = playerCastBlockReason(src) ?: return
         if (warnedUrl == src.url) return
@@ -460,6 +704,11 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     private fun startDlnaSession(device: PlayerDlnaDevice, src: PlayerCastSource) {
         dlnaSession?.stop()
+        airPlaySession?.stop()
+        airPlaySession = null
+        airPlayDevice = null
+        airPlayLoadedUrl = null
+        airPlayPinVisible = false
         // A Cast session and a DLNA session never play at the same time.
         if (session != null) runCatching { castContext?.sessionManager?.endCurrentSession(true) }
         val startMs = if (src.liveStream) {
@@ -561,6 +810,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun play(): Boolean {
         if (!isCasting) return false
+        airPlaySession?.let { it.play(); return true }
         dlnaSession?.let { it.play(); return true }
         client?.takeIf { loadedUrl != null }?.play()
         return true
@@ -568,6 +818,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun pause(): Boolean {
         if (!isCasting) return false
+        airPlaySession?.let { it.pause(); return true }
         dlnaSession?.let { it.pause(); return true }
         client?.takeIf { loadedUrl != null }?.pause()
         return true
@@ -578,6 +829,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         // Live TV has no position to seek to on the receiver; swallow the
         // seek instead of moving the paused local player behind the cast.
         if (source?.liveStream == true) return true
+        airPlaySession?.let { it.seekTo(positionMs.coerceAtLeast(0L)); return true }
         dlnaSession?.let { it.seekTo(positionMs.coerceAtLeast(0L)); return true }
         val target = positionMs.coerceAtLeast(0L)
         client?.takeIf { loadedUrl != null }?.seek(
@@ -588,10 +840,12 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun seekBy(offsetMs: Long): Boolean {
         if (!isCasting) return false
-        val current = dlnaSession?.lastStatus?.positionMs
+        val current = airPlaySession?.lastStatus?.positionMs
+            ?: dlnaSession?.lastStatus?.positionMs
             ?: client?.approximateStreamPosition
             ?: lastRemotePositionMs
-        val duration = dlnaSession?.lastStatus?.durationMs?.takeIf { it > 0L }
+        val duration = airPlaySession?.lastStatus?.durationMs?.takeIf { it > 0L }
+            ?: dlnaSession?.lastStatus?.durationMs?.takeIf { it > 0L }
             ?: client?.streamDuration?.takeIf { it > 0L }
             ?: Long.MAX_VALUE
         return seekTo((current + offsetMs).coerceIn(0L, duration))
@@ -600,6 +854,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     fun setSpeed(speed: Float): Boolean {
         if (!isCasting) return false
         if (source?.liveStream == true) return true
+        airPlaySession?.let { it.setSpeed(speed.coerceIn(0.5f, 2f)); return true }
         dlnaSession?.let { it.setSpeed(speed.coerceIn(0.5f, 2f)); return true }
         client?.takeIf { loadedUrl != null }?.setPlaybackRate(speed.toDouble().coerceIn(0.5, 2.0))
         return true
@@ -607,8 +862,13 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun retry(): Boolean {
         if (!isCasting) return false
-        val device = dlnaDevice
         val src = source
+        val airPlay = airPlayDevice
+        if (airPlay != null && src != null) {
+            startAirPlaySession(airPlay, src)
+            return true
+        }
+        val device = dlnaDevice
         if (device != null && src != null) {
             startDlnaSession(device, src)
             return true
@@ -620,6 +880,9 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun remoteVolume(): PlayerAudioLevel? {
         if (!isCasting) return null
+        airPlaySession?.volumeFraction?.let { fraction ->
+            return PlayerAudioLevel(fraction = fraction, isMuted = fraction <= 0.001f)
+        }
         dlnaSession?.volumeFraction?.let { fraction ->
             return PlayerAudioLevel(fraction = fraction, isMuted = fraction <= 0.001f)
         }
@@ -634,6 +897,11 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     fun setRemoteVolume(level: Float): PlayerAudioLevel? {
         if (!isCasting) return null
+        airPlaySession?.let { airPlay ->
+            val target = level.coerceIn(0f, 1f)
+            airPlay.setVolume(target)
+            return PlayerAudioLevel(fraction = target, isMuted = target <= 0.001f)
+        }
         dlnaSession?.let { dlna ->
             val target = level.coerceIn(0f, 1f)
             dlna.setVolume(target)
@@ -650,7 +918,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     private fun onSessionAvailable(newSession: CastSession) {
         // DLNA is playing: a Cast session appearing must not steal the
         // overlay/snapshot from the TV that is actually playing.
-        if (dlnaSession != null) return
+        if (dlnaSession != null || airPlaySession != null) return
         detachClient()
         session = newSession
         deviceName = newSession.castDevice?.friendlyName
@@ -666,7 +934,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
     }
 
     private fun onSessionGone(endedSession: CastSession) {
-        if (dlnaSession != null) return
+        if (dlnaSession != null || airPlaySession != null) return
         if (session != null && session !== endedSession) return
         val wasCasting = isCasting
         val resumeAt = lastRemotePositionMs
@@ -704,6 +972,30 @@ internal class PlayerCastBridge(private val hostContext: Context) {
 
     private fun refreshMode() {
         val src = source
+        val activeAirPlayDevice = airPlayDevice
+        if (activeAirPlayDevice != null && airPlaySession != null) {
+            val mimeType = src?.let {
+                playbackMediaItemFromUrl(
+                    url = it.url,
+                    responseHeaders = it.responseHeaders,
+                    streamType = it.streamType,
+                ).localConfiguration?.mimeType
+            }
+            val playable = src != null && playerCastBlockReason(src) == null &&
+                airPlayFormatSupported(src.url, src.streamType, mimeType)
+            if (!playable) {
+                if (src != null && playerCastBlockReason(src) != null) {
+                    chooseDlnaWarningOnly(src)
+                } else if (src != null && warnedUrl != src.url) {
+                    warnedUrl = src.url
+                    showMessage(Res.string.player_airplay_format_unsupported)
+                }
+                disconnectAirPlay()
+            } else if (src != null && airPlayLoadedUrl != src.url) {
+                startAirPlaySession(activeAirPlayDevice, src)
+            }
+            return
+        }
         val activeDlnaDevice = dlnaDevice
         if (activeDlnaDevice != null && dlnaSession != null) {
             if (src == null || playerCastBlockReason(src) != null) {
@@ -892,6 +1184,7 @@ internal class PlayerCastBridge(private val hostContext: Context) {
         snapshotSink(
             latestLocal.copy(
                 castAvailable = dlnaDevices.isNotEmpty() || dlnaSession != null ||
+                    airPlayDevices.isNotEmpty() || airPlaySession != null ||
                     (castContext != null && (castState != CastState.NO_DEVICES_AVAILABLE || hasCastRoutes())),
                 castDeviceName = deviceName,
             ),
@@ -1025,16 +1318,38 @@ internal fun PlayerCastOverlay(bridge: PlayerCastBridge, modifier: Modifier = Mo
             title = { Text(text = stringResource(Res.string.player_cast)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (bridge.dlnaDevices.isEmpty()) {
+                    if (bridge.dlnaDevices.isEmpty() && bridge.airPlayDevices.isEmpty()) {
                         Text(
                             text = stringResource(
-                                if (bridge.dlnaDiscovering) {
+                                if (bridge.dlnaDiscovering || bridge.airPlayDiscovering) {
                                     Res.string.player_dlna_searching
                                 } else {
                                     Res.string.player_dlna_none_found
                                 },
                             ),
                         )
+                    }
+                    bridge.airPlayDevices.forEach { device ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { bridge.chooseAirPlay(device) }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                            )
+                            Column {
+                                Text(text = device.name)
+                                Text(
+                                    text = stringResource(Res.string.player_airplay_tv),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
                     }
                     bridge.dlnaDevices.forEach { device ->
                         Row(
@@ -1077,11 +1392,59 @@ internal fun PlayerCastOverlay(bridge: PlayerCastBridge, modifier: Modifier = Mo
                             Text(text = stringResource(Res.string.player_dlna_disconnect))
                         }
                     }
+                    if (bridge.isAirPlayActive) {
+                        TextButton(onClick = { bridge.disconnectAirPlay() }) {
+                            Text(text = stringResource(Res.string.player_dlna_disconnect))
+                        }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { bridge.dismissPicker() }) {
                     Text(text = stringResource(Res.string.player_dlna_close))
+                }
+            },
+        )
+    }
+    if (bridge.airPlayPinVisible) {
+        var pin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { bridge.submitAirPlayPin(null) },
+            title = { Text(text = stringResource(Res.string.player_airplay_pin_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (bridge.airPlayPinAgain) {
+                                Res.string.player_airplay_pin_wrong
+                            } else {
+                                Res.string.player_airplay_pin_text
+                            },
+                            bridge.deviceName.orEmpty(),
+                        ),
+                    )
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { value ->
+                            pin = value.filter { it.isDigit() }.take(4)
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        label = { Text(text = stringResource(Res.string.player_airplay_pin_label)) },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { bridge.submitAirPlayPin(pin) },
+                    enabled = pin.length == 4,
+                ) {
+                    Text(text = stringResource(Res.string.player_airplay_pin_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bridge.submitAirPlayPin(null) }) {
+                    Text(text = stringResource(Res.string.player_airplay_pin_cancel))
                 }
             },
         )

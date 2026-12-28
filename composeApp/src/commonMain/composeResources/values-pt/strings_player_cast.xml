@@ -15,4 +15,13 @@
     <string name="player_dlna_close">Fechar</string>
     <string name="player_dlna_playback_failed">A TV não conseguiu reproduzir este stream. A reprodução continua neste dispositivo.</string>
     <string name="player_cast_chromecast">Chromecast</string>
+    <string name="player_airplay_tv">Apple TV (AirPlay)</string>
+    <string name="player_airplay_format_unsupported">Esta fonte não toca na Apple TV — o AirPlay só abre links MP4 e HLS. A reprodução continua neste dispositivo — tente outra fonte para transmitir.</string>
+    <string name="player_airplay_playback_failed">A Apple TV não conseguiu reproduzir este stream. A reprodução continua neste dispositivo.</string>
+    <string name="player_airplay_pin_title">Emparelhar com a Apple TV</string>
+    <string name="player_airplay_pin_text">Escreva o código de 4 dígitos mostrado em %1$s para emparelhar. Só é preciso na primeira vez.</string>
+    <string name="player_airplay_pin_wrong">Esse código não correspondeu. Escreva o novo código de 4 dígitos mostrado em %1$s.</string>
+    <string name="player_airplay_pin_label">Código</string>
+    <string name="player_airplay_pin_confirm">Emparelhar</string>
+    <string name="player_airplay_pin_cancel">Cancelar</string>
 </resources>

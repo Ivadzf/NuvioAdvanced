@@ -11,4 +11,13 @@
     <string name="player_dlna_close">Close</string>
     <string name="player_dlna_playback_failed">The TV couldn\'t play this stream. Playback continues on this device.</string>
     <string name="player_cast_chromecast">Chromecast</string>
+    <string name="player_airplay_tv">Apple TV (AirPlay)</string>
+    <string name="player_airplay_format_unsupported">This source can\'t play on the Apple TV — AirPlay only opens MP4 and HLS links. Playback continues on this device — try another source to cast.</string>
+    <string name="player_airplay_playback_failed">The Apple TV couldn\'t play this stream. Playback continues on this device.</string>
+    <string name="player_airplay_pin_title">Pair with Apple TV</string>
+    <string name="player_airplay_pin_text">Type the 4-digit code shown on %1$s to pair. This is only needed the first time.</string>
+    <string name="player_airplay_pin_wrong">That code didn\'t match. Type the new 4-digit code shown on %1$s.</string>
+    <string name="player_airplay_pin_label">Code</string>
+    <string name="player_airplay_pin_confirm">Pair</string>
+    <string name="player_airplay_pin_cancel">Cancel</string>
 </resources>

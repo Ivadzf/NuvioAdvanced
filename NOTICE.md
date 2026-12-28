@@ -43,3 +43,18 @@ quietvoid (https://github.com/quietvoid/dovi_tool), sob a **MIT
 License** (Copyright (c) quietvoid). Os vetores de teste em
 `PlayerDv81Test.kt` são RPUs dos arquivos de teste do dovi_tool, com o
 resultado esperado da conversão mode 2 dele, sob a mesma licença MIT.
+
+## AirPlay (transmitir para Apple TV)
+
+O suporte a AirPlay de vídeo adicionado em dezembro de 2026 é adaptado
+do suporte a AirPlay do **MKCinema**, de Dee Lavish
+(https://github.com/itbelikethatbruh/MKCinema), projeto sob a
+**GNU General Public License v3** com termos adicionais da seção 7.
+Este app é baseado em parte nesse trabalho: o pareamento HomeKit
+(pair-setup SRP-6a/Ed25519, pair-verify X25519, canal ChaCha20-Poly1305)
+e a sessão RTSP/HTTP seguem o desenho do `AirPlay.java` original,
+reescritos em Kotlin para o player do Advanced (modificado em dezembro
+de 2026). O nome e o logo do MKCinema não são usados aqui.
+
+Os passos do protocolo seguem o **pyatv**, de postlund
+(https://github.com/postlund/pyatv), sob a **MIT License**.
