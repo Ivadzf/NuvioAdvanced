@@ -50,6 +50,7 @@ internal fun PickedForYouRowSection(
     modifier: Modifier = Modifier,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onPosterFocused: ((MetaPreview) -> Unit)? = null,
     onFeedback: (MetaPreview, Boolean) -> Unit,
 ) {
     if (picks.isEmpty()) return
@@ -86,6 +87,7 @@ internal fun PickedForYouRowSection(
                     pick = pick,
                     onPosterClick = onPosterClick,
                     onPosterLongClick = onPosterLongClick,
+                    onPosterFocused = onPosterFocused,
                     onFeedback = onFeedback,
                 )
             }
@@ -98,6 +100,7 @@ private fun PickedForYouCard(
     pick: PickedForYouItem,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
+    onPosterFocused: ((MetaPreview) -> Unit)? = null,
     onFeedback: (MetaPreview, Boolean) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -108,6 +111,7 @@ private fun PickedForYouCard(
             item = item,
             onClick = onPosterClick?.let { click -> { click(item) } },
             onLongClick = onPosterLongClick?.let { click -> { click(item) } },
+            onFocused = onPosterFocused?.let { focused -> { focused(item) } },
         )
         Text(
             text = when (val reason = pick.reason) {

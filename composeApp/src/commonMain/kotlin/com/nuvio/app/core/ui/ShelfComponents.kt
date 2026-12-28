@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,13 @@ fun <T> NuvioShelfSection(
     itemContent: @Composable (T) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    // TV: janela de cache menor; compor meia fileira fora da tela
+    // custa decode e draw numa GPU fraca.
+    val shelfCacheWindow = if (rememberIsTvFormFactor()) {
+        androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(aheadFraction = 0.25f, behindFraction = 0f)
+    } else {
+        ShelfRowCacheWindow
+    }
     ScreenActivityEffect(state) { active ->
         if (!active) state.stopScroll()
     }
@@ -98,7 +106,7 @@ fun <T> NuvioShelfSection(
             state = state,
             contentPadding = rowContentPadding.withVerticalBar(),
             horizontalArrangement = Arrangement.spacedBy(itemSpacing),
-            cacheWindow = ShelfRowCacheWindow,
+            cacheWindow = shelfCacheWindow,
         ) {
             if (key != null) {
                 items(
@@ -139,6 +147,10 @@ fun NuvioPosterCard(
     isInLibrary: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    // TV: avisa quando o card ganha foco D-pad (hero segue o foco) e
+    // marca o card que recebe o foco inicial da Home.
+    onFocused: (() -> Unit)? = null,
+    tvInitialFocusEnabled: Boolean = false,
     previewOverlay: (@Composable BoxScope.() -> Unit)? = null,
     episodeBadgeText: String? = null,
 ) {
@@ -165,6 +177,14 @@ fun NuvioPosterCard(
                 .nuvioCardDepth(
                     shape = cardShape,
                     surface = NuvioCardDepthSurface.Posters,
+                )
+                .tvInitialFocus(enabled = tvInitialFocusEnabled)
+                .then(
+                    if (onFocused != null) {
+                        Modifier.onFocusChanged { if (it.isFocused) onFocused() }
+                    } else {
+                        Modifier
+                    },
                 )
                 .posterCardClickable(
                     onClick = onClick,

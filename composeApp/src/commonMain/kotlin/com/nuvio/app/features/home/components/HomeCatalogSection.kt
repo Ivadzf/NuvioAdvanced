@@ -28,6 +28,8 @@ fun HomeCatalogRowSection(
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onPosterFocused: ((MetaPreview) -> Unit)? = null,
+    tvInitialFocusFirstItem: Boolean = false,
 ) {
     if (sectionPadding != null) {
         HomeCatalogRowSectionContent(
@@ -40,6 +42,8 @@ fun HomeCatalogRowSection(
             onViewAllClick = onViewAllClick,
             onPosterClick = onPosterClick,
             onPosterLongClick = onPosterLongClick,
+            onPosterFocused = onPosterFocused,
+            tvInitialFocusFirstItem = tvInitialFocusFirstItem,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -53,6 +57,8 @@ fun HomeCatalogRowSection(
                 onViewAllClick = onViewAllClick,
                 onPosterClick = onPosterClick,
                 onPosterLongClick = onPosterLongClick,
+                onPosterFocused = onPosterFocused,
+                tvInitialFocusFirstItem = tvInitialFocusFirstItem,
             )
         }
     }
@@ -69,6 +75,8 @@ private fun HomeCatalogRowSectionContent(
     onViewAllClick: (() -> Unit)?,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
+    onPosterFocused: ((MetaPreview) -> Unit)? = null,
+    tvInitialFocusFirstItem: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val rowState = rememberLazyListState()
@@ -92,6 +100,8 @@ private fun HomeCatalogRowSectionContent(
         state = rowState,
     ) { item ->
         HomePosterCard(
+            onFocused = onPosterFocused?.let { focused -> { focused(item) } },
+            tvInitialFocusEnabled = tvInitialFocusFirstItem && item === entries.firstOrNull(),
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
             isWatched = WatchingState.isPosterWatched(

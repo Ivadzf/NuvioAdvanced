@@ -114,10 +114,13 @@ internal fun AppBackgroundHost(content: @Composable () -> Unit) {
         AppBackgroundRepository.config
     }.collectAsStateWithLifecycle()
     val suspendCount by AppBackgroundRepository.suspended.collectAsStateWithLifecycle()
-    val model = remember(config.glassEnabled, config.source, config.url, config.localFile) {
-        if (config.glassEnabled) config.imageModel() else null
+    // TV: sem imagem de fundo em tela cheia, blur de vidro nem sombra
+    // de texto; tema solido e muito mais barato na GPU da TV.
+    val isTv = com.nuvio.app.core.ui.rememberIsTvFormFactor()
+    val model = remember(config.glassEnabled, config.source, config.url, config.localFile, isTv) {
+        if (config.glassEnabled && !isTv) config.imageModel() else null
     }
-    val glassStyle = if (config.glassEnabled) config.glassPreset.style() else null
+    val glassStyle = if (config.glassEnabled && !isTv) config.glassPreset.style() else null
     val glassUiActive = config.glassEnabled && model != null
     LaunchedEffect(glassUiActive) {
         com.nuvio.app.features.settings.ThemeSettingsRepository.onGlassUiActiveChanged(glassUiActive)

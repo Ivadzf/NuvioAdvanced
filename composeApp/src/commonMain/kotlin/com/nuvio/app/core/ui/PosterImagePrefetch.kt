@@ -56,8 +56,11 @@ internal fun PosterRowImagePrefetchEffect(
     val platformContext = LocalPlatformContext.current
     val density = LocalDensity.current
     val basePosterWidthDp = rememberPosterCardStyleUiState().widthDp
+    // TV: prefetch curto; decode adiantado de 6 posters por fileira
+    // compete com o decode do que esta na tela.
+    val prefetchAheadCount = if (rememberIsTvFormFactor()) 2 else ShelfImagePrefetchAheadCount
 
-    LaunchedEffect(state, platformContext, density, basePosterWidthDp, targets) {
+    LaunchedEffect(state, platformContext, density, basePosterWidthDp, targets, prefetchAheadCount) {
         val imageLoader = SingletonImageLoader.get(platformContext)
         val enqueued = HashSet<Int>()
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
@@ -66,7 +69,7 @@ internal fun PosterRowImagePrefetchEffect(
             .collect { lastVisible ->
                 val items = targets
                 val from = lastVisible + 1 + ShelfImagePrefetchSkipCount
-                val to = min(items.lastIndex, lastVisible + ShelfImagePrefetchSkipCount + ShelfImagePrefetchAheadCount)
+                val to = min(items.lastIndex, lastVisible + ShelfImagePrefetchSkipCount + prefetchAheadCount)
                 for (index in from..to) {
                     if (!enqueued.add(index)) continue
                     val target = items[index] ?: continue

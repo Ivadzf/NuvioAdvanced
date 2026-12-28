@@ -103,6 +103,7 @@ import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.core.ui.centeredVerticalBarPadding
 import com.nuvio.app.core.ui.withVerticalBar
+import com.nuvio.app.core.ui.rememberIsTvFormFactor
 import com.nuvio.app.core.ui.tvFocusRing
 import com.nuvio.app.core.ui.tvInitialFocus
 import com.nuvio.app.features.home.stableKey
@@ -204,6 +205,123 @@ internal data class HomeHeroLayout(
     val logoWidthFraction: Float,
 )
 
+/**
+ * Hero de TV: um titulo so (o focado na fileira), info no topo e
+ * fileiras visiveis embaixo. Sem pager, trailer, parallax, escala,
+ * prefetch de vizinhos nem fetch de detalhes: numa TV fraca o hero
+ * mobile (3 camadas full-screen + video + auto-scroll) trava a Home.
+ * A arte e pedida capada em 1280px de largura, nao no tamanho da tela.
+ * O hero e focavel (cima a partir da fileira, OK abre), mas o foco
+ * inicial fica na primeira fileira.
+ */
+@Composable
+private fun TvHomeHeroSection(
+    item: MetaPreview,
+    modifier: Modifier = Modifier,
+    viewportHeight: Dp? = null,
+    showImdbRating: Boolean = true,
+    showMdbListRatings: Boolean = false,
+    ratingOrder: List<String> = emptyList(),
+    onItemClick: ((MetaPreview) -> Unit)? = null,
+    onArtworkSettled: (() -> Unit)? = null,
+) {
+    val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val baseLayout = homeHeroLayout(
+            maxWidthDp = maxWidth.value,
+            viewportHeightDp = viewportHeight?.value,
+        )
+        // ~metade da tela: sobra fileira visivel embaixo p/ o D-pad.
+        val heroHeight = viewportHeight?.let { minOf(baseLayout.heroHeight, it * 0.52f) }
+            ?: baseLayout.heroHeight
+        val layout = baseLayout.copy(heroHeight = heroHeight, isTablet = true)
+        val artworkUrl = heroArtworkUrl(item, HomeHeroArtworkSource.BACKDROP)
+        val platformContext = LocalPlatformContext.current
+        val artworkModel = remember(artworkUrl, platformContext) {
+            artworkUrl?.let { url ->
+                ImageRequest.Builder(platformContext)
+                    .data(url)
+                    .size(coil3.size.Size(1280, 720))
+                    .build()
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(heroHeight)
+                .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
+        ) {
+            if (artworkModel != null) {
+                AsyncImage(
+                    model = artworkModel,
+                    contentDescription = item.name,
+                    modifier = Modifier.fillMaxSize(),
+                    alignment = Alignment.TopCenter,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { currentOnArtworkSettled?.invoke() },
+                    onError = { currentOnArtworkSettled?.invoke() },
+                )
+            } else {
+                LaunchedEffect(item.type, item.id) { currentOnArtworkSettled?.invoke() }
+            }
+            val themeBackground = MaterialTheme.colorScheme.background
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    themeBackground.copy(alpha = 0.05f),
+                                    themeBackground.copy(alpha = 0.35f),
+                                    themeBackground.copy(alpha = 0.92f),
+                                ),
+                            ),
+                        )
+                    },
+            )
+            // Alvo de foco/clique do hero inteiro, sem foco inicial.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .tvFocusRing(
+                        shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+                        focusedScale = 1f,
+                    )
+                    .clickable(enabled = onItemClick != null) {
+                        onItemClick?.invoke(item)
+                    },
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(
+                        PaddingValues(horizontal = layout.contentHorizontalPadding).withVerticalBar(),
+                    )
+                    .padding(vertical = layout.contentVerticalPadding),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(layout.contentWidthFraction)
+                        .widthIn(max = layout.contentMaxWidth),
+                ) {
+                    key(item.stableKey()) {
+                        HeroContentBlock(
+                            item = item,
+                            layout = layout,
+                            showImdbRating = showImdbRating,
+                            showMdbListRatings = showMdbListRatings,
+                            ratingOrder = ratingOrder,
+                            lightweight = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun HomeHeroSection(
     items: List<MetaPreview>,
@@ -222,8 +340,23 @@ internal fun HomeHeroSection(
     onItemClick: ((MetaPreview) -> Unit)? = null,
     onActiveArtworkChange: ((String?) -> Unit)? = null,
     onArtworkSettled: (() -> Unit)? = null,
+    // TV: titulo focado na fileira; o hero mostra ele (debounce na Home).
+    tvFocusedItem: MetaPreview? = null,
 ) {
     if (items.isEmpty()) return
+    if (rememberIsTvFormFactor()) {
+        TvHomeHeroSection(
+            item = tvFocusedItem ?: items.first(),
+            modifier = modifier,
+            viewportHeight = viewportHeight,
+            showImdbRating = showImdbRating,
+            showMdbListRatings = showMdbListRatings,
+            ratingOrder = ratingOrder,
+            onItemClick = onItemClick,
+            onArtworkSettled = onArtworkSettled,
+        )
+        return
+    }
     val currentOnArtworkSettled by rememberUpdatedState(onArtworkSettled)
 
     val pagerState = key(items.size) {
@@ -817,7 +950,7 @@ internal fun HomeHeroReservedSpace(
             viewportHeightDp = viewportHeight?.value,
             mobileBelowSectionHeightHintDp = mobileBelowSectionHeightHint?.value,
         )
-        val heroHeight = if (isCardStyle) {
+        val fullHeroHeight = if (isCardStyle) {
             cardHeroHeight(
                 maxWidth = maxWidth,
                 viewportHeight = viewportHeight,
@@ -825,6 +958,12 @@ internal fun HomeHeroReservedSpace(
             )
         } else {
             baseLayout.heroHeight
+        }
+        // TV: reserva a mesma altura do hero TV p/ nao pular o layout.
+        val heroHeight = if (rememberIsTvFormFactor() && viewportHeight != null) {
+            minOf(fullHeroHeight, viewportHeight * 0.52f)
+        } else {
+            fullHeroHeight
         }
 
         Spacer(
@@ -842,6 +981,8 @@ private fun HeroContentBlock(
     showImdbRating: Boolean,
     showMdbListRatings: Boolean,
     ratingOrder: List<String>,
+    // TV: sem animateContentSize nem fetch de detalhes por titulo focado.
+    lightweight: Boolean = false,
 ) {
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
@@ -851,7 +992,7 @@ private fun HeroContentBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .then(if (lightweight) Modifier else Modifier.animateContentSize()),
         horizontalAlignment = if (layout.isTablet) Alignment.Start else Alignment.CenterHorizontally,
     ) {
         if (logoUrl != null && !logoLoadError) {
@@ -885,8 +1026,8 @@ private fun HeroContentBlock(
         val detailsState = remember(item.type, item.id) {
             mutableStateOf(MetaDetailsRepository.peek(item.type, item.id))
         }
-        LaunchedEffect(item.type, item.id) {
-            if (detailsState.value == null) {
+        LaunchedEffect(item.type, item.id, lightweight) {
+            if (!lightweight && detailsState.value == null) {
                 detailsState.value = runCatching {
                     MetaDetailsRepository.fetch(item.type, item.id)
                 }.getOrNull()

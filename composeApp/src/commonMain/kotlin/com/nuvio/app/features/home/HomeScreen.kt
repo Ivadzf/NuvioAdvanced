@@ -34,6 +34,7 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.core.ui.rememberIsTvFormFactor
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberHeroStretchState
@@ -214,6 +215,21 @@ fun HomeScreen(
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val homeListState = rememberLazyListState()
+    // TV: hero segue o poster focado na fileira, com debounce p/ nao
+    // trocar a arte a cada tecla segurada do D-pad.
+    val isTv = rememberIsTvFormFactor()
+    var tvFocusedItem by remember { mutableStateOf<MetaPreview?>(null) }
+    var tvHeroItem by remember { mutableStateOf<MetaPreview?>(null) }
+    LaunchedEffect(tvFocusedItem, isTv) {
+        if (!isTv) return@LaunchedEffect
+        delay(250L)
+        tvHeroItem = tvFocusedItem
+    }
+    val onTvPosterFocused: ((MetaPreview) -> Unit)? = if (isTv) {
+        { item -> tvFocusedItem = item }
+    } else {
+        null
+    }
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
     ScreenActivityEffect(homeListState, continueWatchingListState, upcomingListState) { active ->
@@ -1195,6 +1211,17 @@ fun HomeScreen(
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
     }
+    // TV: foco inicial no primeiro poster da primeira fileira de
+    // catalogo (nao no hero, que ocupava a tela e prendia o D-pad).
+    val tvInitialFocusSectionKey = remember(isTv, enabledHomeItems, sectionsMap) {
+        if (!isTv) {
+            null
+        } else {
+            enabledHomeItems.firstOrNull { item ->
+                !item.isCollection && sectionsMap[item.key]?.items?.isNotEmpty() == true
+            }?.key
+        }
+    }
     val resolvedBadgeInputs = remember(activeProfileId, effectiveWatchProgressSource) {
         mutableStateOf<Triple<WatchedUiState, List<WatchProgressEntry>, String>?>(null)
     }
@@ -1293,7 +1320,7 @@ fun HomeScreen(
         }
 
         val heroStretchState = rememberHeroStretchState(homeListState)
-        val heroStretchModifier = if (showHeroSlot) {
+        val heroStretchModifier = if (showHeroSlot && !isTv) {
             Modifier.nestedScroll(heroStretchState.nestedScrollConnection)
         } else {
             Modifier
@@ -1318,7 +1345,7 @@ fun HomeScreen(
                         Crossfade(
                             targetState = showHeroSkeleton,
                             modifier = Modifier.nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
-                            animationSpec = tween(320),
+                            animationSpec = tween(if (isTv) 0 else 320),
                             label = "HomeHeroLoading",
                         ) { isLoading ->
                             when {
@@ -1341,7 +1368,7 @@ fun HomeScreen(
                                     // turns false whenever a screen (like Details) is pushed on top of it, which
                                     // is also exactly when hero trailer playback must stop, not just pause.
                                     trailerPlaybackEnabled = homeSettingsUiState.heroTrailerPlaybackEnabled &&
-                                        animateCollectionGifs,
+                                        animateCollectionGifs && !isTv,
                                     trailerStartDelaySeconds = homeSettingsUiState.heroTrailerStartDelaySeconds,
                                     trailerStartUnmuted = homeSettingsUiState.heroTrailerStartUnmuted,
                                     showImdbRating = homeHeroState.showImdbRating,
@@ -1350,6 +1377,7 @@ fun HomeScreen(
                                     onItemClick = onPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
                                     onArtworkSettled = { heroArtworkSettled = true },
+                                    tvFocusedItem = tvHeroItem,
                                 )
 
                                 else -> HomeHeroReservedSpace(
@@ -1532,6 +1560,7 @@ fun HomeScreen(
                                                 modifier = Modifier.padding(bottom = 12.dp),
                                                 onPosterClick = onPosterClick,
                                                 onPosterLongClick = onPosterLongClick,
+                                                onPosterFocused = onTvPosterFocused,
                                                 onFeedback = { item, liked ->
                                                     DiscoveryPreferencesRepository.setFeedback(item, liked)
                                                 },
@@ -1569,6 +1598,7 @@ fun HomeScreen(
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                     onPosterClick = onPosterClick,
                                     onPosterLongClick = onPosterLongClick,
+                                    onPosterFocused = onTvPosterFocused,
                                 )
                             }
                                     }
@@ -1607,6 +1637,8 @@ fun HomeScreen(
                                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                             onPosterClick = onPosterClick,
                                             onPosterLongClick = onPosterLongClick,
+                                            onPosterFocused = onTvPosterFocused,
+                                            tvInitialFocusFirstItem = section.key == tvInitialFocusSectionKey,
                                         )
                                     }
                                 }

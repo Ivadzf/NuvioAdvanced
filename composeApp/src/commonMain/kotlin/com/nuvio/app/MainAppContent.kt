@@ -60,6 +60,7 @@ import com.nuvio.app.features.simkl.activeRewatchSessionId
 import com.nuvio.app.features.simkl.mediaReference
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.rememberIsTvFormFactor
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.usenet.UsenetRepository
@@ -1943,7 +1944,7 @@ internal fun MainAppContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (selectedPosterActionTarget != null || selectedContinueWatchingZoomAnchor != null) {
+                        if (!rememberIsTvFormFactor() && (selectedPosterActionTarget != null || selectedContinueWatchingZoomAnchor != null)) {
                             Modifier.nuvioBackdropSource(posterOverlayBackdrop)
                         } else {
                             Modifier
@@ -1966,7 +1967,8 @@ internal fun MainAppContent(
                     backStack = navBackStack,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (settingsRouteBarVisible) Modifier.nuvioBackdropSource(settingsRouteBarBackdrop) else Modifier)
+                        // TV: sem captura de backdrop da tela inteira p/ vidro.
+                        .then(if (settingsRouteBarVisible && !rememberIsTvFormFactor()) Modifier.nuvioBackdropSource(settingsRouteBarBackdrop) else Modifier)
                         .padding(if (drawsUnderVerticalBar) PaddingValues() else verticalBarPadding),
                     onBack = { navController.popBackStack() },
                     entryDecorators = listOf(

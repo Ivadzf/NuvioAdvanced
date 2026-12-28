@@ -75,21 +75,30 @@ internal fun Modifier.posterCardClickable(
     val graphicsContext = LocalGraphicsContext.current
     val source = remember(graphicsContext, zoomImageUrl) { PosterLiftSource(graphicsContext) }
     val onPosterClickAnchor = LocalPosterClickAnchor.current
-    val posterModifier = Modifier
-        .drawWithContent {
-            source.layer.record { this@drawWithContent.drawContent() }
-            if (!source.isLifted) drawLayer(source.layer)
-        }
-        .onGloballyPositioned { coordinates ->
-            val position = coordinates.positionInRoot()
-            source.bounds = Rect(
-                left = position.x,
-                top = position.y,
-                right = position.x + coordinates.size.width,
-                bottom = position.y + coordinates.size.height,
-            )
-        }
-        .then(this)
+    // TV: sem lift de toque. Gravar cada poster numa GraphicsLayer a
+    // cada draw (record + drawLayer) e o custo que mais pesa numa GPU
+    // de TV fraca com varias fileiras na tela; o clique D-pad nao usa
+    // a ancora de zoom, entao o poster desenha direto.
+    val isTv = rememberIsTvFormFactor()
+    val posterModifier = if (isTv) {
+        this
+    } else {
+        Modifier
+            .drawWithContent {
+                source.layer.record { this@drawWithContent.drawContent() }
+                if (!source.isLifted) drawLayer(source.layer)
+            }
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInRoot()
+                source.bounds = Rect(
+                    left = position.x,
+                    top = position.y,
+                    right = position.x + coordinates.size.width,
+                    bottom = position.y + coordinates.size.height,
+                )
+            }
+            .then(this)
+    }
     if (onClick == null && onLongClick == null) return posterModifier
     return posterModifier
         // TV: anel de foco visivel + segurar OK/Menu abre o mesmo menu

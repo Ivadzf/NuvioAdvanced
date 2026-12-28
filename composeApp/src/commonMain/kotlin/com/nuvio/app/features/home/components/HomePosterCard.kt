@@ -32,6 +32,8 @@ fun HomePosterCard(
     isInLibrary: Boolean? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onFocused: (() -> Unit)? = null,
+    tvInitialFocusEnabled: Boolean = false,
     showLandscapeOverlay: Boolean = true,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
@@ -76,6 +78,8 @@ fun HomePosterCard(
         isInLibrary = isInLibrary ?: LocalLibraryMembershipLookup.current.contains(item.id, item.type),
         onClick = onClick,
         onLongClick = onLongClick,
+        onFocused = onFocused,
+        tvInitialFocusEnabled = tvInitialFocusEnabled,
         previewOverlay = {
             CardTrailerPreviewOverlay(
                 controller = cardPreview,

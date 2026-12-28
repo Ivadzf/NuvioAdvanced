@@ -89,9 +89,13 @@ fun Modifier.tvInitialFocus(enabled: Boolean = true): Modifier {
     val requester = remember { FocusRequester() }
     LaunchedEffect(enabled, isTv) {
         if (enabled && isTv) {
-            // Pode falhar se o no ainda nao entrou na arvore de foco;
-            // o proximo D-pad cai no primeiro focavel, sem crash.
-            runCatching { requester.requestFocus() }
+            // A fileira pode compor depois do hero (dados chegando):
+            // tenta de novo por ~1s em vez de desistir na primeira.
+            repeat(5) {
+                val ok = runCatching { requester.requestFocus() }.getOrDefault(false)
+                if (ok) return@LaunchedEffect
+                delay(200L)
+            }
         }
     }
     if (!isTv) return this

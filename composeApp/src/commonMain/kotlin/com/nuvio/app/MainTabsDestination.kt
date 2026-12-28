@@ -33,6 +33,26 @@ import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.LocalNuvioTabletNavLayout
 import com.nuvio.app.core.ui.floatingNavigationBarPadding
+import com.nuvio.app.core.ui.rememberIsTvFormFactor
+import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.LocalVerticalBarPadding
+import com.nuvio.app.core.ui.nuvio
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import com.nuvio.app.features.settings.NavBarPosition
 import com.nuvio.app.core.ui.rememberNuvioNavBarScrollState
 import com.nuvio.app.features.profiles.NuvioProfile
@@ -107,7 +127,12 @@ internal fun MainTabsDestination(
         }
         val floatingBarOnTop = navBarStyleSetting != NavBarStyle.CLASSIC && navBarPosition == NavBarPosition.TOP
         // The backdrop source is only consumed by the custom floating bar, not native or CLASSIC navigation.
-        val floatingBarVisible = tabsRouteActive && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC
+        // TV: nada de barra flutuante de vidro. Ela capturava a tela
+        // inteira num backdrop a cada frame (blur/refracao), o que
+        // numa TV fraca trava a Home; no lugar entra a sidebar solida.
+        val isTv = rememberIsTvFormFactor()
+        val floatingBarVisible = tabsRouteActive && !useNativeBottomTabs &&
+            navBarStyleSetting != NavBarStyle.CLASSIC && !isTv
         val navBarBackdrop = if (floatingBarVisible) rememberNuvioBackdrop() else null
         val floatingNavigationItems = mainFloatingNavigationItems(
             highlightedTab = highlightedTab,
@@ -127,7 +152,7 @@ internal fun MainTabsDestination(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0),
             bottomBar = {
-                if (tabsRouteActive && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting == NavBarStyle.CLASSIC) {
+                if (tabsRouteActive && !isTv && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting == NavBarStyle.CLASSIC) {
                     MainClassicNavigationBar(
                         highlightedTab = highlightedTab,
                         showLiveTv = showLiveTvInNavigation,
@@ -150,6 +175,11 @@ internal fun MainTabsDestination(
                     },
                     LocalNuvioNavBarScrollState provides navBarScrollState,
                     LocalNuvioTabletNavLayout provides isTabletLayout,
+                    LocalVerticalBarPadding provides if (isTv && tabsRouteActive) {
+                        PaddingValues(start = TvSidebarWidth)
+                    } else {
+                        LocalVerticalBarPadding.current
+                    },
                 ) {
                     AppTabHost(
                         selectedTab = selectedTab,
@@ -173,7 +203,17 @@ internal fun MainTabsDestination(
                 // CLASSIC keeps the previous per-form-factor chrome: a top rail on
                 // tablet/landscape and the solid bottom bar on phones. Every other
                 // style now uses the floating pill at the bottom on all sizes.
-                if (isTabletLayout && !useNativeBottomTabs && navBarStyleSetting == NavBarStyle.CLASSIC) {
+                if (isTv && tabsRouteActive) {
+                    TvSidebar(
+                        highlightedTab = highlightedTab,
+                        showLiveTv = showLiveTvInNavigation,
+                        hiddenTabs = hiddenTabs,
+                        onTabSelected = onTabSelected,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                }
+
+                if (!isTv && isTabletLayout && !useNativeBottomTabs && navBarStyleSetting == NavBarStyle.CLASSIC) {
                     TabletFloatingTopBar(
                         selectedTab = highlightedTab,
                         showLiveTv = showLiveTvInNavigation,
@@ -391,6 +431,19 @@ internal fun BoxScope.SettingsRouteNavigationBar(
     val density = LocalDensity.current
     val highlightedTab = AppScreenTab.Settings
 
+    // TV: mesma sidebar solida das abas, sem barra de vidro.
+    if (rememberIsTvFormFactor()) {
+        SideEffect { onBottomOverlayChanged(0.dp) }
+        TvSidebar(
+            highlightedTab = highlightedTab,
+            showLiveTv = showLiveTv,
+            hiddenTabs = hiddenTabs,
+            onTabSelected = onTabSelected,
+            modifier = Modifier.align(Alignment.CenterStart),
+        )
+        return
+    }
+
     when {
         style == NavBarStyle.CLASSIC && isTabletLayout -> {
             SideEffect { onBottomOverlayChanged(0.dp) }
@@ -455,6 +508,102 @@ internal fun BoxScope.SettingsRouteNavigationBar(
                 liquidGlassBarEffects = liquidGlassBarEffects,
                 liquidGlassSelectionEffects = liquidGlassSelectionEffects,
                 defaultIconColorOverride = defaultIconColorOverride,
+            )
+        }
+    }
+}
+
+private val TvSidebarWidth = 76.dp
+
+/**
+ * Sidebar de TV: coluna solida de icones a esquerda, alcancavel com
+ * esquerda a partir da primeira fileira/hero. Sem vidro, blur ou
+ * captura de backdrop.
+ */
+@Composable
+private fun TvSidebar(
+    highlightedTab: AppScreenTab,
+    showLiveTv: Boolean,
+    hiddenTabs: Set<AppScreenTab>,
+    onTabSelected: (AppScreenTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(TvSidebarWidth)
+            .background(tokens.colors.background.copy(alpha = 0.92f))
+            .padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (AppScreenTab.Home !in hiddenTabs) TvSidebarItem(
+            selected = highlightedTab == AppScreenTab.Home,
+            label = stringResource(Res.string.compose_nav_home),
+            icon = Icons.Filled.Home,
+            onClick = { onTabSelected(AppScreenTab.Home) },
+        )
+        if (AppScreenTab.Search !in hiddenTabs) TvSidebarItem(
+            selected = highlightedTab == AppScreenTab.Search,
+            label = stringResource(Res.string.compose_nav_search),
+            drawable = Res.drawable.sidebar_search,
+            onClick = { onTabSelected(AppScreenTab.Search) },
+        )
+        if (AppScreenTab.Library !in hiddenTabs) TvSidebarItem(
+            selected = highlightedTab == AppScreenTab.Library,
+            label = stringResource(Res.string.compose_nav_library),
+            drawable = Res.drawable.sidebar_library,
+            onClick = { onTabSelected(AppScreenTab.Library) },
+        )
+        if (showLiveTv && AppScreenTab.LiveTv !in hiddenTabs) TvSidebarItem(
+            selected = highlightedTab == AppScreenTab.LiveTv,
+            label = stringResource(Res.string.compose_nav_live_tv),
+            icon = Icons.Filled.Tv,
+            onClick = { onTabSelected(AppScreenTab.LiveTv) },
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        TvSidebarItem(
+            selected = highlightedTab == AppScreenTab.Settings,
+            label = stringResource(Res.string.compose_nav_profile),
+            icon = Icons.Filled.Settings,
+            onClick = { onTabSelected(AppScreenTab.Settings) },
+        )
+    }
+}
+
+@Composable
+private fun TvSidebarItem(
+    selected: Boolean,
+    label: String,
+    icon: ImageVector? = null,
+    drawable: DrawableResource? = null,
+    onClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) tokens.colors.overlaySelected else Color.Transparent)
+            .tvFocusRing(shape = RoundedCornerShape(16.dp), focusedScale = 1.08f)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        val tint = if (selected) tokens.colors.textPrimary else tokens.colors.textMuted
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(26.dp),
+            )
+        } else if (drawable != null) {
+            Icon(
+                painter = painterResource(drawable),
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(26.dp),
             )
         }
     }

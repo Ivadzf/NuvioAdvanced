@@ -40,7 +40,9 @@ fun DynamicArtworkBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val active = rememberDynamicArtworkBackgroundEnabled()
+    // TV: sem wash animado de tela cheia nem palette por artwork;
+    // o hero ja traz a arte, o fundo fica na cor do tema.
+    val active = rememberDynamicArtworkBackgroundEnabled() && !rememberIsTvFormFactor()
     if (!active) {
         CompositionLocalProvider(LocalDynamicArtworkBackgroundActive provides false) {
             content()
