@@ -104,7 +104,10 @@ android {
         create("tv") {
             dimension = "formfactor"
             applicationId = "com.nuvio.advanced.tv"
-            resValue("string", "app_name_tv", "Nuvio Advanced TV")
+            // app_name_tv mora em src/tv/res/values/strings.xml: resValue
+            // aqui exige buildFeatures.resValues ligado, senao o AGP
+            // reprova a configuracao ("custom resource values, but the
+            // feature is disabled") e nem o mobile builda.
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a")
             }

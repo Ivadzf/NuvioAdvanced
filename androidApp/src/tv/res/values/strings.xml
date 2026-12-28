@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flavor tv (formfactor): nome na home da TV (android:label do
+     manifest overlay). Fica no source set do flavor em vez de
+     resValue no build.gradle.kts, que exigiria buildFeatures.resValues. -->
+<resources>
+    <string name="app_name_tv">Nuvio Advanced TV</string>
+</resources>
