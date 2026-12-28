@@ -21,6 +21,8 @@ internal expect object PlayerSettingsStorage {
     fun saveStreamAutoPlayFallbackMaxSources(count: Int)
     fun loadStreamAutoPlayFallbackStartupTimeoutSeconds(): Int?
     fun saveStreamAutoPlayFallbackStartupTimeoutSeconds(seconds: Int)
+    fun loadStreamAutoPlayParallelResolveEnabled(): Boolean?
+    fun saveStreamAutoPlayParallelResolveEnabled(enabled: Boolean)
     fun loadShowPlayerLoadingStatus(): Boolean?
     fun saveShowPlayerLoadingStatus(enabled: Boolean)
     fun loadPauseOverlayEnabled(): Boolean?
@@ -85,6 +87,8 @@ internal expect object PlayerSettingsStorage {
     fun saveExternalPlayerSendSkipSegments(enabled: Boolean)
     fun loadExternalPlayerId(): String?
     fun saveExternalPlayerId(playerId: String?)
+    fun loadExternalPlayerCustomLinkTemplate(): String?
+    fun saveExternalPlayerCustomLinkTemplate(template: String)
     fun loadPreferredAudioLanguage(): String?
     fun savePreferredAudioLanguage(language: String)
     fun loadSecondaryPreferredAudioLanguage(): String?

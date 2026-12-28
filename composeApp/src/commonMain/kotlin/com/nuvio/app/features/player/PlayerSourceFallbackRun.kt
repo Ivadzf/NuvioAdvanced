@@ -1,6 +1,12 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The sources auto source selection tried before the one that plays, and how many further ones. */
 internal data class PlayerSourceFallbackTried(val keys: Set<String>, val attempts: Int) {
@@ -28,32 +34,136 @@ internal data class PlayerSourceFallbackRun<T, F>(
     val tried: PlayerSourceFallbackTried,
 )
 
+/** How long a candidate may take before the next one also starts, when resolving in parallel. */
+internal const val PARALLEL_SOURCE_RESOLVE_DELAY_MS = 4_000L
+
 /**
  * Resolves [first] and, while a source cannot be played, the one [nextCandidate] picks next, up to
  * [maxSources] further ones. With [maxSources] at 0 only [first] is tried.
+ *
+ * Sequential by default. With [parallel] on (opt-in: on debrid, every candidate started may add
+ * its file to the user's account), the next candidate also starts once the ones already running
+ * have had [parallelDelayMs] without resolving; the first one that resolves wins and the rest are
+ * cancelled. Candidates are picked in the same order the sequential run would pick them.
  */
 internal suspend fun <T : Any, F : Any> resolveWithSourceFallback(
     first: StreamItem,
     maxSources: Int,
+    parallel: Boolean = false,
+    parallelDelayMs: Long = PARALLEL_SOURCE_RESOLVE_DELAY_MS,
     resolve: suspend (StreamItem) -> PlayerSourceResolveAttempt<T, F>,
     nextCandidate: (failed: StreamItem, triedKeys: Set<String>) -> StreamItem?,
 ): PlayerSourceFallbackRun<T, F> {
-    val triedKeys = mutableSetOf<String>()
-    var attempts = 0
-    var candidate = first
-    while (true) {
-        val attempt = resolve(candidate)
-        candidate.playerSourceIdentityKey()?.let(triedKeys::add)
-        val failure = when (attempt) {
-            is PlayerSourceResolveAttempt.Resolved -> {
-                return PlayerSourceFallbackRun(attempt.value, null, PlayerSourceFallbackTried(triedKeys, attempts))
+    if (!parallel || maxSources <= 0) {
+        val triedKeys = mutableSetOf<String>()
+        var attempts = 0
+        var candidate = first
+        while (true) {
+            val attempt = resolve(candidate)
+            candidate.playerSourceIdentityKey()?.let(triedKeys::add)
+            val failure = when (attempt) {
+                is PlayerSourceResolveAttempt.Resolved -> {
+                    return PlayerSourceFallbackRun(attempt.value, null, PlayerSourceFallbackTried(triedKeys, attempts))
+                }
+                is PlayerSourceResolveAttempt.Failed -> attempt.failure
             }
-            is PlayerSourceResolveAttempt.Failed -> attempt.failure
+            val next = if (attempts < maxSources) nextCandidate(candidate, triedKeys) else null
+            if (next == null) return PlayerSourceFallbackRun(null, failure, PlayerSourceFallbackTried(triedKeys, attempts))
+            attempts++
+            candidate = next
         }
-        val next = if (attempts < maxSources) nextCandidate(candidate, triedKeys) else null
-        if (next == null) return PlayerSourceFallbackRun(null, failure, PlayerSourceFallbackTried(triedKeys, attempts))
-        attempts++
-        candidate = next
+    }
+    return resolveWithSourceFallbackParallel(first, maxSources, parallelDelayMs, resolve, nextCandidate)
+}
+
+private suspend fun <T : Any, F : Any> resolveWithSourceFallbackParallel(
+    first: StreamItem,
+    maxSources: Int,
+    parallelDelayMs: Long,
+    resolve: suspend (StreamItem) -> PlayerSourceResolveAttempt<T, F>,
+    nextCandidate: (failed: StreamItem, triedKeys: Set<String>) -> StreamItem?,
+): PlayerSourceFallbackRun<T, F> = coroutineScope {
+    // The candidate chain is picked up front in sequential order: each next candidate is the one
+    // auto selection would pick after the previous one failed, with the ones before it tried.
+    val candidates = mutableListOf(first)
+    val chainKeys = mutableSetOf<String>()
+    while (candidates.size <= maxSources) {
+        val last = candidates.last()
+        last.playerSourceIdentityKey()?.let(chainKeys::add)
+        val next = nextCandidate(last, chainKeys) ?: break
+        candidates += next
+    }
+
+    val triedKeys = mutableSetOf<String>()
+    val jobs = mutableListOf<Job>()
+    val results = Channel<Pair<Int, Result<PlayerSourceResolveAttempt<T, F>>>>(Channel.UNLIMITED)
+    var launched = 0
+    var inFlight = 0
+    var lastFailure: Pair<Int, F>? = null
+
+    fun launchNext() {
+        val index = launched
+        val candidate = candidates[index]
+        launched++
+        inFlight++
+        candidate.playerSourceIdentityKey()?.let(triedKeys::add)
+        jobs += launch {
+            try {
+                results.trySend(index to Result.success(resolve(candidate)))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                // A resolve that throws instead of failing: surface it like the sequential run.
+                results.trySend(index to Result.failure(error))
+            }
+        }
+    }
+
+    try {
+        launchNext()
+        while (true) {
+            val canLaunchMore = launched < candidates.size
+            val received = if (canLaunchMore && inFlight > 0) {
+                withTimeoutOrNull(parallelDelayMs.coerceAtLeast(0L)) { results.receive() }
+            } else {
+                results.receive()
+            }
+            if (received == null) {
+                // The running candidates had their head start and none resolved: start the next.
+                launchNext()
+                continue
+            }
+            inFlight--
+            val (index, outcome) = received
+            val attempt = outcome.getOrThrow()
+            when (attempt) {
+                is PlayerSourceResolveAttempt.Resolved -> {
+                    return@coroutineScope PlayerSourceFallbackRun(
+                        attempt.value,
+                        null,
+                        PlayerSourceFallbackTried(triedKeys, launched - 1),
+                    )
+                }
+                is PlayerSourceResolveAttempt.Failed -> {
+                    if (lastFailure == null || index > lastFailure.first) {
+                        lastFailure = index to attempt.failure
+                    }
+                    when {
+                        // Everything running failed: move on at once, like the sequential run.
+                        inFlight == 0 && launched < candidates.size -> launchNext()
+                        inFlight == 0 -> return@coroutineScope PlayerSourceFallbackRun(
+                            null,
+                            lastFailure!!.second,
+                            PlayerSourceFallbackTried(triedKeys, launched - 1),
+                        )
+                    }
+                }
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("unreachable")
+    } finally {
+        jobs.forEach { it.cancel() }
     }
 }
 

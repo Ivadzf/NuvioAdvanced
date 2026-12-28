@@ -1,5 +1,9 @@
 package com.nuvio.app.features.player
 
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.external_player_custom_link
+import org.jetbrains.compose.resources.getString
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 
@@ -24,10 +28,10 @@ private val iosExternalPlayerSpecs = listOf(
         buildUrl = { request ->
             buildString {
                 append("vlc-x-callback://x-callback-url/stream?url=")
-                append(request.sourceUrl.urlQueryEncode())
+                append(request.sourceUrl.percentEncodeForUrl())
                 request.subtitles?.firstOrNull()?.let { subtitle ->
                     append("&sub=")
-                    append(subtitle.url.urlQueryEncode())
+                    append(subtitle.url.percentEncodeForUrl())
                 }
             }
         },
@@ -39,9 +43,9 @@ private val iosExternalPlayerSpecs = listOf(
         buildUrl = { request ->
             buildString {
                 append("outplayer://x-callback-url/play?url=")
-                append(request.sourceUrl.urlQueryEncode())
+                append(request.sourceUrl.percentEncodeForUrl())
                 append("&filename=")
-                append(request.buildPlayerTitle(includeEpisodeTitle = true).urlQueryEncode())
+                append(request.buildPlayerTitle(includeEpisodeTitle = true).percentEncodeForUrl())
             }
         },
     ),
@@ -50,7 +54,7 @@ private val iosExternalPlayerSpecs = listOf(
         name = "VidHub",
         scheme = "open-vidhub",
         buildUrl = { request ->
-            "open-vidhub://x-callback-url/open?url=${request.sourceUrl.urlQueryEncode()}"
+            "open-vidhub://x-callback-url/open?url=${request.sourceUrl.percentEncodeForUrl()}"
         },
     ),
 )
@@ -60,14 +64,29 @@ internal actual object ExternalPlayerPlatform {
 
     actual fun availablePlayers(): List<ExternalPlayerApp> {
         val detected = iosExternalPlayerSpecs.filter { spec -> spec.isDetected() }
+        val customLink = ExternalPlayerApp(
+            EXTERNAL_PLAYER_CUSTOM_LINK_ID,
+            runBlocking { getString(Res.string.external_player_custom_link) },
+        )
         return detected.ifEmpty { iosExternalPlayerSpecs }
-            .map { spec -> ExternalPlayerApp(spec.id, spec.name) }
+            .map { spec -> ExternalPlayerApp(spec.id, spec.name) } + customLink
     }
 
     actual fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String?,
     ): ExternalPlayerOpenResult {
+        if (playerId == EXTERNAL_PLAYER_CUSTOM_LINK_ID) {
+            val url = customLinkUrl(request, customLinkTemplate)
+                ?: return ExternalPlayerOpenResult.NotConfigured
+            UIApplication.sharedApplication.openURL(
+                url = url,
+                options = emptyMap<Any?, Any>(),
+                completionHandler = {},
+            )
+            return ExternalPlayerOpenResult.Opened
+        }
         if (playerId.isNullOrBlank()) return ExternalPlayerOpenResult.NotConfigured
         val spec = iosExternalPlayerSpecs.firstOrNull { it.id == playerId }
             ?: return ExternalPlayerOpenResult.NotConfigured
@@ -89,7 +108,15 @@ internal actual object ExternalPlayerPlatform {
     actual fun buildIntent(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String?,
     ): ExternalPlayerIntentResult {
+        if (playerId == EXTERNAL_PLAYER_CUSTOM_LINK_ID) {
+            // An invalid template has no normal player to fall back to on iOS:
+            // report not configured instead of opening anything.
+            val url = customLinkUrl(request, customLinkTemplate)
+                ?: return ExternalPlayerIntentResult.NotConfigured
+            return ExternalPlayerIntentResult.Success(url)
+        }
         if (playerId.isNullOrBlank()) return ExternalPlayerIntentResult.NotConfigured
         val spec = iosExternalPlayerSpecs.firstOrNull { it.id == playerId }
             ?: return ExternalPlayerIntentResult.NotConfigured
@@ -102,6 +129,15 @@ internal actual object ExternalPlayerPlatform {
     }
 }
 
+private fun customLinkUrl(
+    request: ExternalPlayerPlaybackRequest,
+    customLinkTemplate: String?,
+): NSURL? = expandExternalPlayerCustomLink(
+    template = customLinkTemplate,
+    sourceUrl = request.sourceUrl,
+    title = request.buildPlayerTitle(includeEpisodeTitle = true),
+)?.let { NSURL.URLWithString(it) }
+
 private fun IosExternalPlayerSpec.isDetected(): Boolean =
     UIApplication.sharedApplication.canOpenURL(schemeProbeUrl())
 
@@ -110,26 +146,3 @@ private fun canProbeAnyPlayer(): Boolean = iosExternalPlayerSpecs.any { it.isDet
 private fun IosExternalPlayerSpec.schemeProbeUrl(): NSURL =
     NSURL.URLWithString("$scheme://") ?: NSURL.URLWithString("nuvio://")!!
 
-private fun String.urlQueryEncode(): String {
-    val hex = "0123456789ABCDEF"
-    return buildString {
-        encodeToByteArray().forEach { byte ->
-            val value = byte.toInt() and 0xFF
-            val char = value.toChar()
-            val safe = char in 'A'..'Z' ||
-                char in 'a'..'z' ||
-                char in '0'..'9' ||
-                char == '-' ||
-                char == '_' ||
-                char == '.' ||
-                char == '~'
-            if (safe) {
-                append(char)
-            } else {
-                append('%')
-                append(hex[value ushr 4])
-                append(hex[value and 0x0F])
-            }
-        }
-    }
-}

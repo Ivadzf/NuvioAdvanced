@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.external_player_android_system
+import nuvio.composeapp.generated.resources.external_player_custom_link
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.net.URI
@@ -32,8 +33,12 @@ internal actual object ExternalPlayerPlatform {
             AndroidSystemPlayerId,
             runBlocking { getString(Res.string.external_player_android_system) },
         )
-        val context = appContext ?: return listOf(systemDefault)
-        return listOf(systemDefault) + installedVideoPlayers(context)
+        val customLink = ExternalPlayerApp(
+            EXTERNAL_PLAYER_CUSTOM_LINK_ID,
+            runBlocking { getString(Res.string.external_player_custom_link) },
+        )
+        val context = appContext ?: return listOf(systemDefault, customLink)
+        return listOf(systemDefault) + installedVideoPlayers(context) + customLink
     }
 
     private fun installedVideoPlayers(context: Context): List<ExternalPlayerApp> {
@@ -80,13 +85,14 @@ internal actual object ExternalPlayerPlatform {
     actual fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String?,
     ): ExternalPlayerOpenResult {
         val context = appContext ?: return ExternalPlayerOpenResult.Failed
-        val uri = request.sourceUrl.toExternalPlaybackUri(context)
+        val intent = buildIntent(request, playerId, customLinkTemplate)
+            .let { it as? ExternalPlayerIntentResult.Success }
+            ?.intent as? Intent
             ?: return ExternalPlayerOpenResult.Failed
-        val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         return try {
             context.startActivity(intent)
@@ -101,8 +107,23 @@ internal actual object ExternalPlayerPlatform {
     actual fun buildIntent(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String?,
     ): ExternalPlayerIntentResult {
         val context = appContext ?: return ExternalPlayerIntentResult.Failed
+        if (playerId == EXTERNAL_PLAYER_CUSTOM_LINK_ID) {
+            val customLink = expandExternalPlayerCustomLink(
+                template = customLinkTemplate,
+                sourceUrl = request.sourceUrl,
+                title = request.buildPlayerTitle(includeEpisodeTitle = true),
+            )
+            if (customLink != null) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(customLink)).apply {
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                }
+                return ExternalPlayerIntentResult.Success(intent)
+            }
+            // Invalid template: fall through to the normal system player below.
+        }
         val uri = request.sourceUrl.toExternalPlaybackUri(context)
             ?: return ExternalPlayerIntentResult.Failed
         val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId)

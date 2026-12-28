@@ -21,6 +21,9 @@ internal expect object StreamBadgeSettingsStorage {
     fun saveStreamBadgePlacement(placement: String)
     fun loadPinnedStreamSources(): String?
     fun savePinnedStreamSources(sources: String)
+    /** Quick filters + selos do usuario, um unico JSON (UserStreamFilters). */
+    fun loadUserStreamFilters(): String?
+    fun saveUserStreamFilters(filters: String)
     fun loadLegacyDebridStreamBadgeRules(): String?
     fun clearLegacyDebridStreamBadgeRules()
     fun exportToSyncPayload(): JsonObject

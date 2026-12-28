@@ -1,14 +1,21 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogOption
 import com.nuvio.app.core.ui.DialogSurface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +23,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.ExternalPlayerApp
@@ -33,6 +42,7 @@ internal fun PlaybackPlayerSettings(
 ) {
     var showExternalPlayerDialog by remember { mutableStateOf(false) }
     var showExternalPlayerAppDialog by remember { mutableStateOf(false) }
+    var showExternalPlayerCustomLinkDialog by remember { mutableStateOf(false) }
     var showPlaybackEngineDialog by remember { mutableStateOf(false) }
     val availableExternalPlayers = remember(settings.externalPlayerEnabled, showExternalPlayerAppDialog) {
         ExternalPlayerPlatform.availablePlayers()
@@ -66,6 +76,15 @@ internal fun PlaybackPlayerSettings(
                             },
                         isTablet = isTablet,
                         onClick = { showExternalPlayerAppDialog = true },
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsNavigationRow(
+                        title = stringResource(Res.string.settings_playback_external_player_custom_link),
+                        description = settings.externalPlayerCustomLinkTemplate.ifBlank {
+                            stringResource(Res.string.settings_playback_not_set)
+                        },
+                        isTablet = isTablet,
+                        onClick = { showExternalPlayerCustomLinkDialog = true },
                     )
                 }
                 if (!isIos && settings.externalPlayerEnabled) {
@@ -140,6 +159,17 @@ internal fun PlaybackPlayerSettings(
                 showExternalPlayerAppDialog = false
             },
             onDismiss = { showExternalPlayerAppDialog = false },
+        )
+    }
+
+    if (showExternalPlayerCustomLinkDialog) {
+        ExternalPlayerCustomLinkDialog(
+            initialTemplate = settings.externalPlayerCustomLinkTemplate,
+            onSave = {
+                PlayerSettingsRepository.setExternalPlayerCustomLinkTemplate(it)
+                showExternalPlayerCustomLinkDialog = false
+            },
+            onDismiss = { showExternalPlayerCustomLinkDialog = false },
         )
     }
 
@@ -276,6 +306,109 @@ private fun PlaybackEngineDialog(
                     onClick = { onEngineSelected(engine) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun ExternalPlayerCustomLinkDialog(
+    initialTemplate: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var template by remember(initialTemplate) { mutableStateOf(initialTemplate) }
+    var templateError by remember { mutableStateOf<String?>(null) }
+    val invalidTemplate = stringResource(
+        Res.string.settings_playback_external_player_custom_link_invalid,
+    )
+
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_external_player_custom_link),
+    ) {
+        Text(
+            text = stringResource(
+                Res.string.settings_playback_external_player_custom_link_description,
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(
+                1.dp,
+                if (templateError != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+            ),
+        ) {
+            BasicTextField(
+                value = template,
+                onValueChange = {
+                    template = it
+                    templateError = null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                ),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                decorationBox = { innerTextField ->
+                    if (template.isBlank()) {
+                        Text(
+                            text = stringResource(
+                                Res.string.settings_playback_external_player_custom_link_placeholder,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        )
+                    }
+                    innerTextField()
+                },
+            )
+        }
+
+        if (templateError != null) {
+            Text(
+                text = templateError ?: "",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_cancel),
+                onClick = onDismiss,
+            )
+            DialogButton(
+                text = stringResource(Res.string.action_clear),
+                onClick = {
+                    template = ""
+                    templateError = null
+                },
+            )
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                onClick = {
+                    val value = template.trim()
+                    if (value.isNotEmpty() && !value.contains("{url}")) {
+                        templateError = invalidTemplate
+                        return@DialogButton
+                    }
+                    onSave(value)
+                },
+                style = DialogButtonStyle.Primary,
+            )
         }
     }
 }

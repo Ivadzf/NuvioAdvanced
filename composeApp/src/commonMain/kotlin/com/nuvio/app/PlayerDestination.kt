@@ -23,6 +23,7 @@ internal fun PlayerDestination(
     route: PlayerRoute,
     navController: NuvioNavigator,
     externalPlayerId: String?,
+    externalPlayerCustomLinkTemplate: String = "",
     externalPlayerNotConfiguredText: String,
     externalPlayerFailedText: String,
     onExternalPlayerLaunch: (PlayerLaunch, Double?) -> Unit,
@@ -117,6 +118,7 @@ internal fun PlayerDestination(
             val intentResult = ExternalPlayerPlatform.buildIntent(
                 request = request,
                 playerId = externalPlayerId,
+                customLinkTemplate = externalPlayerCustomLinkTemplate,
             )
             when (intentResult) {
                 is ExternalPlayerIntentResult.Success -> {

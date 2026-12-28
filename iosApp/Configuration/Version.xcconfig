@@ -211,7 +211,7 @@
 // baixo do hero volta pra fileira. Perfil: claim do foco inicial so
 // fecha com foco observado e reabre ao voltar de edicao/transicao.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10117
+CURRENT_PROJECT_VERSION=10118
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

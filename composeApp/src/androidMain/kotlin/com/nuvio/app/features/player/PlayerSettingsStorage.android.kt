@@ -57,6 +57,7 @@ actual object PlayerSettingsStorage {
     private const val externalPlayerForwardSubtitlesKey = "external_player_forward_subtitles"
     private const val externalPlayerSendSkipSegmentsKey = "external_player_send_skip_segments"
     private const val externalPlayerIdKey = "external_player_id"
+    private const val externalPlayerCustomLinkTemplateKey = "external_player_custom_link_template"
     private const val preferredAudioLanguageKey = "preferred_audio_language"
     private const val secondaryPreferredAudioLanguageKey = "secondary_preferred_audio_language"
     private const val preferredSubtitleLanguageKey = "preferred_subtitle_language"
@@ -72,6 +73,7 @@ actual object PlayerSettingsStorage {
     private const val streamAutoPlayFallbackOnFailureKey = "stream_auto_play_fallback_on_failure"
     private const val streamAutoPlayFallbackMaxSourcesKey = "stream_auto_play_fallback_max_sources"
     private const val streamAutoPlayFallbackStartupTimeoutSecondsKey = "stream_auto_play_fallback_startup_timeout_seconds"
+    private const val streamAutoPlayParallelResolveEnabledKey = "stream_auto_play_parallel_resolve_enabled"
     private const val androidExoChaptersEnabledKey = "android_exo_chapters_enabled"
     private const val androidLibmpvHardwareDecodingEnabledKey = "android_libmpv_hardware_decoding_enabled"
     private const val androidLibmpvVideoOutputKey = "android_libmpv_video_output"
@@ -192,6 +194,7 @@ actual object PlayerSettingsStorage {
         externalPlayerForwardSubtitlesKey,
         externalPlayerSendSkipSegmentsKey,
         externalPlayerIdKey,
+        externalPlayerCustomLinkTemplateKey,
         preferredAudioLanguageKey,
         secondaryPreferredAudioLanguageKey,
         preferredSubtitleLanguageKey,
@@ -202,6 +205,7 @@ actual object PlayerSettingsStorage {
         streamAutoPlayFallbackOnFailureKey,
         streamAutoPlayFallbackMaxSourcesKey,
         streamAutoPlayFallbackStartupTimeoutSecondsKey,
+        streamAutoPlayParallelResolveEnabledKey,
         androidLibmpvVideoOutputKey,
         androidLibmpvHardwareDecodingEnabledKey,
         androidLibmpvYuv420pEnabledKey,
@@ -734,6 +738,23 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadExternalPlayerCustomLinkTemplate(): String? =
+        preferences?.getString(ProfileScopedKey.of(externalPlayerCustomLinkTemplateKey), null)
+
+    actual fun saveExternalPlayerCustomLinkTemplate(template: String) {
+        preferences
+            ?.edit()
+            ?.apply {
+                val key = ProfileScopedKey.of(externalPlayerCustomLinkTemplateKey)
+                if (template.isBlank()) {
+                    remove(key)
+                } else {
+                    putString(key, template)
+                }
+            }
+            ?.apply()
+    }
+
     actual fun loadPreferredAudioLanguage(): String? =
         preferences?.getString(ProfileScopedKey.of(preferredAudioLanguageKey), null)
 
@@ -1077,6 +1098,23 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putInt(ProfileScopedKey.of(streamAutoPlayFallbackStartupTimeoutSecondsKey), seconds)
+            ?.apply()
+    }
+
+    actual fun loadStreamAutoPlayParallelResolveEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(streamAutoPlayParallelResolveEnabledKey)
+            if (sharedPreferences.contains(key)) {
+                sharedPreferences.getBoolean(key, false)
+            } else {
+                null
+            }
+        }
+
+    actual fun saveStreamAutoPlayParallelResolveEnabled(enabled: Boolean) {
+        preferences
+            ?.edit()
+            ?.putBoolean(ProfileScopedKey.of(streamAutoPlayParallelResolveEnabledKey), enabled)
             ?.apply()
     }
 
@@ -2336,6 +2374,9 @@ actual object PlayerSettingsStorage {
         loadExternalPlayerForwardSubtitles()?.let { put(externalPlayerForwardSubtitlesKey, encodeSyncBoolean(it)) }
         loadExternalPlayerSendSkipSegments()?.let { put(externalPlayerSendSkipSegmentsKey, encodeSyncBoolean(it)) }
         loadExternalPlayerId()?.let { put(externalPlayerIdKey, encodeSyncString(it)) }
+        loadExternalPlayerCustomLinkTemplate()?.let {
+            put(externalPlayerCustomLinkTemplateKey, encodeSyncString(it))
+        }
         loadPreferredAudioLanguage()?.let { put(preferredAudioLanguageKey, encodeSyncString(it)) }
         loadSecondaryPreferredAudioLanguage()?.let { put(secondaryPreferredAudioLanguageKey, encodeSyncString(it)) }
         loadPreferredSubtitleLanguage()?.let { put(preferredSubtitleLanguageKey, encodeSyncString(it)) }
@@ -2354,6 +2395,9 @@ actual object PlayerSettingsStorage {
         }
         loadStreamAutoPlayFallbackStartupTimeoutSeconds()?.let {
             put(streamAutoPlayFallbackStartupTimeoutSecondsKey, encodeSyncInt(it))
+        }
+        loadStreamAutoPlayParallelResolveEnabled()?.let {
+            put(streamAutoPlayParallelResolveEnabledKey, encodeSyncBoolean(it))
         }
         loadAndroidLibmpvVideoOutput()?.let { put(androidLibmpvVideoOutputKey, encodeSyncString(it)) }
         loadAndroidLibmpvHardwareDecodingEnabled()?.let {
@@ -2442,6 +2486,8 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncBoolean(externalPlayerForwardSubtitlesKey)?.let(::saveExternalPlayerForwardSubtitles)
         payload.decodeSyncBoolean(externalPlayerSendSkipSegmentsKey)?.let(::saveExternalPlayerSendSkipSegments)
         payload.decodeSyncString(externalPlayerIdKey)?.let(::saveExternalPlayerId)
+        payload.decodeSyncString(externalPlayerCustomLinkTemplateKey)
+            ?.let(::saveExternalPlayerCustomLinkTemplate)
         payload.decodeSyncString(preferredAudioLanguageKey)?.let(::savePreferredAudioLanguage)
         payload.decodeSyncString(secondaryPreferredAudioLanguageKey)?.let(::saveSecondaryPreferredAudioLanguage)
         payload.decodeSyncString(preferredSubtitleLanguageKey)?.let(::savePreferredSubtitleLanguage)
@@ -2454,6 +2500,8 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncInt(streamAutoPlayFallbackMaxSourcesKey)?.let(::saveStreamAutoPlayFallbackMaxSources)
         payload.decodeSyncInt(streamAutoPlayFallbackStartupTimeoutSecondsKey)
             ?.let(::saveStreamAutoPlayFallbackStartupTimeoutSeconds)
+        payload.decodeSyncBoolean(streamAutoPlayParallelResolveEnabledKey)
+            ?.let(::saveStreamAutoPlayParallelResolveEnabled)
         payload.decodeSyncString(androidLibmpvVideoOutputKey)?.let(::saveAndroidLibmpvVideoOutput)
         payload.decodeSyncBoolean(androidLibmpvHardwareDecodingEnabledKey)
             ?.let(::saveAndroidLibmpvHardwareDecodingEnabled)

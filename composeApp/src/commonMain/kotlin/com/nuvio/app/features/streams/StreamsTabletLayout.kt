@@ -80,6 +80,10 @@ internal fun TabletStreamsLayout(
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
     onStreamLongPress: (StreamItem) -> Unit,
     onRefresh: () -> Unit,
+    quickFilters: List<UserQuickFilter>,
+    activeQuickFilterId: String?,
+    onToggleQuickFilter: (UserQuickFilter) -> Unit,
+    onEditQuickFilters: () -> Unit,
     modifier: Modifier = Modifier,
     backgroundMode: StreamBackgroundMode = StreamBackgroundMode.Cinematic,
 ) {
@@ -213,10 +217,14 @@ internal fun TabletStreamsLayout(
                                 .fillMaxSize()
                                 .padding(16.dp),
                         ) {
+                            val searchedResult = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
+                            val activeQuickFilter = quickFilters.firstOrNull { it.id == activeQuickFilterId }
+                            val listUiState = rememberQuickFilterResult(searchedResult, activeQuickFilter)
+                            val quickFilterCounts = rememberQuickFilterCounts(searchedResult.uiState, quickFilters)
                             val smartSettings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
                             val smartStreams = if (smartSettings.smartSorting) {
                                 rememberSmartStreams(
-                                    listState = rememberStreamSearchResult(uiState, searchQuery, showSearchField).uiState,
+                                    listState = listUiState.uiState,
                                     allState = uiState,
                                     debridEnabled = debridEnabled,
                                     isEpisode = isEpisode,
@@ -224,7 +232,6 @@ internal fun TabletStreamsLayout(
                             } else {
                                 null
                             }
-                            val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                             // Ordenacao inteligente desligada: so-PT/ocultar manual
                             // continuam valendo pra lista, com contador e Mostrar tudo.
                             val hiddenFiltered = remember(listUiState.uiState, smartSettings) {
@@ -279,6 +286,15 @@ internal fun TabletStreamsLayout(
                                             modifier = Modifier.padding(bottom = 8.dp),
                                         )
                                     }
+
+                                    QuickFilterPillsRow(
+                                        filters = quickFilters,
+                                        counts = quickFilterCounts,
+                                        activeFilterId = activeQuickFilterId,
+                                        onToggleFilter = onToggleQuickFilter,
+                                        onEditClick = onEditQuickFilters,
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    )
                                 }
                             }
 

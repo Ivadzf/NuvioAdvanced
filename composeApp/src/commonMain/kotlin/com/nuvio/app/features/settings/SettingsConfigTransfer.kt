@@ -1129,6 +1129,7 @@ internal object SettingsConfigTransfer {
         StreamBadgeSettingsStorage.loadStreamBackgroundMode()?.let { put("stream_background_mode", encodeSyncString(it)) }
         StreamBadgeSettingsStorage.loadStreamBadgePlacement()?.let { put("stream_badge_placement", encodeSyncString(it)) }
         StreamBadgeSettingsStorage.loadPinnedStreamSources()?.let { put("pinned_stream_sources", encodeSyncString(it)) }
+        StreamBadgeSettingsStorage.loadUserStreamFilters()?.let { put("user_stream_filters", encodeSyncString(it)) }
     }
 
     private fun importStreamBadgeSettings(payload: JsonObject) {
@@ -1140,6 +1141,7 @@ internal object SettingsConfigTransfer {
         payload.decodeSyncString("stream_background_mode")?.let { StreamBadgeSettingsStorage.saveStreamBackgroundMode(it) }
         payload.decodeSyncString("stream_badge_placement")?.let { StreamBadgeSettingsStorage.saveStreamBadgePlacement(it) }
         payload.decodeSyncString("pinned_stream_sources")?.let { StreamBadgeSettingsStorage.savePinnedStreamSources(it) }
+        payload.decodeSyncString("user_stream_filters")?.let { StreamBadgeSettingsStorage.saveUserStreamFilters(it) }
     }
 
     private fun exportDebridSettings(includeCredentials: Boolean): JsonObject = buildJsonObject {

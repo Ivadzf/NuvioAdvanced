@@ -11,6 +11,13 @@ const val STREAM_BADGE_IMPORT_LIMIT = 3
 @Serializable
 data class StreamBadgeRules(
     val imports: List<StreamBadgeImport> = emptyList(),
+    /**
+     * Selos criados pelo usuario, somados aos packs importados na hora de
+     * casar. Nao sao gravados junto dos imports: quem monta as regras p/
+     * exibicao (StreamBadgeSettingsRepository) injeta a lista salva a parte
+     * em UserStreamFilters.
+     */
+    val userBadges: List<UserStreamBadge> = emptyList(),
 ) {
     val hasImport: Boolean
         get() = imports.isNotEmpty()
@@ -34,12 +41,16 @@ data class StreamBadgeRules(
                 normalizedImports += normalizedImport
             }
         }
-        if (normalizedImports.isEmpty()) return copy(imports = emptyList())
+        val normalizedUserBadges = UserStreamFilters(badges = userBadges).normalized().badges
+        if (normalizedImports.isEmpty()) {
+            return copy(imports = emptyList(), userBadges = normalizedUserBadges)
+        }
         val activeIndex = normalizedImports.indexOfFirst { it.isActive }.takeIf { it >= 0 } ?: 0
         return copy(
             imports = normalizedImports.mapIndexed { index, import ->
                 import.copy(isActive = index == activeIndex)
             },
+            userBadges = normalizedUserBadges,
         )
     }
 
@@ -190,8 +201,28 @@ object StreamBadgeMatcher {
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
     fun compile(rules: StreamBadgeRules): List<CompiledStreamBadgeFilter> {
-        if (!rules.hasImport) return emptyList()
-        return rules.normalized().imports.filter { it.isActive }.flatMap { import ->
+        val normalizedRules = rules.normalized()
+        if (!normalizedRules.hasImport && normalizedRules.userBadges.isEmpty()) return emptyList()
+        // Selos do usuario primeiro: sao poucos e escolhidos a mao, entao
+        // aparecem antes dos do pack no cartao.
+        val userFilters = normalizedRules.userBadges.mapNotNull { userBadge ->
+            val matcher = UserPatternMatcher.compile(userBadge.pattern) ?: return@mapNotNull null
+            CompiledStreamBadgeFilter(
+                name = userBadge.name,
+                badge = StreamBadge(
+                    name = userBadge.name,
+                    tagColor = userBadge.colorHex,
+                    // "label": selo de texto colorido no StreamCard (mesmo
+                    // estilo dos selos de texto existentes).
+                    tagStyle = USER_BADGE_LABEL_STYLE,
+                    textColor = contrastingUserBadgeTextColor(userBadge.colorHex),
+                ),
+                regex = BadgeRegex { input -> matcher.matches(input.lowercase()) },
+                // Sem grupo: cada selo do usuario casa independente dos outros.
+                groupId = "",
+            )
+        }
+        val importedFilters = normalizedRules.imports.filter { it.isActive }.flatMap { import ->
             import.filters.mapNotNull { filter ->
                 if (!filter.isEnabled || filter.name.isBlank() || filter.pattern.isBlank()) {
                     return@mapNotNull null
@@ -212,6 +243,7 @@ object StreamBadgeMatcher {
                 )
             }
         }
+        return userFilters + importedFilters
     }
 
     fun matchedNames(stream: StreamItem, rules: StreamBadgeRules): List<String> =
@@ -326,6 +358,19 @@ object StreamBadgeMatcher {
 }
 
 private const val MATCH_KEY_SEPARATOR = "\u0001"
+
+/** Selo de texto (sem imagem) no StreamCard; mesmo valor de USENET_BADGE_STYLE_LABEL. */
+internal const val USER_BADGE_LABEL_STYLE = "label"
+
+/** Preto ou branco conforme a luminancia da cor de fundo do selo do usuario. */
+internal fun contrastingUserBadgeTextColor(colorHex: String): String {
+    val hex = normalizeUserBadgeColorHex(colorHex)?.removePrefix("#") ?: return "#FFFFFF"
+    val red = hex.substring(0, 2).toInt(16)
+    val green = hex.substring(2, 4).toInt(16)
+    val blue = hex.substring(4, 6).toInt(16)
+    val luminance = (0.299 * red + 0.587 * green + 0.114 * blue) / 255.0
+    return if (luminance > 0.6) "#000000" else "#FFFFFF"
+}
 
 data class CompiledStreamBadgeFilter(
     val name: String,

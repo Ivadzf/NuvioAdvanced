@@ -20,8 +20,9 @@ actual object StreamBadgeSettingsStorage {
     private const val streamBackgroundModeKey = "stream_background_mode"
     private const val streamBadgePlacementKey = "stream_badge_placement"
     private const val pinnedStreamSourcesKey = "pinned_stream_sources"
+    private const val userStreamFiltersKey = "user_stream_filters"
     private const val legacyDebridStreamBadgeRulesKey = "debrid_stream_badge_rules"
-    private val syncKeys = listOf(streamBadgeRulesKey, showFileSizeBadgesKey, showInPlayerKey, playerBadgeSourceKey, streamBadgePlacementKey, streamBackgroundModeKey)
+    private val syncKeys = listOf(streamBadgeRulesKey, showFileSizeBadgesKey, showInPlayerKey, playerBadgeSourceKey, streamBadgePlacementKey, streamBackgroundModeKey, userStreamFiltersKey)
 
     actual fun loadStreamBadgeRules(): String? = loadString(streamBadgeRulesKey)
 
@@ -77,6 +78,12 @@ actual object StreamBadgeSettingsStorage {
         saveString(pinnedStreamSourcesKey, sources)
     }
 
+    actual fun loadUserStreamFilters(): String? = loadString(userStreamFiltersKey)
+
+    actual fun saveUserStreamFilters(filters: String) {
+        saveString(userStreamFiltersKey, filters)
+    }
+
     actual fun loadLegacyDebridStreamBadgeRules(): String? =
         loadString(legacyDebridStreamBadgeRulesKey)
 
@@ -112,6 +119,7 @@ actual object StreamBadgeSettingsStorage {
         loadPlayerBadgeSource()?.let { put(playerBadgeSourceKey, encodeSyncString(it)) }
         loadStreamBadgePlacement()?.let { put(streamBadgePlacementKey, encodeSyncString(it)) }
         loadStreamBackgroundMode()?.let { put(streamBackgroundModeKey, encodeSyncString(it)) }
+        loadUserStreamFilters()?.let { put(userStreamFiltersKey, encodeSyncString(it)) }
     }
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
@@ -125,5 +133,6 @@ actual object StreamBadgeSettingsStorage {
         payload.decodeSyncString(playerBadgeSourceKey)?.let(::savePlayerBadgeSource)
         payload.decodeSyncString(streamBadgePlacementKey)?.let(::saveStreamBadgePlacement)
         payload.decodeSyncString(streamBackgroundModeKey)?.let(::saveStreamBackgroundMode)
+        payload.decodeSyncString(userStreamFiltersKey)?.let(::saveUserStreamFilters)
     }
 }

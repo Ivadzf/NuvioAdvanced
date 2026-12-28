@@ -440,6 +440,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
             resolveWithSourceFallback<StreamItem, DirectDebridPlayableResult>(
                 first = stream,
                 maxSources = if (settings.streamAutoPlayFallbackActive) settings.streamAutoPlayFallbackMaxSources else 0,
+                parallel = settings.streamAutoPlayParallelResolveEnabled,
                 resolve = { candidate ->
                     when (
                         val result = DirectDebridPlaybackResolver.resolveToPlayableStream(

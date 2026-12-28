@@ -58,15 +58,69 @@ sealed interface ExternalPlayerIntentResult {
     data object Failed : ExternalPlayerIntentResult
 }
 
+/** Player id of the user-defined custom link template, offered alongside the installed players. */
+internal const val EXTERNAL_PLAYER_CUSTOM_LINK_ID = "custom_link"
+
+/**
+ * Expands a custom link template such as `myplayer://play?url={url}&title={title}`.
+ * Both placeholders are replaced URL-encoded. Returns null when the template is
+ * blank, has no `{url}` placeholder or does not start with a URI scheme, so the
+ * caller can fall back to the normal external player instead of breaking.
+ */
+internal fun expandExternalPlayerCustomLink(
+    template: String?,
+    sourceUrl: String,
+    title: String,
+): String? {
+    val trimmed = template?.trim().orEmpty()
+    if (trimmed.isBlank() || !trimmed.contains("{url}") || sourceUrl.isBlank()) return null
+    val scheme = trimmed.substringBefore(':', missingDelimiterValue = "")
+    val schemeValid = scheme.isNotEmpty() &&
+        scheme.first().isLetter() &&
+        scheme.all { it.isLetterOrDigit() || it == '+' || it == '-' || it == '.' }
+    if (!schemeValid) return null
+    return trimmed
+        .replace("{url}", sourceUrl.percentEncodeForUrl())
+        .replace("{title}", title.percentEncodeForUrl())
+        .takeIf { it.isNotBlank() }
+}
+
+/** Percent-encodes everything except the RFC 3986 unreserved characters. */
+internal fun String.percentEncodeForUrl(): String {
+    val hex = "0123456789ABCDEF"
+    return buildString {
+        encodeToByteArray().forEach { byte ->
+            val value = byte.toInt() and 0xFF
+            val char = value.toChar()
+            val safe = char in 'A'..'Z' ||
+                char in 'a'..'z' ||
+                char in '0'..'9' ||
+                char == '-' ||
+                char == '_' ||
+                char == '.' ||
+                char == '~'
+            if (safe) {
+                append(char)
+            } else {
+                append('%')
+                append(hex[value ushr 4])
+                append(hex[value and 0x0F])
+            }
+        }
+    }
+}
+
 internal expect object ExternalPlayerPlatform {
     fun defaultPlayerId(): String?
     fun availablePlayers(): List<ExternalPlayerApp>
     fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String? = null,
     ): ExternalPlayerOpenResult
     fun buildIntent(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
+        customLinkTemplate: String? = null,
     ): ExternalPlayerIntentResult
 }

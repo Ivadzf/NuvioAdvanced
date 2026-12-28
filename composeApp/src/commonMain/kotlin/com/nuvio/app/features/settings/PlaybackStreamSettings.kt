@@ -220,6 +220,17 @@ internal fun PlaybackStreamSettings(
                         enabled = !settings.externalPlayerEnabled,
                         onValueChange = PlayerSettingsRepository::setStreamAutoPlayFallbackStartupTimeoutSeconds,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_parallel_resolve),
+                        description = stringResource(
+                            Res.string.settings_playback_parallel_resolve_description,
+                        ),
+                        checked = settings.streamAutoPlayParallelResolveEnabled,
+                        enabled = !settings.externalPlayerEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayParallelResolveEnabled,
+                    )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 val timeoutSec = settings.streamAutoPlayTimeoutSeconds

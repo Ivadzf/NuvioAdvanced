@@ -1387,6 +1387,10 @@
     <string name="settings_playback_external_player_send_skip_segments">Send Intro and Outro Timestamps</string>
     <string name="settings_playback_external_player_send_skip_segments_description">Send all available episode and movie skip timestamps. The external player controls skipping, independently of these settings.</string>
     <string name="settings_playback_external_player_none_available">No supported external players installed</string>
+    <string name="settings_playback_external_player_custom_link">Custom link</string>
+    <string name="settings_playback_external_player_custom_link_description">Used when Custom link is the chosen external player. {url} is replaced with the stream address and {title} with the title, both URL-encoded. Example: myplayer://play?url={url}&amp;title={title}. If the link is empty or invalid, the normal external player opens instead.</string>
+    <string name="settings_playback_external_player_custom_link_placeholder">myplayer://play?url={url}</string>
+    <string name="settings_playback_external_player_custom_link_invalid">The link must contain {url}.</string>
     <string name="settings_playback_player_preference">Player</string>
     <string name="settings_playback_player_preference_internal">Internal</string>
     <string name="settings_playback_player_preference_external">External</string>
@@ -1578,6 +1582,8 @@
     <string name="settings_playback_fallback_next_source_description">If a source fails to open, stops with an error or hangs without starting, switch to the next best known source at the same position and tell you. Buffering after playback has started never switches without your OK.</string>
     <string name="settings_playback_fallback_max_sources">Sources to try on failure</string>
     <string name="settings_playback_fallback_startup_timeout">Time for a source to start</string>
+    <string name="settings_playback_parallel_resolve">Resolve versions in parallel</string>
+    <string name="settings_playback_parallel_resolve_description">When the next episode is picked automatically and a source takes a few seconds to resolve, start resolving the next version at the same time; the first one ready plays. Warning: on debrid services, every version started may add its file to your account, even the ones that do not play.</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Turn off auto-switch engine on playback error to use this.</string>
     <string name="player_error_source_startup_timeout">The source did not start within %1$d seconds.</string>
     <string name="settings_playback_threshold_minutes">Threshold Minutes</string>
@@ -2864,6 +2870,7 @@
     <!-- Pass 4 — platform stubs and dynamic title fallbacks -->
     <string name="collections_editor_trakt_list_title_format">Trakt List %1$s</string>
     <string name="external_player_android_system">Android system player</string>
+    <string name="external_player_custom_link">Custom link</string>
     <string name="p2p_consent_title">P2P Streaming</string>
     <string name="p2p_consent_body">This stream uses peer-to-peer (P2P) technology. By enabling P2P, you acknowledge and agree that:\n\n• Your IP address will be visible to other peers in the network\n• You are solely responsible for the content you access\n• You confirm you have the legal right to stream this content in your jurisdiction\n• Nuvio does not host, distribute, or control any P2P content\n• Nuvio bears no liability for any legal consequences arising from your use of P2P streaming\n\nYou use this feature entirely at your own risk. P2P can be disabled anytime in Settings.</string>
     <string name="p2p_consent_enable">Enable P2P</string>
@@ -3402,4 +3409,25 @@
     <string name="notifications_test_sent_for">Test notification sent for %1$s.</string>
     <string name="settings_integrations_discord_removed_title">Discord (removed)</string>
     <string name="settings_integrations_discord_removed_description">Rich Presence was removed: it signed in with your Discord account token, which can get the account suspended. Any saved login was erased.</string>
+    <string name="streams_quick_filters_edit">Edit quick filters</string>
+    <string name="settings_quick_filters_title">Quick filters</string>
+    <string name="settings_quick_filters_description">Saved pills above the stream list. Tap one to filter sources by words or /regex/.</string>
+    <string name="settings_user_badges_title">My badges</string>
+    <string name="settings_user_badges_description">Your own colored text badges on stream cards, next to imported badge packs.</string>
+    <string name="settings_user_filters_saved_count">%1$d saved</string>
+    <string name="user_filters_editor_title">Quick filters &amp; badges</string>
+    <string name="user_filters_quick_section">Quick filters</string>
+    <string name="user_filters_badges_section">My badges</string>
+    <string name="user_filters_empty_quick">No quick filters yet.</string>
+    <string name="user_filters_empty_badges">No badges yet.</string>
+    <string name="user_filters_add_quick">Add quick filter</string>
+    <string name="user_filters_add_badge">Add badge</string>
+    <string name="user_filters_edit_quick_title">Edit quick filter</string>
+    <string name="user_filters_edit_badge_title">Edit badge</string>
+    <string name="user_filters_name_label">Name</string>
+    <string name="user_filters_pattern_label">Words or /regex/</string>
+    <string name="user_filters_pattern_hint">All words must match, ignoring case. Wrap in slashes for regex, e.g. /1080p|2160p/.</string>
+    <string name="user_filters_color_label">Color (hex)</string>
+    <string name="user_filters_color_invalid">Use a 6-digit hex color, e.g. #5B8DEF.</string>
+    <string name="user_filters_regex_invalid">Invalid regex: it will match as plain words instead.</string>
 </resources>

@@ -1237,6 +1237,7 @@ internal fun MainAppContent(
                 val intentResult = ExternalPlayerPlatform.buildIntent(
                     request = enrichedRequest,
                     playerId = playerSettingsUiState.externalPlayerId,
+                    customLinkTemplate = playerSettingsUiState.externalPlayerCustomLinkTemplate,
                 )
             ) {
                 is ExternalPlayerIntentResult.Success -> {
@@ -2292,6 +2293,7 @@ internal fun MainAppContent(
                             route = route,
                             navController = navController,
                             externalPlayerId = playerSettingsUiState.externalPlayerId,
+                    externalPlayerCustomLinkTemplate = playerSettingsUiState.externalPlayerCustomLinkTemplate,
                             externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                             externalPlayerFailedText = externalPlayerFailedText,
                             onExternalPlayerLaunch = { launch, contentEndSeconds ->
@@ -2512,6 +2514,7 @@ internal fun MainAppContent(
                     route = route,
                     navController = navController,
                     externalPlayerId = playerSettingsUiState.externalPlayerId,
+                    externalPlayerCustomLinkTemplate = playerSettingsUiState.externalPlayerCustomLinkTemplate,
                     externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                     externalPlayerFailedText = externalPlayerFailedText,
                     onExternalPlayerLaunch = { launch, contentEndSeconds ->

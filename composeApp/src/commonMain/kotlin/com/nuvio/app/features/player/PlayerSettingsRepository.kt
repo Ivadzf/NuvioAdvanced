@@ -69,6 +69,7 @@ data class PlayerSettingsUiState(
     val externalPlayerForwardSubtitles: Boolean = false,
     val externalPlayerSendSkipSegments: Boolean = false,
     val externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId(),
+    val externalPlayerCustomLinkTemplate: String = "",
     val preferredAudioLanguage: String = AudioLanguageOption.DEVICE,
     val secondaryPreferredAudioLanguage: String? = null,
     val preferredSubtitleLanguage: String = SubtitleLanguageOption.NONE,
@@ -82,6 +83,7 @@ data class PlayerSettingsUiState(
     val streamAutoPlayFallbackOnFailure: Boolean = true,
     val streamAutoPlayFallbackMaxSources: Int = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES,
     val streamAutoPlayFallbackStartupTimeoutSeconds: Int = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS,
+    val streamAutoPlayParallelResolveEnabled: Boolean = false,
     val androidLibmpvVideoOutput: AndroidLibmpvVideoOutput = AndroidLibmpvVideoOutput.GpuNext,
     val androidLibmpvHardwareDecodingEnabled: Boolean = true,
     val androidLibmpvYuv420pEnabled: Boolean = false,
@@ -236,6 +238,7 @@ object PlayerSettingsRepository {
     private var externalPlayerForwardSubtitles = false
     private var externalPlayerSendSkipSegments = false
     private var externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId()
+    private var externalPlayerCustomLinkTemplate = ""
     private var preferredAudioLanguage = AudioLanguageOption.DEVICE
     private var secondaryPreferredAudioLanguage: String? = null
     private var preferredSubtitleLanguage = SubtitleLanguageOption.NONE
@@ -249,6 +252,7 @@ object PlayerSettingsRepository {
     private var streamAutoPlayFallbackOnFailure = true
     private var streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     private var streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+    private var streamAutoPlayParallelResolveEnabled = false
     private var androidLibmpvVideoOutput = AndroidLibmpvVideoOutput.GpuNext
     private var androidLibmpvHardwareDecodingEnabled = true
     private var androidLibmpvYuv420pEnabled = false
@@ -379,6 +383,7 @@ object PlayerSettingsRepository {
         externalPlayerForwardSubtitles = false
         externalPlayerSendSkipSegments = false
         externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
+        externalPlayerCustomLinkTemplate = ""
         preferredAudioLanguage = AudioLanguageOption.DEVICE
         secondaryPreferredAudioLanguage = null
         preferredSubtitleLanguage = SubtitleLanguageOption.NONE
@@ -392,6 +397,7 @@ object PlayerSettingsRepository {
         streamAutoPlayFallbackOnFailure = true
         streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
         streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+        streamAutoPlayParallelResolveEnabled = false
         androidLibmpvVideoOutput = AndroidLibmpvVideoOutput.GpuNext
         androidLibmpvHardwareDecodingEnabled = true
         androidLibmpvYuv420pEnabled = false
@@ -525,6 +531,8 @@ object PlayerSettingsRepository {
         externalPlayerSendSkipSegments = PlayerSettingsStorage.loadExternalPlayerSendSkipSegments() ?: false
         externalPlayerId = PlayerSettingsStorage.loadExternalPlayerId()
             ?: ExternalPlayerPlatform.defaultPlayerId()
+        externalPlayerCustomLinkTemplate =
+            PlayerSettingsStorage.loadExternalPlayerCustomLinkTemplate().orEmpty()
         preferredAudioLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredAudioLanguage())
                 ?: AudioLanguageOption.DEVICE
@@ -582,6 +590,8 @@ object PlayerSettingsRepository {
         streamAutoPlayFallbackStartupTimeoutSeconds = PlayerSettingsStorage.loadStreamAutoPlayFallbackStartupTimeoutSeconds()
             ?.let(::normalizeSourceStartupTimeoutSeconds)
             ?: DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
+        streamAutoPlayParallelResolveEnabled =
+            PlayerSettingsStorage.loadStreamAutoPlayParallelResolveEnabled() ?: false
         androidLibmpvVideoOutput = PlayerSettingsStorage.loadAndroidLibmpvVideoOutput()
             ?.let { runCatching { AndroidLibmpvVideoOutput.valueOf(it) }.getOrNull() }
             ?: AndroidLibmpvVideoOutput.GpuNext
@@ -1001,6 +1011,15 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveExternalPlayerId(normalized)
     }
 
+    fun setExternalPlayerCustomLinkTemplate(template: String) {
+        ensureLoaded()
+        val normalized = template.trim()
+        if (externalPlayerCustomLinkTemplate == normalized) return
+        externalPlayerCustomLinkTemplate = normalized
+        publish()
+        PlayerSettingsStorage.saveExternalPlayerCustomLinkTemplate(normalized)
+    }
+
     fun setExternalPlayerForwardSubtitles(enabled: Boolean) {
         ensureLoaded()
         if (externalPlayerForwardSubtitles == enabled) return
@@ -1153,6 +1172,14 @@ object PlayerSettingsRepository {
         streamAutoPlayFallbackStartupTimeoutSeconds = normalized
         publish()
         PlayerSettingsStorage.saveStreamAutoPlayFallbackStartupTimeoutSeconds(normalized)
+    }
+
+    fun setStreamAutoPlayParallelResolveEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (streamAutoPlayParallelResolveEnabled == enabled) return
+        streamAutoPlayParallelResolveEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveStreamAutoPlayParallelResolveEnabled(enabled)
     }
 
     fun setAndroidLibmpvVideoOutput(output: AndroidLibmpvVideoOutput) {
@@ -1909,6 +1936,7 @@ object PlayerSettingsRepository {
             externalPlayerForwardSubtitles = externalPlayerForwardSubtitles,
             externalPlayerSendSkipSegments = externalPlayerSendSkipSegments,
             externalPlayerId = externalPlayerId,
+            externalPlayerCustomLinkTemplate = externalPlayerCustomLinkTemplate,
             preferredAudioLanguage = preferredAudioLanguage,
             secondaryPreferredAudioLanguage = secondaryPreferredAudioLanguage,
             preferredSubtitleLanguage = preferredSubtitleLanguage,
@@ -1926,6 +1954,7 @@ object PlayerSettingsRepository {
             streamAutoPlayFallbackOnFailure = streamAutoPlayFallbackOnFailure,
             streamAutoPlayFallbackMaxSources = streamAutoPlayFallbackMaxSources,
             streamAutoPlayFallbackStartupTimeoutSeconds = streamAutoPlayFallbackStartupTimeoutSeconds,
+            streamAutoPlayParallelResolveEnabled = streamAutoPlayParallelResolveEnabled,
             androidLibmpvVideoOutput = androidLibmpvVideoOutput,
             androidLibmpvHardwareDecodingEnabled = androidLibmpvHardwareDecodingEnabled,
             androidLibmpvYuv420pEnabled = androidLibmpvYuv420pEnabled,

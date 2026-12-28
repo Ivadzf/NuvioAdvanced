@@ -207,6 +207,18 @@ fun StreamsScreen(
         mutableStateOf<Pair<StreamItem, HlsDownloadTrackOptions>?>(null)
     }
     var streamSearchQuery by rememberSaveable(videoId) { mutableStateOf("") }
+    var activeQuickFilterId by rememberSaveable(videoId) { mutableStateOf<String?>(null) }
+    var showUserFilterEditor by rememberSaveable { mutableStateOf(false) }
+    // Filtro ativo apagado no editor: limpa em vez de esconder tudo.
+    LaunchedEffect(streamDisplaySettings.userFilters, activeQuickFilterId) {
+        val activeId = activeQuickFilterId ?: return@LaunchedEffect
+        if (streamDisplaySettings.userFilters.quickFilters.none { it.id == activeId }) {
+            activeQuickFilterId = null
+        }
+    }
+    val toggleQuickFilter: (UserQuickFilter) -> Unit = { filter ->
+        activeQuickFilterId = if (activeQuickFilterId == filter.id) null else filter.id
+    }
     val downloadScope = rememberCoroutineScope()
     var preferredFilterApplied by remember(videoId) { mutableStateOf(false) }
     val episodeProgress = watchProgressUiState.progressForVideo(
@@ -394,6 +406,10 @@ fun StreamsScreen(
                 onStreamLongPress = { stream -> streamActionsTarget = stream },
                 onRefresh = reloadStreams,
                 backgroundMode = streamDisplaySettings.backgroundMode,
+                quickFilters = streamDisplaySettings.userFilters.quickFilters,
+                activeQuickFilterId = activeQuickFilterId,
+                onToggleQuickFilter = toggleQuickFilter,
+                onEditQuickFilters = { showUserFilterEditor = true },
             )
         } else {
             MobileStreamsLayout(
@@ -417,7 +433,15 @@ fun StreamsScreen(
                 onStreamSelected = onStreamSelected,
                 onStreamLongPress = { stream -> streamActionsTarget = stream },
                 onRefresh = reloadStreams,
+                quickFilters = streamDisplaySettings.userFilters.quickFilters,
+                activeQuickFilterId = activeQuickFilterId,
+                onToggleQuickFilter = toggleQuickFilter,
+                onEditQuickFilters = { showUserFilterEditor = true },
             )
+        }
+
+        if (showUserFilterEditor) {
+            UserStreamFiltersEditorDialog(onDismiss = { showUserFilterEditor = false })
         }
 
         Row(
@@ -546,6 +570,10 @@ private fun MobileStreamsLayout(
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
     onStreamLongPress: (StreamItem) -> Unit,
     onRefresh: () -> Unit,
+    quickFilters: List<UserQuickFilter>,
+    activeQuickFilterId: String?,
+    onToggleQuickFilter: (UserQuickFilter) -> Unit,
+    onEditQuickFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cinematic = backgroundMode == StreamBackgroundMode.Cinematic && heroArtwork != null
@@ -602,10 +630,14 @@ private fun MobileStreamsLayout(
                         onFilterSelected = { addonId -> StreamsRepository.selectFilter(addonId) },
                         onRefresh = onRefresh,
                     )
+                    val searchedResult = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
+                    val activeQuickFilter = quickFilters.firstOrNull { it.id == activeQuickFilterId }
+                    val listUiState = rememberQuickFilterResult(searchedResult, activeQuickFilter)
+                    val quickFilterCounts = rememberQuickFilterCounts(searchedResult.uiState, quickFilters)
                     val smartSettings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
                     val smartStreams = if (smartSettings.smartSorting) {
                         rememberSmartStreams(
-                            listState = rememberStreamSearchResult(uiState, searchQuery, showSearchField).uiState,
+                            listState = listUiState.uiState,
                             allState = uiState,
                             debridEnabled = debridEnabled,
                             isEpisode = isEpisode,
@@ -628,7 +660,15 @@ private fun MobileStreamsLayout(
                         )
                     }
 
-                    val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
+                    QuickFilterPillsRow(
+                        filters = quickFilters,
+                        counts = quickFilterCounts,
+                        activeFilterId = activeQuickFilterId,
+                        onToggleFilter = onToggleQuickFilter,
+                        onEditClick = onEditQuickFilters,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+
                     if (listUiState.isEmptyBecauseOfSearch) {
                         StreamSearchEmptyBlock(modifier = Modifier.weight(1f))
                         return@Column
@@ -1630,7 +1670,13 @@ internal fun rememberStreamSearchResult(
     query: String,
     enabled: Boolean,
 ): StreamSearchResult = remember(uiState, query, enabled) {
-    val terms = if (enabled) query.trim().lowercase().split(' ').filter { it.isNotEmpty() } else emptyList()
+    val trimmedQuery = query.trim()
+    val terms = when {
+        !enabled || trimmedQuery.isEmpty() -> emptyList()
+        // /regex/ vai inteiro (pode ter espacos); palavras separam como antes.
+        userPatternRegexBody(trimmedQuery) != null -> listOf(trimmedQuery)
+        else -> trimmedQuery.lowercase().split(' ').filter { it.isNotEmpty() }
+    }
     if (terms.isEmpty()) return@remember StreamSearchResult(uiState, isEmptyBecauseOfSearch = false)
     val groups = uiState.groups.map { group ->
         group.copy(streams = group.streams.filter { it.matchesSearchTerms(terms) })
@@ -1643,16 +1689,41 @@ internal fun rememberStreamSearchResult(
 }
 
 private fun StreamItem.matchesSearchTerms(terms: List<String>): Boolean {
-    val haystack = buildString {
-        name?.let { append(it).append(' ') }
-        title?.let { append(it).append(' ') }
-        description?.let { append(it).append(' ') }
-        sourceName?.let { append(it).append(' ') }
-        append(addonName).append(' ')
-        behaviorHints.filename?.let { append(it).append(' ') }
-        badges.forEach { badge -> append(badge.name).append(' ') }
-    }.lowercase()
-    return terms.all { haystack.contains(it) }
+    if (terms.isEmpty()) return true
+    val haystack = searchHaystackLowercase()
+    // Termo comum = palavra; termo /regex/ = regex (invalida cai p/ palavras).
+    return terms.all { term -> cachedUserPatternMatcher(term)?.matches(haystack) ?: true }
+}
+
+/** Aplica o quick filter ativo sobre o resultado da busca (mesmo vazio amigavel). */
+@Composable
+internal fun rememberQuickFilterResult(
+    searchResult: StreamSearchResult,
+    filter: UserQuickFilter?,
+): StreamSearchResult = remember(searchResult, filter) {
+    if (filter == null) return@remember searchResult
+    val groups = searchResult.uiState.groups.map { group ->
+        group.copy(streams = group.streams.filter { stream -> stream.matchesUserPattern(filter.pattern) })
+    }
+    val filtered = searchResult.uiState.copy(groups = groups)
+    StreamSearchResult(
+        uiState = filtered,
+        isEmptyBecauseOfSearch = searchResult.isEmptyBecauseOfSearch ||
+            (searchResult.uiState.hasAnyStreams && !filtered.hasAnyStreams),
+    )
+}
+
+/** Quantas fontes cada pilula mostraria (respeita addon selecionado e busca). */
+@Composable
+internal fun rememberQuickFilterCounts(
+    uiState: StreamsUiState,
+    filters: List<UserQuickFilter>,
+): Map<String, Int> = remember(uiState, filters) {
+    if (filters.isEmpty()) return@remember emptyMap()
+    val streams = uiState.filteredGroups.flatMap { group -> group.streams }
+    filters.associate { filter ->
+        filter.id to streams.count { stream -> stream.matchesUserPattern(filter.pattern) }
+    }
 }
 
 @Composable

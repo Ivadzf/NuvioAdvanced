@@ -17,7 +17,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 data class StreamBadgeSettingsUiState(
+    /** Imports + selos do usuario ja somados (pronto p/ casar/exibir). */
     val rules: StreamBadgeRules = StreamBadgeRules(),
+    val userFilters: UserStreamFilters = UserStreamFilters(),
     val showFileSizeBadges: Boolean = true,
     val showAddonLogo: Boolean = false,
     val showStreamSearch: Boolean = false,
@@ -49,6 +51,7 @@ object StreamBadgeSettingsRepository {
 
     private var hasLoaded = false
     private var streamBadgeRules = StreamBadgeRules()
+    private var userStreamFilters = UserStreamFilters()
     private var showFileSizeBadges = true
     private var showAddonLogo = false
     private var showStreamSearch = false
@@ -69,6 +72,7 @@ object StreamBadgeSettingsRepository {
     fun clearLocalState() {
         hasLoaded = false
         streamBadgeRules = StreamBadgeRules()
+        userStreamFilters = UserStreamFilters()
         showFileSizeBadges = true
         showAddonLogo = false
         showStreamSearch = false
@@ -82,6 +86,47 @@ object StreamBadgeSettingsRepository {
     fun snapshot(): StreamBadgeRules {
         ensureLoaded()
         return _uiState.value.rules
+    }
+
+    fun userFiltersSnapshot(): UserStreamFilters {
+        ensureLoaded()
+        return userStreamFilters
+    }
+
+    fun upsertUserQuickFilter(filter: UserQuickFilter) {
+        ensureLoaded()
+        val next = userStreamFilters.upsertQuickFilter(filter)
+        if (next == userStreamFilters) return
+        userStreamFilters = next
+        saveUserStreamFilters()
+        publish()
+    }
+
+    fun deleteUserQuickFilter(id: String) {
+        ensureLoaded()
+        val next = userStreamFilters.deleteQuickFilter(id)
+        if (next == userStreamFilters) return
+        userStreamFilters = next
+        saveUserStreamFilters()
+        publish()
+    }
+
+    fun upsertUserStreamBadge(badge: UserStreamBadge) {
+        ensureLoaded()
+        val next = userStreamFilters.upsertBadge(badge)
+        if (next == userStreamFilters) return
+        userStreamFilters = next
+        saveUserStreamFilters()
+        publish()
+    }
+
+    fun deleteUserStreamBadge(id: String) {
+        ensureLoaded()
+        val next = userStreamFilters.deleteBadge(id)
+        if (next == userStreamFilters) return
+        userStreamFilters = next
+        saveUserStreamFilters()
+        publish()
     }
 
     fun showFileSizeBadgesSnapshot(): Boolean {
@@ -213,7 +258,11 @@ object StreamBadgeSettingsRepository {
         } else {
             null
         }
-        streamBadgeRules = storedRules ?: legacyRules ?: StreamBadgeRules()
+        // Imports gravados nao carregam selos do usuario (campo separado);
+        // zera por seguranca p/ nunca duplicar na injecao do publish().
+        streamBadgeRules = (storedRules ?: legacyRules ?: StreamBadgeRules())
+            .copy(userBadges = emptyList())
+        userStreamFilters = parseUserStreamFilters(StreamBadgeSettingsStorage.loadUserStreamFilters())
         showFileSizeBadges = StreamBadgeSettingsStorage.loadShowFileSizeBadges() ?: true
         showAddonLogo = StreamBadgeSettingsStorage.loadShowAddonLogo() ?: false
         showStreamSearch = StreamBadgeSettingsStorage.loadShowStreamSearch() ?: false
@@ -238,7 +287,8 @@ object StreamBadgeSettingsRepository {
 
     private fun publish() {
         _uiState.value = StreamBadgeSettingsUiState(
-            rules = streamBadgeRules,
+            rules = streamBadgeRules.copy(userBadges = userStreamFilters.badges),
+            userFilters = userStreamFilters,
             showFileSizeBadges = showFileSizeBadges,
             showAddonLogo = showAddonLogo,
             showStreamSearch = showStreamSearch,
@@ -249,8 +299,30 @@ object StreamBadgeSettingsRepository {
         )
     }
 
+    private fun saveUserStreamFilters() {
+        val normalizedFilters = userStreamFilters.normalized()
+        val payload = if (normalizedFilters.isEmpty) {
+            ""
+        } else {
+            json.encodeToString(normalizedFilters)
+        }
+        StreamBadgeSettingsStorage.saveUserStreamFilters(payload)
+    }
+
+    private fun parseUserStreamFilters(value: String?): UserStreamFilters {
+        if (value.isNullOrBlank()) return UserStreamFilters()
+        return try {
+            json.decodeFromString<UserStreamFilters>(value).normalized()
+        } catch (_: SerializationException) {
+            UserStreamFilters()
+        } catch (_: IllegalArgumentException) {
+            UserStreamFilters()
+        }
+    }
+
     private fun saveStreamBadgeRules() {
-        val normalizedRules = streamBadgeRules.normalized()
+        // Nunca grava selos do usuario junto dos imports (JSON separado).
+        val normalizedRules = streamBadgeRules.copy(userBadges = emptyList()).normalized()
         val payload = if (normalizedRules.hasImport) {
             json.encodeToString(normalizedRules)
         } else {

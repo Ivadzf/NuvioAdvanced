@@ -1,10 +1,13 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerSourceFallbackRunTest {
     private val sources = (1..4).map { index ->
@@ -48,6 +51,81 @@ class PlayerSourceFallbackRunTest {
         assertNull(run.resolved)
         assertEquals("not cached", run.failure)
         assertEquals(0, run.tried.attempts)
+    }
+
+    @Test
+    fun inParallelTheNextSourceStartsAfterTheDelayAndTheFirstResolvedWins() = runBlocking {
+        var firstCancelled = false
+        val run = resolveWithSourceFallback(
+            first = sources[0],
+            maxSources = 3,
+            parallel = true,
+            parallelDelayMs = 50L,
+            resolve = { stream ->
+                if (stream == sources[0]) {
+                    try {
+                        delay(5_000L)
+                    } catch (error: CancellationException) {
+                        firstCancelled = true
+                        throw error
+                    }
+                    resolved(stream)
+                } else {
+                    resolved(stream)
+                }
+            },
+            nextCandidate = { _, triedKeys ->
+                sources.firstOrNull { it.playerSourceIdentityKey() !in triedKeys }
+            },
+        )
+
+        assertEquals("Source 2", run.resolved)
+        assertEquals(1, run.tried.attempts)
+        assertEquals(sources.take(2).mapNotNull { it.playerSourceIdentityKey() }.toSet(), run.tried.keys)
+        assertTrue(firstCancelled)
+    }
+
+    @Test
+    fun inParallelAFastFirstSourceNeverStartsTheNext() = runBlocking {
+        val started = mutableListOf<String>()
+        val run = resolveWithSourceFallback(
+            first = sources[0],
+            maxSources = 3,
+            parallel = true,
+            parallelDelayMs = 50L,
+            resolve = { stream ->
+                started += stream.name.orEmpty()
+                resolved(stream)
+            },
+            nextCandidate = { _, triedKeys ->
+                sources.firstOrNull { it.playerSourceIdentityKey() !in triedKeys }
+            },
+        )
+
+        assertEquals("Source 1", run.resolved)
+        assertEquals(listOf("Source 1"), started)
+        assertEquals(0, run.tried.attempts)
+    }
+
+    @Test
+    fun inParallelAllFailingShowsTheLastSourcesFailure() = runBlocking {
+        val run = resolveWithSourceFallback<String, String>(
+            first = sources[0],
+            maxSources = 2,
+            parallel = true,
+            parallelDelayMs = 10L,
+            resolve = { stream ->
+                delay(if (stream == sources[0]) 100L else 0L)
+                PlayerSourceResolveAttempt.Failed("failed ${stream.name}")
+            },
+            nextCandidate = { _, triedKeys ->
+                sources.firstOrNull { it.playerSourceIdentityKey() !in triedKeys }
+            },
+        )
+
+        assertNull(run.resolved)
+        assertEquals("failed Source 3", run.failure)
+        assertEquals(2, run.tried.attempts)
     }
 
     private fun resolved(stream: StreamItem) = PlayerSourceResolveAttempt.Resolved(stream.name.orEmpty())

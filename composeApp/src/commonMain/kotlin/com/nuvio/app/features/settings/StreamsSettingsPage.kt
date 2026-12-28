@@ -61,6 +61,8 @@ import com.nuvio.app.features.streams.StreamBadgeRules
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.StreamBackgroundMode
+import com.nuvio.app.features.streams.UserFilterEditorSection
+import com.nuvio.app.features.streams.UserStreamFiltersEditorDialog
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -102,6 +104,11 @@ import nuvio.composeapp.generated.resources.settings_stream_addon_logo_title
 import nuvio.composeapp.generated.resources.settings_stream_addon_logo_description
 import nuvio.composeapp.generated.resources.settings_stream_display_section
 import nuvio.composeapp.generated.resources.settings_stream_search_title
+import nuvio.composeapp.generated.resources.settings_quick_filters_title
+import nuvio.composeapp.generated.resources.settings_quick_filters_description
+import nuvio.composeapp.generated.resources.settings_user_badges_title
+import nuvio.composeapp.generated.resources.settings_user_badges_description
+import nuvio.composeapp.generated.resources.settings_user_filters_saved_count
 import nuvio.composeapp.generated.resources.settings_stream_search_description
 import nuvio.composeapp.generated.resources.settings_stream_background_title
 import nuvio.composeapp.generated.resources.settings_stream_background_description
@@ -120,6 +127,7 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
         var showBadgePositionDialog by rememberSaveable { mutableStateOf(false) }
         var showPlayerBadgesDialog by rememberSaveable { mutableStateOf(false) }
         var showBackgroundDialog by rememberSaveable { mutableStateOf(false) }
+        var userFilterEditorSection by remember { mutableStateOf<UserFilterEditorSection?>(null) }
         val badgePlacementLabel = streamBadgePlacementLabel(currentSettings.badgePlacement)
 
         SettingsSection(
@@ -145,6 +153,19 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                     description = badgeRulesPreview(currentRules),
                     isTablet = isTablet,
                     onClick = { showBadgeImportDialog = true },
+                )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_user_badges_title),
+                    description = if (currentSettings.userFilters.badges.isEmpty()) {
+                        stringResource(Res.string.settings_user_badges_description)
+                    } else {
+                        stringResource(
+                            Res.string.settings_user_filters_saved_count,
+                            currentSettings.userFilters.badges.size,
+                        )
+                    },
+                    isTablet = isTablet,
+                    onClick = { userFilterEditorSection = UserFilterEditorSection.BADGES },
                 )
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_stream_badges_in_player_title),
@@ -208,7 +229,27 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
                     isTablet = isTablet,
                     onCheckedChange = StreamBadgeSettingsRepository::setShowStreamSearch,
                 )
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_quick_filters_title),
+                    description = if (currentSettings.userFilters.quickFilters.isEmpty()) {
+                        stringResource(Res.string.settings_quick_filters_description)
+                    } else {
+                        stringResource(
+                            Res.string.settings_user_filters_saved_count,
+                            currentSettings.userFilters.quickFilters.size,
+                        )
+                    },
+                    isTablet = isTablet,
+                    onClick = { userFilterEditorSection = UserFilterEditorSection.QUICK_FILTERS },
+                )
             }
+        }
+
+        userFilterEditorSection?.let { section ->
+            UserStreamFiltersEditorDialog(
+                onDismiss = { userFilterEditorSection = null },
+                initialSection = section,
+            )
         }
 
         if (showBadgeImportDialog) {

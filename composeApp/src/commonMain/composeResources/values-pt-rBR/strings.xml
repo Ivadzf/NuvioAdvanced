@@ -1344,6 +1344,10 @@
     <string name="settings_playback_external_player_send_skip_segments">Enviar marcações de abertura e encerramento</string>
     <string name="settings_playback_external_player_send_skip_segments_description">Envia todas as marcações de pulo disponíveis para episódios e filmes. O player externo controla quando pular, independentemente destas configurações.</string>
     <string name="settings_playback_external_player_none_available">Nenhum player externo compatível instalado</string>
+    <string name="settings_playback_external_player_custom_link">Link personalizado</string>
+    <string name="settings_playback_external_player_custom_link_description">Usado quando Link personalizado é o player externo escolhido. {url} é substituído pelo endereço da fonte e {title} pelo título, os dois codificados para URL. Exemplo: meuplayer://play?url={url}&amp;title={title}. Se o link estiver vazio ou inválido, abre o player externo normal.</string>
+    <string name="settings_playback_external_player_custom_link_placeholder">meuplayer://play?url={url}</string>
+    <string name="settings_playback_external_player_custom_link_invalid">O link precisa conter {url}.</string>
     <string name="settings_playback_player_preference">Player</string>
     <string name="settings_playback_player_preference_internal">Interno</string>
     <string name="settings_playback_player_preference_external">Externo</string>
@@ -1509,6 +1513,8 @@
     <string name="settings_playback_fallback_next_source_description">Se uma fonte não abrir, parar com erro ou travar sem iniciar, troca pra próxima melhor fonte conhecida na mesma posição e avisa. Travar depois que a reprodução começou nunca troca sem seu OK.</string>
     <string name="settings_playback_fallback_max_sources">Fontes para tentar em caso de falha</string>
     <string name="settings_playback_fallback_startup_timeout">Tempo para uma fonte iniciar</string>
+    <string name="settings_playback_parallel_resolve">Resolver versões em paralelo</string>
+    <string name="settings_playback_parallel_resolve_description">Quando o próximo episódio é escolhido automaticamente e uma fonte demora alguns segundos para resolver, começa a resolver a próxima versão ao mesmo tempo; a primeira que ficar pronta toca. Atenção: em serviços debrid, cada versão iniciada pode adicionar o arquivo à sua conta, mesmo as que não tocam.</string>
     <string name="settings_playback_fallback_next_source_blocked_by_engine_switch">Desative a troca automática de motor em erro de reprodução para usar esta opção.</string>
     <string name="player_error_source_startup_timeout">A fonte não iniciou dentro de %1$d segundos.</string>
     <!-- Espelho de settings_playback_minutes_before_end: o EN repete "Threshold Minutes" e a chave não tem consumidor; manter igual ao EN, não divergir. -->
@@ -2742,6 +2748,7 @@
     </plurals>
     <string name="collections_editor_trakt_list_title_format">Lista do Trakt %1$s</string>
     <string name="external_player_android_system">Player do sistema Android</string>
+    <string name="external_player_custom_link">Link personalizado</string>
     <string name="p2p_consent_title">Streaming P2P</string>
     <string name="p2p_consent_body">Esta stream utiliza tecnologia ponto a ponto (P2P). Ao ativar o P2P, você reconhece e concorda que:\n\n• Seu endereço IP ficará visível para outros peers na rede\n• Você é o único responsável pelo conteúdo que acessa\n• Você confirma que tem o direito legal de transmitir este conteúdo em sua jurisdição\n• O Nuvio não hospeda, distribui nem controla qualquer conteúdo P2P\n• O Nuvio não assume responsabilidade por quaisquer consequências legais resultantes do uso de streaming P2P\n\nVocê utiliza este recurso inteiramente por sua conta e risco. O P2P pode ser desativado a qualquer momento nas Configurações.</string>
     <string name="p2p_consent_enable">Ativar P2P</string>
@@ -3131,4 +3138,25 @@
     <string name="player_android_libmpv_output_gpu_desc">Renderizador de compatibilidade para dispositivos com problemas no GPU next.</string>
     <string name="settings_integrations_discord_removed_title">Discord (removido)</string>
     <string name="settings_integrations_discord_removed_description">O Rich Presence foi removido: ele entrava com o token da sua conta do Discord, o que pode suspender a conta. Qualquer login salvo foi apagado.</string>
+    <string name="streams_quick_filters_edit">Editar filtros rápidos</string>
+    <string name="settings_quick_filters_title">Filtros rápidos</string>
+    <string name="settings_quick_filters_description">Pílulas salvas acima da lista de fontes. Toque em uma para filtrar por palavras ou /regex/.</string>
+    <string name="settings_user_badges_title">Meus selos</string>
+    <string name="settings_user_badges_description">Selos de texto coloridos criados por você nos cards de fontes, junto aos pacotes importados.</string>
+    <string name="settings_user_filters_saved_count">%1$d salvos</string>
+    <string name="user_filters_editor_title">Filtros rápidos e selos</string>
+    <string name="user_filters_quick_section">Filtros rápidos</string>
+    <string name="user_filters_badges_section">Meus selos</string>
+    <string name="user_filters_empty_quick">Nenhum filtro rápido ainda.</string>
+    <string name="user_filters_empty_badges">Nenhum selo ainda.</string>
+    <string name="user_filters_add_quick">Adicionar filtro rápido</string>
+    <string name="user_filters_add_badge">Adicionar selo</string>
+    <string name="user_filters_edit_quick_title">Editar filtro rápido</string>
+    <string name="user_filters_edit_badge_title">Editar selo</string>
+    <string name="user_filters_name_label">Nome</string>
+    <string name="user_filters_pattern_label">Palavras ou /regex/</string>
+    <string name="user_filters_pattern_hint">Todas as palavras precisam corresponder, sem diferenciar maiúsculas. Use barras para regex, ex. /1080p|2160p/.</string>
+    <string name="user_filters_color_label">Cor (hex)</string>
+    <string name="user_filters_color_invalid">Use uma cor hex de 6 dígitos, ex. #5B8DEF.</string>
+    <string name="user_filters_regex_invalid">Regex inválida: vai corresponder como palavras simples.</string>
 </resources>
