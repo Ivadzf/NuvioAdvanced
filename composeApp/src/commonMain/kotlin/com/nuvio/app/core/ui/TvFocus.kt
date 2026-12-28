@@ -2,9 +2,7 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusRestorer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -16,7 +14,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.ExperimentalFocusRestorerApi
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
@@ -105,7 +105,7 @@ fun Modifier.tvInitialFocus(enabled: Boolean = true): Modifier {
  * foco volta ao contêiner (voltar de detalhes/sheet), em vez de pular
  * pro primeiro item.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFocusRestorerApi::class)
 @Composable
 fun Modifier.tvFocusRestorer(): Modifier {
     val isTv = rememberIsTvFormFactor()
