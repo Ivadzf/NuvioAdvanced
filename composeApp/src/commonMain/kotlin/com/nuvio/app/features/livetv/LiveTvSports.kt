@@ -95,6 +95,13 @@ data class LiveTvSportsLeague(
     val id: String,
     val label: String,
     val path: String,
+    /**
+     * Dias buscados por liga (janela centrada em hoje): liga principal
+     * cobre a faixa inteira (-3..+7); liga secundaria cobre -1..+1 p/
+     * ampliar a cobertura sem multiplicar pedidos a ESPN (429 pausa
+     * tudo, ver cache/pausa do 10126).
+     */
+    val fetchWindowDays: Int = 3,
 )
 
 // Esportes enxuto (jogo x canais da lista + seguir time + lembrete):
@@ -109,22 +116,74 @@ data class LiveTvSportsLeague(
 // casamento com canal e por nome dos times/emissora declarada e, como
 // apoio rotulado, pela grade (EPG) -- nunca canal inventado.
 internal val liveTvSportsLeagues = listOf(
-    LiveTvSportsLeague("bra.1", "Brasileirão Série A", "soccer/bra.1"),
-    LiveTvSportsLeague("bra.copa_do_brazil", "Copa do Brasil", "soccer/bra.copa_do_brazil"),
-    LiveTvSportsLeague("conmebol.libertadores", "Libertadores", "soccer/conmebol.libertadores"),
-    LiveTvSportsLeague("eng.1", "Premier League", "soccer/eng.1"),
-    LiveTvSportsLeague("esp.1", "LaLiga", "soccer/esp.1"),
-    LiveTvSportsLeague("ita.1", "Serie A", "soccer/ita.1"),
-    LiveTvSportsLeague("ger.1", "Bundesliga", "soccer/ger.1"),
-    LiveTvSportsLeague("fra.1", "Ligue 1", "soccer/fra.1"),
-    LiveTvSportsLeague("uefa.champions", "Champions League", "soccer/uefa.champions"),
+    // Brasil e America do Sul primeiro (padrao do Davi); favorita do
+    // usuario manda na ordem da lista quando ele marca.
+    LiveTvSportsLeague("bra.1", "Brasileirão Série A", "soccer/bra.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("bra.2", "Brasileirão Série B", "soccer/bra.2"),
+    LiveTvSportsLeague("bra.copa_do_brazil", "Copa do Brasil", "soccer/bra.copa_do_brazil", fetchWindowDays = 11),
+    LiveTvSportsLeague("bra.copa_do_nordeste", "Copa do Nordeste", "soccer/bra.copa_do_nordeste"),
+    LiveTvSportsLeague("conmebol.libertadores", "Libertadores", "soccer/conmebol.libertadores", fetchWindowDays = 11),
+    LiveTvSportsLeague("conmebol.sudamericana", "Sul-Americana", "soccer/conmebol.sudamericana"),
+    LiveTvSportsLeague("arg.1", "Liga Argentina", "soccer/arg.1"),
+    LiveTvSportsLeague("mex.1", "Liga MX", "soccer/mex.1"),
+    LiveTvSportsLeague("usa.1", "MLS", "soccer/usa.1"),
+    LiveTvSportsLeague("chi.1", "Campeonato Chileno", "soccer/chi.1"),
+    LiveTvSportsLeague("col.1", "Campeonato Colombiano", "soccer/col.1"),
+    LiveTvSportsLeague("uru.1", "Campeonato Uruguaio", "soccer/uru.1"),
+    LiveTvSportsLeague("par.1", "Campeonato Paraguaio", "soccer/par.1"),
+    LiveTvSportsLeague("per.1", "Liga Peruana", "soccer/per.1"),
+    LiveTvSportsLeague("ecu.1", "Liga Equatoriana", "soccer/ecu.1"),
+    LiveTvSportsLeague("eng.1", "Premier League", "soccer/eng.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("esp.1", "LaLiga", "soccer/esp.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("ita.1", "Serie A", "soccer/ita.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("ger.1", "Bundesliga", "soccer/ger.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("fra.1", "Ligue 1", "soccer/fra.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("por.1", "Primeira Liga", "soccer/por.1", fetchWindowDays = 11),
+    LiveTvSportsLeague("ned.1", "Eredivisie", "soccer/ned.1"),
+    LiveTvSportsLeague("tur.1", "Campeonato Turco", "soccer/tur.1"),
+    LiveTvSportsLeague("sco.1", "Campeonato Escocês", "soccer/sco.1"),
+    LiveTvSportsLeague("bel.1", "Campeonato Belga", "soccer/bel.1"),
+    LiveTvSportsLeague("aut.1", "Bundesliga Austríaca", "soccer/aut.1"),
+    LiveTvSportsLeague("uefa.champions", "Champions League", "soccer/uefa.champions", fetchWindowDays = 11),
     LiveTvSportsLeague("uefa.europa", "Europa League", "soccer/uefa.europa"),
+    LiveTvSportsLeague("uefa.europa.conf", "Conference League", "soccer/uefa.europa.conf"),
+    LiveTvSportsLeague("eng.2", "Championship", "soccer/eng.2"),
+    LiveTvSportsLeague("esp.2", "LaLiga 2", "soccer/esp.2"),
+    LiveTvSportsLeague("ita.2", "Serie B Italiana", "soccer/ita.2"),
+    LiveTvSportsLeague("ger.2", "2. Bundesliga", "soccer/ger.2"),
+    LiveTvSportsLeague("fra.2", "Ligue 2", "soccer/fra.2"),
+    LiveTvSportsLeague("eng.fa", "Copa da Inglaterra", "soccer/eng.fa"),
+    LiveTvSportsLeague("eng.league_cup", "Copa da Liga Inglesa", "soccer/eng.league_cup"),
+    LiveTvSportsLeague("esp.copa_del_rey", "Copa do Rei", "soccer/esp.copa_del_rey"),
+    LiveTvSportsLeague("ita.coppa_italia", "Copa da Itália", "soccer/ita.coppa_italia"),
+    LiveTvSportsLeague("ger.dfb_pokal", "Copa da Alemanha", "soccer/ger.dfb_pokal"),
+    LiveTvSportsLeague("fra.coupe_de_france", "Copa da França", "soccer/fra.coupe_de_france"),
+    LiveTvSportsLeague("fifa.world", "Copa do Mundo", "soccer/fifa.world"),
+    LiveTvSportsLeague("fifa.wwc", "Copa do Mundo Feminina", "soccer/fifa.wwc"),
+    LiveTvSportsLeague("conmebol.america", "Copa América", "soccer/conmebol.america"),
+    LiveTvSportsLeague("uefa.euro", "Eurocopa", "soccer/uefa.euro"),
+    LiveTvSportsLeague("uefa.nations", "Liga das Nações", "soccer/uefa.nations"),
     LiveTvSportsLeague("idn.1", "Liga 1 Indonesia", "soccer/idn.1"),
-    LiveTvSportsLeague("nba", "NBA", "basketball/nba"),
-    LiveTvSportsLeague("nfl", "NFL", "football/nfl"),
-    LiveTvSportsLeague("nhl", "NHL", "hockey/nhl"),
-    LiveTvSportsLeague("mlb", "MLB", "baseball/mlb"),
-    LiveTvSportsLeague("ufc", "UFC", "mma/ufc"),
+    LiveTvSportsLeague("nba", "NBA", "basketball/nba", fetchWindowDays = 11),
+    LiveTvSportsLeague("wnba", "WNBA", "basketball/wnba"),
+    LiveTvSportsLeague("nba-development", "NBA G League", "basketball/nba-development"),
+    LiveTvSportsLeague("mens-college-basketball", "NCAA Basquete Masculino", "basketball/mens-college-basketball"),
+    LiveTvSportsLeague("womens-college-basketball", "NCAA Basquete Feminino", "basketball/womens-college-basketball"),
+    LiveTvSportsLeague("euroleague", "EuroLeague", "basketball/euroleague"),
+    LiveTvSportsLeague("nfl", "NFL", "football/nfl", fetchWindowDays = 11),
+    LiveTvSportsLeague("college-football", "NCAA Futebol Americano", "football/college-football"),
+    LiveTvSportsLeague("nhl", "NHL", "hockey/nhl", fetchWindowDays = 11),
+    LiveTvSportsLeague("mens-college-hockey", "NCAA Hóquei Masculino", "hockey/mens-college-hockey"),
+    LiveTvSportsLeague("mlb", "MLB", "baseball/mlb", fetchWindowDays = 11),
+    LiveTvSportsLeague("college-baseball", "NCAA Beisebol", "baseball/college-baseball"),
+    LiveTvSportsLeague("ufc", "UFC", "mma/ufc", fetchWindowDays = 11),
+    LiveTvSportsLeague("atp", "Tênis ATP", "tennis/atp"),
+    LiveTvSportsLeague("wta", "Tênis WTA", "tennis/wta"),
+    LiveTvSportsLeague("pga", "Golfe PGA", "golf/pga"),
+    LiveTvSportsLeague("lpga", "Golfe LPGA", "golf/lpga"),
+    LiveTvSportsLeague("f1", "Fórmula 1", "racing/f1"),
+    LiveTvSportsLeague("cricket-ipl", "Críquete IPL", "cricket/8048"),
+    LiveTvSportsLeague("cricket-world-cup", "Críquete Copa do Mundo", "cricket/8039"),
 )
 
 enum class LiveTvSportsState { Upcoming, Live, Finished }
@@ -181,6 +240,14 @@ object LiveTvSportsRepository {
     private var cacheRestored = false
     @Volatile
     private var rateLimitedUntilMillis = 0L
+
+    /** Pausa ESPN compartilhada (placar + folha de detalhes). */
+    internal fun rateLimitedUntilMillis(): Long = rateLimitedUntilMillis
+
+    internal fun noteRateLimited() {
+        rateLimitedUntilMillis =
+            Clock.System.now().toEpochMilliseconds() + SPORTS_RATE_LIMIT_PAUSE_MILLIS
+    }
 
     // Snapshot em disco (lote 1 Enhanced): abrir Esportes mostra o
     // ultimo placar conhecido na hora e atualiza atras, em vez de
@@ -286,7 +353,7 @@ object LiveTvSportsRepository {
                 }
                 .distinctBy { "${it.league.id}:${it.id}" }
                 .sortedWith(liveTvSportsEventOrder)
-                .take(800)
+                .take(1600)
             val allFailed = results.isNotEmpty() && results.all { it.isFailure }
             val failures = results.mapIndexedNotNull { index, result ->
                 result.exceptionOrNull()?.let { "${liveTvSportsLeagues[index].label}: ${it.message ?: it::class.simpleName}" }
@@ -366,7 +433,11 @@ object LiveTvSportsRepository {
         // por dia e o caminho que responde, p/ todas as ligas.
         val perDay = mutableListOf<LiveTvSportsEvent>()
         var anyDaySucceeded = false
-        for (day in dates.days) {
+        // Janela da liga centrada em hoje (indice 3 da faixa -3..+7):
+        // principal busca os 11 dias, secundaria so -1..+1.
+        val radius = ((league.fetchWindowDays - 1) / 2).coerceIn(0, 5)
+        val leagueDays = dates.days.subList(3 - radius, 4 + radius)
+        for (day in leagueDays) {
             if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) break
             attempt("$base?dates=$day&limit=200")?.let { events ->
                 anyDaySucceeded = true
@@ -932,7 +1003,11 @@ internal fun LiveTvSportsEventCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (channels.isNotEmpty() || addonEvents.isNotEmpty()) {
+            // Jogo encerrado nao oferece reproduzir: canal/addon
+            // casado era do horario do jogo, nao e replay.
+            if (event.state != LiveTvSportsState.Finished &&
+                (channels.isNotEmpty() || addonEvents.isNotEmpty())
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

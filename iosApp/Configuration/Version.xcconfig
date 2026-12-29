@@ -280,7 +280,16 @@
 // estado lembrado por perfil e por fonte escolhida (organizador/
 // seletor mandam no nome); busca/filtro/organizar seguem planos.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10130
+// 10131: complementar Esportes (2026-12-29, prints Enhanced x Advanced):
+// jogo encerrado sem opcao de reproduzir (card/folha/Da pra assistir),
+// 66 ligas/esportes (BR/Sul-Americana/Europa/NCAA/tenis/golfe/F1/
+// criquete; principal janela -3..+7, secundaria -1..+1), contagem ao
+// vivo sempre visivel (chip hoje, Live now N, liga AO VIVO N) e folha
+// profunda Estatisticas/Tabela/Assistir (summary+standings ESPN:
+// momentos, barras, jogadores-chave, escalacao/formacao, ultimos 5,
+// local/publico, tabela com zonas/conferencias e times destacados).
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10131
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +66,42 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.live_tv_reminder_action
 import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
+import nuvio.composeapp.generated.resources.live_tv_sports_attendance
+import nuvio.composeapp.generated.resources.live_tv_sports_details_empty
+import nuvio.composeapp.generated.resources.live_tv_sports_details_failed
+import nuvio.composeapp.generated.resources.live_tv_sports_details_loading
+import nuvio.composeapp.generated.resources.live_tv_sports_key_moments
+import nuvio.composeapp.generated.resources.live_tv_sports_key_players
+import nuvio.composeapp.generated.resources.live_tv_sports_last_five
+import nuvio.composeapp.generated.resources.live_tv_sports_lineups
+import nuvio.composeapp.generated.resources.live_tv_sports_live_count
+import nuvio.composeapp.generated.resources.live_tv_sports_officials
+import nuvio.composeapp.generated.resources.live_tv_sports_periods
+import nuvio.composeapp.generated.resources.live_tv_sports_spoiler_hidden
+import nuvio.composeapp.generated.resources.live_tv_sports_sport_cricket
+import nuvio.composeapp.generated.resources.live_tv_sports_sport_golf
+import nuvio.composeapp.generated.resources.live_tv_sports_sport_racing
+import nuvio.composeapp.generated.resources.live_tv_sports_sport_tennis
+import nuvio.composeapp.generated.resources.live_tv_sports_standings_empty
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_corners
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_fouls
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_offsides
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_pass_accuracy
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_passes
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_possession
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_red_cards
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_saves
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_shots
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_shots_on_target
+import nuvio.composeapp.generated.resources.live_tv_sports_stat_yellow_cards
+import nuvio.composeapp.generated.resources.live_tv_sports_substitutes_used
+import nuvio.composeapp.generated.resources.live_tv_sports_tab_standings
+import nuvio.composeapp.generated.resources.live_tv_sports_tab_stats
+import nuvio.composeapp.generated.resources.live_tv_sports_team_stats
+import nuvio.composeapp.generated.resources.live_tv_sports_venue
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_can_watch
 import nuvio.composeapp.generated.resources.live_tv_sports_choose_teams
@@ -78,9 +114,7 @@ import nuvio.composeapp.generated.resources.live_tv_sports_filter_live
 import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
 import nuvio.composeapp.generated.resources.live_tv_sports_games_count
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
-import nuvio.composeapp.generated.resources.live_tv_sports_live_now
 import nuvio.composeapp.generated.resources.live_tv_sports_my_teams
-import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
 import nuvio.composeapp.generated.resources.live_tv_sports_no_watch_path
 import nuvio.composeapp.generated.resources.live_tv_sports_search_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_see_all
@@ -209,6 +243,10 @@ internal fun liveTvSportsSportLabelRes(sport: String): StringResource? = when (s
     "hockey" -> Res.string.live_tv_sports_sport_hockey
     "baseball" -> Res.string.live_tv_sports_sport_baseball
     "mma" -> Res.string.live_tv_sports_sport_mma
+    "tennis" -> Res.string.live_tv_sports_sport_tennis
+    "golf" -> Res.string.live_tv_sports_sport_golf
+    "racing" -> Res.string.live_tv_sports_sport_racing
+    "cricket" -> Res.string.live_tv_sports_sport_cricket
     else -> null
 }
 
@@ -279,13 +317,28 @@ internal fun liveTvSportsGroupByLeague(
         )
 }
 
-/** Chaves de jogo com caminho de assistir casado (canal ou addon). */
+/**
+ * Chaves de jogo com caminho de assistir casado (canal ou addon).
+ * Jogo encerrado nunca entra: canal casado era do horario do jogo,
+ * nao e replay -- "Da pra assistir" so promete jogo vivo/proximo.
+ */
 internal fun liveTvSportsCanWatchKeys(
+    events: List<LiveTvSportsEvent>,
     matchedChannels: Map<String, List<LiveTvSportsChannelMatch>>,
     matchedAddonEvents: Map<String, List<LiveTvSportsAddonEvent>>,
-): Set<String> = buildSet {
-    matchedChannels.forEach { (key, matches) -> if (matches.isNotEmpty()) add(key) }
-    matchedAddonEvents.forEach { (key, matches) -> if (matches.isNotEmpty()) add(key) }
+): Set<String> {
+    val finishedKeys = events
+        .filter { it.state == LiveTvSportsState.Finished }
+        .map(::liveTvSportsEventKey)
+        .toSet()
+    return buildSet {
+        matchedChannels.forEach { (key, matches) ->
+            if (matches.isNotEmpty() && key !in finishedKeys) add(key)
+        }
+        matchedAddonEvents.forEach { (key, matches) ->
+            if (matches.isNotEmpty() && key !in finishedKeys) add(key)
+        }
+    }
 }
 
 /**
@@ -399,7 +452,7 @@ internal fun LiveTvSportsHubChips(
                 count = canWatchCount,
             )
         }
-        if (showLiveChip && liveCount > 0) {
+        if (showLiveChip) {
             LiveTvPanelFilterChip(
                 label = stringResource(Res.string.live_tv_sports_filter_live),
                 selected = selectedFilter == LIVE_TV_SPORTS_FILTER_LIVE,
@@ -437,7 +490,7 @@ internal fun LiveTvSportsLiveNow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.live_tv_sports_live_now),
+                text = stringResource(Res.string.live_tv_sports_live_count, events.size),
                 style = MaterialTheme.typography.titleSmall,
                 color = tokens.colors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
@@ -571,18 +624,28 @@ internal fun LiveTvSportsLeagueHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = buildString {
-                    if (group.liveCount > 0) {
-                        append(stringResource(Res.string.live_tv_sports_live_badge))
-                        append(' ').append(group.liveCount).append(" · ")
-                    }
-                    append(stringResource(Res.string.live_tv_sports_games_count, group.events.size))
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = tokens.colors.textMuted,
-                maxLines = 1,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (group.liveCount > 0) {
+                    Text(
+                        text = "● " + stringResource(
+                            Res.string.live_tv_sports_live_badge,
+                        ) + " " + group.liveCount,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFE53935),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = stringResource(
+                        Res.string.live_tv_sports_games_count,
+                        group.events.size,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.colors.textMuted,
+                    maxLines = 1,
+                )
+            }
         }
         IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
             Icon(
@@ -628,6 +691,8 @@ internal fun LiveTvSportsGameSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 780.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -692,79 +757,638 @@ internal fun LiveTvSportsGameSheet(
                     color = tokens.colors.textMuted,
                 )
             }
-            val hasWatchPath = channels.isNotEmpty() || addonEvents.isNotEmpty()
-            if (hasWatchPath && event.state != LiveTvSportsState.Finished) {
-                Text(
-                    text = stringResource(Res.string.live_tv_sports_watch),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = tokens.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
+            // Abas da folha (modelo Enhanced adaptado): Estatisticas /
+            // Tabela / Assistir. Jogo encerrado nao tem aba Assistir --
+            // sem opcao de reproduzir o que ja acabou.
+            var selectedTab by remember(liveTvSportsEventKey(event)) { mutableStateOf("stats") }
+            var detailsReloadTick by remember(liveTvSportsEventKey(event)) { mutableStateOf(0) }
+            val detailsResult by produceState<LiveTvSportsDetailsResult?>(
+                initialValue = null,
+                liveTvSportsEventKey(event),
+                detailsReloadTick,
+            ) {
+                value = null
+                value = LiveTvSportsDetailsRepository.load(
+                    event = event,
+                    force = detailsReloadTick > 0,
                 )
-                // Streams de addon agrupadas por canal/addon, ao vivo
-                // primeiro na pratica: o grupo maior abre a lista.
-                liveTvSportsGroupAddonStreams(addonEvents).forEach { (addonName, streams) ->
-                    Text(
-                        text = addonName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.colors.textMuted,
+            }
+            val canWatch = event.state != LiveTvSportsState.Finished
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
+            ) {
+                LiveTvPanelFilterChip(
+                    label = stringResource(Res.string.live_tv_sports_tab_stats),
+                    selected = selectedTab == "stats",
+                    onClick = { selectedTab = "stats" },
+                )
+                LiveTvPanelFilterChip(
+                    label = stringResource(Res.string.live_tv_sports_tab_standings),
+                    selected = selectedTab == "standings",
+                    onClick = { selectedTab = "standings" },
+                )
+                if (canWatch) {
+                    LiveTvPanelFilterChip(
+                        label = stringResource(Res.string.live_tv_sports_watch),
+                        selected = selectedTab == "watch",
+                        onClick = { selectedTab = "watch" },
                     )
-                    streams.forEach { stream ->
-                        LiveTvSportsWatchRow(
-                            title = stream.name.ifBlank { addonName },
-                            subtitle = null,
-                            onClick = { onAddonEventClick(stream) },
-                        )
+                }
+            }
+            val spoilerHidden = hideScores && event.state != LiveTvSportsState.Upcoming
+            when (selectedTab) {
+                "standings" -> {
+                    if (spoilerHidden) {
+                        LiveTvSportsSpoilerNotice()
+                    } else {
+                        LiveTvSportsDetailsBody(
+                            result = detailsResult,
+                            onRetry = { detailsReloadTick += 1 },
+                        ) { details ->
+                            if (details.standings.isEmpty()) {
+                                Text(
+                                    text = stringResource(Res.string.live_tv_sports_standings_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.colors.textMuted,
+                                )
+                            } else {
+                                LiveTvSportsStandingsTable(event = event, groups = details.standings)
+                            }
+                        }
                     }
                 }
-                channels.forEach { match ->
-                    LiveTvSportsWatchRow(
-                        title = match.channel.name,
-                        subtitle = if (match.viaEpg) {
-                            stringResource(Res.string.live_tv_sports_epg_match)
+                "watch" -> {
+                    if (canWatch) {
+                        val hasWatchPath = channels.isNotEmpty() || addonEvents.isNotEmpty()
+                        if (hasWatchPath) {
+                            liveTvSportsGroupAddonStreams(addonEvents).forEach { (addonName, streams) ->
+                                Text(
+                                    text = addonName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.colors.textMuted,
+                                )
+                                streams.forEach { stream ->
+                                    LiveTvSportsWatchRow(
+                                        title = stream.name.ifBlank { addonName },
+                                        subtitle = null,
+                                        onClick = { onAddonEventClick(stream) },
+                                    )
+                                }
+                            }
+                            channels.forEach { match ->
+                                LiveTvSportsWatchRow(
+                                    title = match.channel.name,
+                                    subtitle = if (match.viaEpg) {
+                                        stringResource(Res.string.live_tv_sports_epg_match)
+                                    } else {
+                                        null
+                                    },
+                                    onClick = { onChannelClick(match.channel) },
+                                )
+                            }
                         } else {
-                            null
-                        },
-                        onClick = { onChannelClick(match.channel) },
-                    )
+                            Text(
+                                text = stringResource(Res.string.live_tv_sports_no_watch_path),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textMuted,
+                            )
+                        }
+                        if (event.state == LiveTvSportsState.Upcoming) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.colors.surface)
+                                    .clickable { onToggleReminder(event, channels.firstOrNull()?.channel) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (hasReminder) {
+                                        Icons.Rounded.NotificationsActive
+                                    } else {
+                                        Icons.Rounded.NotificationsNone
+                                    },
+                                    contentDescription = null,
+                                    tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (hasReminder) {
+                                            Res.string.live_tv_reminder_action_remove
+                                        } else {
+                                            Res.string.live_tv_reminder_action
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.colors.textPrimary,
+                                )
+                            }
+                        }
+                    }
                 }
-            } else if (event.state != LiveTvSportsState.Finished) {
+                else -> {
+                    if (spoilerHidden) {
+                        LiveTvSportsSpoilerNotice()
+                    } else {
+                        LiveTvSportsDetailsBody(
+                            result = detailsResult,
+                            onRetry = { detailsReloadTick += 1 },
+                        ) { details ->
+                            LiveTvSportsStatsSections(event = event, details = details)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Folha profunda: estatisticas / tabela (10131)
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun LiveTvSportsSpoilerNotice() {
+    Text(
+        text = stringResource(Res.string.live_tv_sports_spoiler_hidden),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.nuvio.colors.textMuted,
+    )
+}
+
+@Composable
+private fun LiveTvSportsDetailsBody(
+    result: LiveTvSportsDetailsResult?,
+    onRetry: () -> Unit,
+    content: @Composable (LiveTvSportsGameDetails) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    when (result) {
+        null -> Text(
+            text = stringResource(Res.string.live_tv_sports_details_loading),
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.colors.textMuted,
+        )
+        is LiveTvSportsDetailsResult.Failed -> Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.live_tv_sports_details_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.colors.textMuted,
+            )
+            LiveTvPanelFilterChip(
+                label = stringResource(Res.string.action_retry),
+                selected = false,
+                onClick = onRetry,
+            )
+        }
+        is LiveTvSportsDetailsResult.Loaded -> {
+            if (result.details.isEmpty) {
                 Text(
-                    text = stringResource(Res.string.live_tv_sports_no_watch_path),
+                    text = stringResource(Res.string.live_tv_sports_details_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.colors.textMuted,
                 )
+            } else {
+                content(result.details)
             }
-            if (event.state == LiveTvSportsState.Upcoming) {
+        }
+    }
+}
+
+@Composable
+private fun LiveTvSportsSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.nuvio.colors.textPrimary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+}
+
+@Composable
+private fun liveTvSportsStatLabel(stat: LiveTvSportsTeamStat): String = when (stat.key) {
+    "possessionPct" -> stringResource(Res.string.live_tv_sports_stat_possession)
+    "totalShots" -> stringResource(Res.string.live_tv_sports_stat_shots)
+    "shotsOnTarget" -> stringResource(Res.string.live_tv_sports_stat_shots_on_target)
+    "wonCorners" -> stringResource(Res.string.live_tv_sports_stat_corners)
+    "accuratePasses" -> stringResource(Res.string.live_tv_sports_stat_passes)
+    "passPct" -> stringResource(Res.string.live_tv_sports_stat_pass_accuracy)
+    "foulsCommitted" -> stringResource(Res.string.live_tv_sports_stat_fouls)
+    "offsides" -> stringResource(Res.string.live_tv_sports_stat_offsides)
+    "saves" -> stringResource(Res.string.live_tv_sports_stat_saves)
+    "yellowCards" -> stringResource(Res.string.live_tv_sports_stat_yellow_cards)
+    "redCards" -> stringResource(Res.string.live_tv_sports_stat_red_cards)
+    else -> stat.label
+}
+
+@Composable
+private fun LiveTvSportsStatsSections(
+    event: LiveTvSportsEvent,
+    details: LiveTvSportsGameDetails,
+) {
+    val tokens = MaterialTheme.nuvio
+    val home = event.competitors.firstOrNull { it.isHome }
+    val away = event.competitors.firstOrNull { !it.isHome }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (details.periodScores.isNotEmpty()) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_periods))
+            details.periodScores.forEach { (teamName, periods) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = teamName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = periods.joinToString("  ·  "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        if (details.moments.isNotEmpty()) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_key_moments))
+            details.moments.forEach { moment ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = moment.clock,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tokens.colors.accent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(44.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = moment.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textPrimary,
+                        )
+                        if (!moment.teamName.isNullOrBlank()) {
+                            Text(
+                                text = moment.teamName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tokens.colors.textMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (details.stats.isNotEmpty() && home != null && away != null) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_team_stats))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = home.shortName,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = away.shortName,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            details.stats.forEach { stat ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stat.homeValue,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(56.dp),
+                        )
+                        Text(
+                            text = liveTvSportsStatLabel(stat),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.colors.textMuted,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stat.awayValue,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    val homeNumber = stat.homeNumber
+                    val awayNumber = stat.awayNumber
+                    if (homeNumber != null && awayNumber != null && homeNumber + awayNumber > 0f) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(tokens.colors.surface),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(homeNumber / (homeNumber + awayNumber))
+                                    .height(4.dp)
+                                    .background(tokens.colors.accent),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (details.leaders.isNotEmpty()) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_key_players))
+            details.leaders.forEach { leader ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = leader.category,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.colors.textMuted,
+                    )
+                    Row {
+                        Text(
+                            text = listOfNotNull(leader.homeName, leader.homeValue)
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(leader.awayName, leader.awayValue)
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (details.lineups.isNotEmpty()) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_lineups))
+            details.lineups.forEach { lineup ->
+                Text(
+                    text = if (lineup.formation != null) {
+                        "${lineup.teamName} · ${lineup.formation}"
+                    } else {
+                        lineup.teamName
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                lineup.starters.forEach { player ->
+                    Text(
+                        text = player,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textSecondary,
+                    )
+                }
+                if (lineup.substitutes.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            Res.string.live_tv_sports_substitutes_used,
+                            lineup.substitutes.joinToString(", "),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textMuted,
+                    )
+                }
+            }
+        }
+        if (details.lastFive.isNotEmpty()) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_last_five))
+            details.lastFive.forEach { lastFive ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = lastFive.teamName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    lastFive.results.forEach { result ->
+                        Text(
+                            text = result,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    when (result) {
+                                        "W" -> Color(0xFF2E7D32)
+                                        "L" -> Color(0xFFC62828)
+                                        else -> Color(0xFF616161)
+                                    },
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (details.venue != null || details.attendance != null ||
+            details.officials.isNotEmpty()
+        ) {
+            LiveTvSportsSectionTitle(stringResource(Res.string.live_tv_sports_venue))
+            details.venue?.let { venue ->
+                Text(
+                    text = venue,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary,
+                )
+            }
+            details.attendance?.let { attendance ->
+                Text(
+                    text = stringResource(Res.string.live_tv_sports_attendance, attendance),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary,
+                )
+            }
+            if (details.officials.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        Res.string.live_tv_sports_officials,
+                        details.officials.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTvSportsStandingsTable(
+    event: LiveTvSportsEvent,
+    groups: List<LiveTvSportsStandingGroup>,
+) {
+    val tokens = MaterialTheme.nuvio
+    val sport = liveTvSportsSportOf(event.league)
+    // Colunas por esporte: (chave ESPN, rotulo curto).
+    val columns: List<Pair<String, String>> = when (sport) {
+        "soccer" -> listOf(
+            "gamesPlayed" to "J", "wins" to "V", "ties" to "E",
+            "losses" to "D", "pointDifferential" to "SG", "points" to "P",
+        )
+        "basketball" -> listOf(
+            "wins" to "V", "losses" to "D", "winPercent" to "%",
+            "gamesBehind" to "GB", "streak" to "Seq",
+        )
+        "hockey" -> listOf(
+            "gamesPlayed" to "J", "wins" to "V", "losses" to "D",
+            "otLosses" to "OT", "points" to "P",
+        )
+        "football" -> listOf(
+            "wins" to "V", "losses" to "D", "ties" to "E", "winPercent" to "%",
+        )
+        "baseball" -> listOf(
+            "wins" to "V", "losses" to "D", "winPercent" to "%", "gamesBehind" to "GB",
+        )
+        else -> listOf("wins" to "V", "losses" to "D", "points" to "P")
+    }
+    val eventTeamIds = event.competitors.map { it.id }.toSet()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        groups.forEach { group ->
+            if (!group.name.isNullOrBlank()) {
+                LiveTvSportsSectionTitle(group.name)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Spacer(modifier = Modifier.width(28.dp))
+                Spacer(modifier = Modifier.weight(1f))
+                columns.forEach { (_, label) ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = tokens.colors.textMuted,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(34.dp),
+                    )
+                }
+            }
+            group.entries.forEach { entry ->
+                val highlighted = entry.teamId in eventTeamIds
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tokens.colors.surface)
-                        .clickable { onToggleReminder(event, channels.firstOrNull()?.channel) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (highlighted) {
+                                tokens.colors.accent.copy(alpha = 0.16f)
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        imageVector = if (hasReminder) {
-                            Icons.Rounded.NotificationsActive
-                        } else {
-                            Icons.Rounded.NotificationsNone
-                        },
-                        contentDescription = null,
-                        tint = if (hasReminder) tokens.colors.accent else tokens.colors.textMuted,
-                        modifier = Modifier.size(20.dp),
+                    val noteColor = entry.noteColor
+                        ?.removePrefix("#")
+                        ?.toLongOrNull(16)
+                        ?.let { Color(0xFF000000L or it) }
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(18.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(noteColor ?: Color.Transparent),
                     )
                     Text(
-                        text = stringResource(
-                            if (hasReminder) {
-                                Res.string.live_tv_reminder_action_remove
-                            } else {
-                                Res.string.live_tv_reminder_action
-                            },
-                        ),
+                        text = entry.rank.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textMuted,
+                        modifier = Modifier.width(24.dp),
+                    )
+                    if (!entry.logoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = entry.logoUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                    Text(
+                        text = entry.teamName,
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.colors.textPrimary,
+                        fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    columns.forEach { (key, _) ->
+                        Text(
+                            text = entry.stats[key] ?: "-",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textSecondary,
+                            fontWeight = if (key == "points") {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            modifier = Modifier.width(34.dp),
+                        )
+                    }
+                }
+            }
+            val notes = group.entries
+                .mapNotNull { entry ->
+                    val description = entry.noteDescription ?: return@mapNotNull null
+                    description to entry.noteColor
+                }
+                .distinctBy { it.first }
+            notes.forEach { (description, colorHex) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(
+                                colorHex?.removePrefix("#")?.toLongOrNull(16)
+                                    ?.let { Color(0xFF000000L or it) }
+                                    ?: tokens.colors.textMuted,
+                            ),
+                    )
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.colors.textMuted,
                     )
                 }
             }

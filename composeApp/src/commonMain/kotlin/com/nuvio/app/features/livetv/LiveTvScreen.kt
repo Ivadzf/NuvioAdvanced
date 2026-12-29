@@ -703,7 +703,10 @@ fun LiveTvScreen(
         value = withContext(Dispatchers.Default) {
             runCatching {
                 val channelsById = organizedChannels.associateBy { it.id }
-                val byName = sportsState.events.associate { event ->
+                // Encerrado nao casa canal: nao ha o que reproduzir.
+                val byName = sportsState.events
+                    .filter { it.state != LiveTvSportsState.Finished }
+                    .associate { event ->
                     liveTvSportsEventKey(event) to index.match(event)
                 }
                 // Apoio pela grade numa passada so, e so p/ jogo ao vivo
@@ -786,8 +789,11 @@ fun LiveTvScreen(
         }
         value = withContext(Dispatchers.Default) {
             runCatching {
-                sportsState.events.associate { event ->
-                    liveTvSportsEventKey(event) to matchSportsAddonEvents(event, sportsAddonState.events)
+                sportsState.events
+                    .filter { it.state != LiveTvSportsState.Finished }
+                    .associate { event ->
+                        liveTvSportsEventKey(event) to
+                            matchSportsAddonEvents(event, sportsAddonState.events)
                 }
             }.getOrDefault(emptyMap())
         }
@@ -803,8 +809,8 @@ fun LiveTvScreen(
             ),
         )
     }
-    val sportsCanWatchKeys = remember(sportsMatches, sportsAddonMatches) {
-        liveTvSportsCanWatchKeys(sportsMatches, sportsAddonMatches)
+    val sportsCanWatchKeys = remember(sportsState.events, sportsMatches, sportsAddonMatches) {
+        liveTvSportsCanWatchKeys(sportsState.events, sportsMatches, sportsAddonMatches)
     }
     val sportsDayEvents = remember(sportsState.events, sportsDayOffset, epgNowMillis / 3_600_000L) {
         liveTvSportsEventsOnDay(sportsState.events, sportsDayOffset, epgNowMillis)

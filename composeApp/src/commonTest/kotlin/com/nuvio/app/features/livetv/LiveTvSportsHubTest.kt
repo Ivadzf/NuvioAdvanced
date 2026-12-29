@@ -122,3 +122,131 @@ class LiveTvSportsHubTest {
         assertEquals("basketball", liveTvSportsSportOf(nba))
     }
 }
+
+class LiveTvSportsDetailsTest {
+    private val premier = liveTvSportsLeagues.first { it.id == "eng.1" }
+
+    private fun finishedEvent() = LiveTvSportsEvent(
+        id = "401879190",
+        league = premier,
+        name = "Leeds United at Hull City",
+        startMillis = 1_798_556_400_000L,
+        state = LiveTvSportsState.Finished,
+        statusDetail = "FT",
+        competitors = listOf(
+            LiveTvSportsCompetitor("357", "Leeds United", "Leeds", null, "5", false, true),
+            LiveTvSportsCompetitor("306", "Hull City", "Hull", null, "0", true, false),
+        ),
+        broadcasts = emptyList(),
+    )
+
+    @Test
+    fun finishedGameNeverCanWatch() {
+        val finished = finishedEvent()
+        val live = finished.copy(id = "2", state = LiveTvSportsState.Live)
+        val stream = LiveTvSportsAddonEvent(
+            addonName = "King Cine", type = "sport", id = "s1",
+            name = "Hull x Leeds", poster = null, landscape = true,
+            teams = listOf("Hull City", "Leeds United"),
+        )
+        val keys = liveTvSportsCanWatchKeys(
+            events = listOf(finished, live),
+            matchedChannels = emptyMap(),
+            matchedAddonEvents = mapOf(
+                liveTvSportsEventKey(finished) to listOf(stream),
+                liveTvSportsEventKey(live) to listOf(stream),
+            ),
+        )
+        assertEquals(setOf(liveTvSportsEventKey(live)), keys)
+    }
+
+    @Test
+    fun leaguesExpandedWithBrazilTopAndWindows() {
+        assertTrue(liveTvSportsLeagues.size >= 60)
+        assertEquals("bra.1", liveTvSportsLeagues.first().id)
+        assertEquals(11, premier.fetchWindowDays)
+        assertTrue(liveTvSportsLeagues.any { it.id == "conmebol.sudamericana" })
+        assertTrue(liveTvSportsLeagues.any { it.path == "tennis/atp" })
+        assertEquals(
+            liveTvSportsLeagues.size,
+            liveTvSportsLeagues.map { it.id }.distinct().size,
+        )
+    }
+
+    @Test
+    fun parseDetailsStatsMomentsLineupLastFiveStandings() {
+        val summary = kotlinx.serialization.json.Json.parseToJsonElement(
+            """
+            {
+              "boxscore": {"teams": [
+                {"team": {"id": "306"}, "statistics": [
+                  {"name": "possessionPct", "displayName": "Possession", "displayValue": "28.9"},
+                  {"name": "totalShots", "displayName": "Shots", "displayValue": "2"}
+                ]},
+                {"team": {"id": "357"}, "statistics": [
+                  {"name": "possessionPct", "displayName": "Possession", "displayValue": "71.1"},
+                  {"name": "totalShots", "displayName": "Shots", "displayValue": "15"}
+                ]}
+              ]},
+              "keyEvents": [
+                {"type": {"text": "Penalty - Scored"}, "scoringPlay": true,
+                 "clock": {"displayValue": "5'"}, "shortText": "Calvert-Lewin Penalty",
+                 "team": {"displayName": "Leeds United"}},
+                {"type": {"text": "Shot"}, "scoringPlay": false,
+                 "clock": {"displayValue": "9'"}, "text": "Shot missed"}
+              ],
+              "rosters": [
+                {"team": {"id": "306", "displayName": "Hull City"}, "formation": "4-2-3-1",
+                 "roster": [
+                   {"starter": true, "jersey": "19", "athlete": {"displayName": "Tzolakis"}},
+                   {"starter": false, "subbedIn": true, "jersey": "12",
+                    "athlete": {"displayName": "Phillips"}}
+                 ]}
+              ],
+              "lastFiveGames": [
+                {"team": {"id": "306", "displayName": "Hull City"},
+                 "events": [{"gameResult": "D"}, {"gameResult": "W"}]}
+              ],
+              "gameInfo": {"venue": {"fullName": "MKM Stadium",
+                "address": {"city": "Hull"}}, "attendance": 24468},
+              "header": {"competitions": [{"competitors": [
+                {"team": {"displayName": "Hull City"},
+                 "linescores": [{"displayValue": "0"}, {"displayValue": "0"}]},
+                {"team": {"displayName": "Leeds United"},
+                 "linescores": [{"displayValue": "3"}, {"displayValue": "2"}]}
+              ]}]}
+            }
+            """.trimIndent(),
+        ) as kotlinx.serialization.json.JsonObject
+        val standings = kotlinx.serialization.json.Json.parseToJsonElement(
+            """
+            {"children": [{"name": "Premier League", "standings": {"entries": [
+              {"team": {"id": "359", "displayName": "Arsenal"},
+               "note": {"description": "Champions League", "color": "#81D6AC"},
+               "stats": [{"name": "rank", "displayValue": "1"},
+                         {"name": "points", "displayValue": "38"}]},
+              {"team": {"id": "306", "displayName": "Hull City"},
+               "stats": [{"name": "rank", "displayValue": "10"},
+                         {"name": "points", "displayValue": "25"}]}
+            ]}}]}
+            """.trimIndent(),
+        ) as kotlinx.serialization.json.JsonObject
+        val details = parseLiveTvSportsDetails(summary, standings, finishedEvent())
+        assertEquals("MKM Stadium, Hull", details.venue)
+        assertEquals("24468", details.attendance)
+        assertEquals(1, details.moments.size)
+        assertEquals("5'", details.moments.single().clock)
+        val possession = details.stats.first { it.key == "possessionPct" }
+        assertEquals("28.9", possession.homeValue)
+        assertEquals("71.1", possession.awayValue)
+        assertEquals("4-2-3-1", details.lineups.single().formation)
+        assertEquals(listOf("19 Tzolakis"), details.lineups.single().starters)
+        assertEquals(listOf("12 Phillips"), details.lineups.single().substitutes)
+        assertEquals(listOf("D", "W"), details.lastFive.single().results)
+        assertEquals(2, details.periodScores.size)
+        val table = details.standings.single()
+        assertEquals("Arsenal", table.entries.first().teamName)
+        assertEquals("Champions League", table.entries.first().noteDescription)
+        assertFalse(details.isEmpty)
+    }
+}
