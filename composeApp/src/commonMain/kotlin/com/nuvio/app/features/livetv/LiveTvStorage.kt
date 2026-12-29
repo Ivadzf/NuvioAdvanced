@@ -40,6 +40,10 @@ internal expect object LiveTvStorage {
     // placar), do perfil; nao copia na copia de configuracao.
     fun loadSportsHubPrefsBlob(): String?
     fun saveSportsHubPrefsBlob(blob: String)
+    // Grupos de canais recolhidos (10129), do perfil; nao copia na
+    // copia de configuracao entre perfis.
+    fun loadCollapsedChannelGroupsBlob(): String?
+    fun saveCollapsedChannelGroupsBlob(blob: String)
     fun loadVodSourcesBlob(): String?
     fun saveVodSourcesBlob(blob: String)
     // Organizador de canais, som por canal e regras de gravacao:

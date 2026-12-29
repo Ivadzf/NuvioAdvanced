@@ -270,7 +270,13 @@
 // times esporte->liga->busca e folha do jogo com Watch agrupado
 // por canal/addon. Adaptado do modelo do Enhanced, sem cherry-pick.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10128
+// 10129: lote grupos de canais (2026-12-29, lote 2 Enhanced
+// adaptado): visao Todos sem busca vira secoes -- fileira de
+// recentes, grupo Favoritos e grupo por categoria recolhivel com
+// estado lembrado por perfil e por fonte escolhida (organizador/
+// seletor mandam no nome); busca/filtro/organizar seguem planos.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10129
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -253,6 +254,7 @@ fun LiveTvScreen(
 
     val allChannelsLabel = stringResource(Res.string.live_tv_group_all_channels)
     val favoritesLabel = stringResource(Res.string.live_tv_filter_favorites)
+    val recentsLabel = stringResource(Res.string.live_tv_filter_recents)
     val uncategorizedLabel = stringResource(Res.string.live_tv_group_uncategorized)
     val chooseCategoryLabel = stringResource(Res.string.live_tv_filter_choose_category)
 
@@ -407,6 +409,48 @@ fun LiveTvScreen(
             searchHaystacks = channelSearchHaystacks,
             groupForChannel = groupForSelectedSource,
         )
+    }
+
+    // Grupos recolhiveis (10129): so na visao Todos sem busca e fora
+    // do modo organizar; busca/filtro/organizar seguem planos, sem
+    // canal escondido atras de grupo recolhido. Grupo unico sem
+    // recentes/favoritos nao ganha cabecalho redundante.
+    val collapsedChannelGroups by remember {
+        LiveTvChannelGroupsRepository.ensureLoaded()
+        LiveTvChannelGroupsRepository.collapsedKeys
+    }.collectAsStateWithLifecycle()
+    val channelGroupSections = remember(
+        visibleChannels,
+        selectedSourceKey,
+        uiState.favoriteChannelIds,
+        uiState.recentChannelIds,
+        filterMode,
+        searchQuery,
+        organizeMode,
+        section,
+        recentsLabel,
+        favoritesLabel,
+        uncategorizedLabel,
+        uiState.channelOrganizer,
+    ) {
+        if (section != LiveTvSection.Channels ||
+            filterMode != LiveTvChannelFilterMode.All ||
+            searchQuery.isNotBlank() ||
+            organizeMode
+        ) {
+            null
+        } else {
+            buildLiveTvChannelGroupSections(
+                channels = visibleChannels,
+                sourceKey = selectedSourceKey,
+                favoriteChannelIds = uiState.favoriteChannelIds,
+                recentChannelIds = uiState.recentChannelIds,
+                recentsLabel = recentsLabel,
+                favoritesLabel = favoritesLabel,
+                uncategorizedLabel = uncategorizedLabel,
+                groupForChannel = groupForSelectedSource,
+            ).takeIf { it.size > 1 }
+        }
     }
 
     val lastWatchedChannel = remember(organizedChannels, uiState.lastWatchedChannelId) {
@@ -1616,6 +1660,101 @@ fun LiveTvScreen(
                                 )
                             }
                         }
+                    } else if (channelGroupSections != null) {
+                        channelGroupSections.forEach { groupSection ->
+                            val isGroupCollapsed =
+                                groupSection.key in collapsedChannelGroups
+                            item(key = "channel-group-header:${groupSection.key}") {
+                                LiveTvChannelGroupHeader(
+                                    section = groupSection,
+                                    isCollapsed = isGroupCollapsed,
+                                    onToggleCollapsed = {
+                                        LiveTvChannelGroupsRepository
+                                            .toggleCollapsed(groupSection.key)
+                                    },
+                                )
+                            }
+                            if (!isGroupCollapsed) {
+                                if (groupSection.kind ==
+                                    LiveTvChannelGroupKind.Recents
+                                ) {
+                                    item(key = "channel-group-recents:${groupSection.key}") {
+                                        LazyRow(
+                                            horizontalArrangement =
+                                                Arrangement.spacedBy(LiveTvGridGap),
+                                        ) {
+                                            items(
+                                                items = groupSection.channels,
+                                                key = { channel ->
+                                                    "recent:${channel.id}"
+                                                },
+                                            ) { channel ->
+                                                LiveTvChannelGridCell(
+                                                    channel = channel,
+                                                    channelNumber =
+                                                        channelNumbers[channel.id],
+                                                    isHidden =
+                                                        channel.id in hiddenChannelIds,
+                                                    isFavorite = channel.id in
+                                                        uiState.favoriteChannelIds,
+                                                    currentProgramTitle =
+                                                        uiState.epgPrograms[channel.id]
+                                                            ?.firstOrNull {
+                                                                it.isAiringAt(epgNowMillis)
+                                                            }
+                                                            ?.title,
+                                                    onFavoriteClick = {
+                                                        LiveTvRepository
+                                                            .toggleFavoriteChannel(channel.id)
+                                                    },
+                                                    onPlayClick = { onChannelTap(channel) },
+                                                    onLongClick = {
+                                                        onChannelLongTap(channel)
+                                                    },
+                                                    modifier = Modifier.width(132.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else if (uiState.isChannelGridEnabled) {
+                                    liveTvChannelGrid(
+                                        channels = groupSection.channels,
+                                        columns = gridColumns,
+                                        favoriteChannelIds = uiState.favoriteChannelIds,
+                                        onFavoriteClick = { channel ->
+                                            LiveTvRepository.toggleFavoriteChannel(channel.id)
+                                        },
+                                        onPlayClick = onChannelTap,
+                                        onLongClick = onChannelLongTap,
+                                        channelNumbers = channelNumbers,
+                                        hiddenChannelIds = hiddenChannelIds,
+                                        epgPrograms = uiState.epgPrograms,
+                                        nowMillis = epgNowMillis,
+                                        keyPrefix = groupSection.key,
+                                    )
+                                } else {
+                                    liveTvChannelList(
+                                        channels = groupSection.channels,
+                                        favoriteChannelIds = uiState.favoriteChannelIds,
+                                        uncategorizedGroupName = uncategorizedLabel,
+                                        groupForChannel = groupForSelectedSource,
+                                        onFavoriteClick = { channel ->
+                                            LiveTvRepository.toggleFavoriteChannel(channel.id)
+                                        },
+                                        onPlayClick = onChannelTap,
+                                        onLongClick = onChannelLongTap,
+                                        channelNumbers = channelNumbers,
+                                        hiddenChannelIds = hiddenChannelIds,
+                                        epgPrograms = uiState.epgPrograms,
+                                        nowMillis = epgNowMillis,
+                                        onGuideClick = { channel ->
+                                            guideChannelId = channel.id
+                                        },
+                                        keyPrefix = groupSection.key,
+                                    )
+                                }
+                            }
+                        }
                     } else if (uiState.isChannelGridEnabled) {
                         liveTvChannelGrid(
                             channels = visibleChannels,
@@ -1845,11 +1984,12 @@ private fun LazyListScope.liveTvChannelGrid(
     onLongClick: (LiveTvChannel) -> Unit = {},
     channelNumbers: Map<String, Int> = emptyMap(),
     hiddenChannelIds: Set<String> = emptySet(),
+    keyPrefix: String = "channel",
 ) {
     val rows = channels.chunked(columns)
     items(
         count = rows.size,
-        key = { index -> "channel-grid:$columns:${rows[index].first().id}" },
+        key = { index -> "$keyPrefix-grid:$columns:${rows[index].first().id}" },
     ) { index ->
         val row = rows[index]
         Row(
@@ -2466,10 +2606,11 @@ private fun LazyListScope.liveTvChannelList(
     onLongClick: (LiveTvChannel) -> Unit = {},
     channelNumbers: Map<String, Int> = emptyMap(),
     hiddenChannelIds: Set<String> = emptySet(),
+    keyPrefix: String = "channel",
 ) {
     items(
         items = channels,
-        key = { channel -> "channel:${channel.id}" },
+        key = { channel -> "$keyPrefix:${channel.id}" },
     ) { channel ->
         LiveTvChannelCard(
             channel = channel,
