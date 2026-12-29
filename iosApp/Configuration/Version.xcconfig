@@ -241,7 +241,13 @@
 // lancado pede confirmacao ao tocar nos detalhes (autoplay/download ja
 // pulavam); Continuar+A seguir ja eram uma fileira so no padrao, descricao
 // da ordenacao agora nomeia isso. MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10123
+// 10124: lote colecoes (2026-12-29): colecao de addon (bloco
+// collection no meta ou type collection, ex. Collection/Streaming do
+// AIOMetadata) abre o conteudo organizado em grade paginada
+// (items + sources pagina a pagina, colecao dentro de colecao),
+// sem detalhe/play/download de filme; franquia TMDB intacta.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10124
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

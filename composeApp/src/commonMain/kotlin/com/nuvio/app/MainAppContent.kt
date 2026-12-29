@@ -129,6 +129,7 @@ import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeHeroTrailerPlaybackController
 import com.nuvio.app.features.home.buildHomeCatalogDefinitions
+import com.nuvio.app.features.home.isAddonCollection
 import com.nuvio.app.features.home.isRewatchRunCard
 import com.nuvio.app.features.downloads.DownloadNetworkGuard
 import com.nuvio.app.features.home.opensDetails
@@ -432,12 +433,16 @@ internal fun MainAppContent(
         }
         val authState by AuthRepository.state.collectAsStateWithLifecycle()
         val openPosterActions: (PosterActionTarget) -> Unit = { target ->
+            if (target.preview.isAddonCollection) {
+                navController.openPreview(target.preview)
+            } else {
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
             focusManager.clearFocus(force = true)
             selectedPosterAnchor = PosterZoomAnchorHolder.consume()
             coroutineScope.launch {
                 withFrameNanos { }
                 selectedPosterActionTarget = target
+            }
             }
         }
         val launchOverlayProfile by ProfileRepository.state.collectMappedAsState { state ->
@@ -1022,14 +1027,24 @@ internal fun MainAppContent(
                         val routeTitle = runCatching {
                             MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
                         }.getOrNull().orEmpty().ifBlank { detailsFallbackTitle }
-                        navController.navigate(
-                            DetailRoute(
-                                type = deepLink.type,
-                                id = deepLink.id,
-                                title = routeTitle,
+                        if (deepLink.type.equals("collection", ignoreCase = true)) {
+                            navController.openPreview(
+                                com.nuvio.app.features.home.MetaPreview(
+                                    id = deepLink.id,
+                                    type = deepLink.type,
+                                    name = routeTitle,
+                                ),
                             )
-                        ) {
-                            launchSingleTop = true
+                        } else {
+                            navController.navigate(
+                                DetailRoute(
+                                    type = deepLink.type,
+                                    id = deepLink.id,
+                                    title = routeTitle,
+                                )
+                            ) {
+                                launchSingleTop = true
+                            }
                         }
                         InAppLogger.info("App/DeepLink", "meta consumed type=${deepLink.type} id=${deepLink.id} title=$routeTitle")
                         AppDeepLinkRepository.markConsumed(deepLink)
@@ -1661,9 +1676,13 @@ internal fun MainAppContent(
         }
 
         val openLibraryItem: (LibraryItem) -> Unit = { item ->
-            navController.navigate(
-                DetailRoute(type = item.type, id = item.id, title = item.name),
-            )
+            if (item.type.equals("collection", ignoreCase = true)) {
+                navController.openPreview(item.toMetaPreview())
+            } else {
+                navController.navigate(
+                    DetailRoute(type = item.type, id = item.id, title = item.name),
+                )
+            }
         }
 
         val openLibraryCalendarEpisode: (LibraryItem, Int?, Int?) -> Unit = { item, season, episode ->
@@ -2321,13 +2340,7 @@ internal fun MainAppContent(
                             isTop = currentRoute == route,
                             onBack = { navController.popBackStack() },
                             onOpenMeta = { preview ->
-                                navController.navigate(
-                                    DetailRoute(
-                                        type = preview.type,
-                                        id = preview.id,
-                                        title = preview.name,
-                                    ),
-                                )
+                                navController.openPreview(preview)
                             },
                         )
                     }

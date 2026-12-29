@@ -158,6 +158,12 @@ object CatalogRepository {
                         forceRefresh = forceRefresh,
                     )
 
+                    is CatalogTarget.AddonCollection -> AddonCollectionResolver.page(
+                        target = target,
+                        reset = reset,
+                        forceRefresh = forceRefresh,
+                    )
+
                     is CatalogTarget.CollectionSource -> fetchCollectionSourcePage(
                         target = target,
                         page = requestedSkip.takeIf { it > 0 } ?: 1,
@@ -193,7 +199,8 @@ object CatalogRepository {
                     CustomPosterUrlRepository.ensureLoaded()
                     val posterScreen = when (request.target) {
                         is CatalogTarget.Library -> com.nuvio.app.core.poster.CustomPosterScreen.LIBRARY
-                        is CatalogTarget.CollectionSource -> com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS
+                        is CatalogTarget.CollectionSource,
+                        is CatalogTarget.AddonCollection -> com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS
                         else -> com.nuvio.app.core.poster.CustomPosterScreen.HOME
                     }
                     val posterPattern = CustomPosterUrlRepository.patternForScreen(posterScreen)

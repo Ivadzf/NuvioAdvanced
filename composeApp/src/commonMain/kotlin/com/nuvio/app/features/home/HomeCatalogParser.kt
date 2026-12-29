@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 internal object HomeCatalogParser {
     private val json = Json {
@@ -35,38 +34,7 @@ internal object HomeCatalogParser {
                 if (maxItems != null && size >= maxItems) break
 
                 val meta = element as? JsonObject ?: continue
-                val id = meta.string("id")
-                val type = meta.string("type")
-                val name = meta.string("name")
-
-                if (id.isNullOrBlank() || type.isNullOrBlank() || name.isNullOrBlank()) {
-                    continue
-                }
-
-                val landscapePoster = meta.string("landscapePoster")?.takeIf { it.isNotBlank() }
-                val item = MetaPreview(
-                    id = id,
-                    type = type,
-                    name = name,
-                    poster = meta.string("poster"),
-                    banner = meta.string("banner") ?: meta.string("background") ?: landscapePoster,
-                    logo = meta.string("logo"),
-                    posterShape = meta.string("posterShape").toPosterShape(),
-                    description = meta.string("description"),
-                    releaseInfo = meta.string("releaseInfo"),
-                    rawReleaseDate = meta.string("released"),
-                    imdbRating = meta.string("imdbRating"),
-                    genres = meta.array("genres").mapNotNull { genre ->
-                        genre.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
-                    },
-                    landscapePoster = landscapePoster,
-                    runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
-                    status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
-                    // Classificacao/idioma do preview: o modo infantil
-                    // filtra por eles; sem o campo, fica desconhecido.
-                    ageRating = meta.ageRating(),
-                    language = meta.string("language")?.trim()?.takeIf { it.isNotBlank() },
-                )
+                val item = parseMetaPreview(meta) ?: continue
                 if (seenKeys.add(item.stableKey())) {
                     add(item)
                 }
@@ -77,6 +45,77 @@ internal object HomeCatalogParser {
             rawItemCount = metas.size,
         )
     }
+
+
+    // Um meta de catalogo (ou item de colecao). Colecao dentro de
+    // colecao mantem o bloco ate 2 niveis; abaixo disso o item segue
+    // colecao pelo type e o bloco completo vem do meta ao abrir.
+    fun parseMetaPreview(meta: JsonObject, depth: Int = 0): MetaPreview? {
+        val id = meta.string("id")
+        val type = meta.string("type")
+        val name = meta.string("name")
+        if (id.isNullOrBlank() || type.isNullOrBlank() || name.isNullOrBlank()) {
+            return null
+        }
+        val landscapePoster = meta.string("landscapePoster")?.takeIf { it.isNotBlank() }
+        return MetaPreview(
+            id = id,
+            type = type,
+            name = name,
+            poster = meta.string("poster"),
+            banner = meta.string("banner") ?: meta.string("background") ?: landscapePoster,
+            logo = meta.string("logo"),
+            posterShape = meta.string("posterShape").toPosterShape(),
+            description = meta.string("description"),
+            releaseInfo = meta.string("releaseInfo"),
+            rawReleaseDate = meta.string("released"),
+            imdbRating = meta.string("imdbRating"),
+            genres = meta.array("genres").mapNotNull { genre ->
+                (genre as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            },
+            landscapePoster = landscapePoster,
+            runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
+            status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
+            // Classificacao/idioma do preview: o modo infantil
+            // filtra por eles; sem o campo, fica desconhecido.
+            ageRating = meta.ageRating(),
+            language = meta.string("language")?.trim()?.takeIf { it.isNotBlank() },
+            collection = (meta["collection"] as? JsonObject)?.let { block ->
+                parseCollectionBlock(block, depth)
+            },
+        )
+    }
+
+    // Bloco `collection` do meta: items sao previews completos,
+    // sources sao catalogos lidos pagina a pagina. Bloco vazio {}
+    // tambem marca colecao (conteudo vem do meta ao abrir).
+    fun parseCollectionBlock(block: JsonObject, depth: Int = 0): AddonCollectionBlock =
+        AddonCollectionBlock(
+            items = if (depth >= 2) {
+                emptyList()
+            } else {
+                block.array("items").mapNotNull { element ->
+                    (element as? JsonObject)?.let { parseMetaPreview(it, depth + 1) }
+                }
+            },
+            sources = block.array("sources").mapNotNull { element ->
+                val source = element as? JsonObject ?: return@mapNotNull null
+                val type = source.string("type")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val catalogId = source.string("catalogId")?.takeIf { it.isNotBlank() }
+                    ?: source.string("id")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                AddonCollectionSource(
+                    type = type,
+                    catalogId = catalogId,
+                    genre = source.string("genre")?.takeIf { it.isNotBlank() },
+                    addonId = source.string("addonId")?.takeIf { it.isNotBlank() },
+                    name = source.string("name")?.takeIf { it.isNotBlank() },
+                )
+            },
+            layout = block.string("layout")?.takeIf { it.isNotBlank() },
+            merge = block.string("merge")?.takeIf { it.isNotBlank() },
+        )
 
     private fun JsonObject.string(name: String): String? =
         (this[name] as? JsonPrimitive)?.contentOrNull

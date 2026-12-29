@@ -1,6 +1,7 @@
 package com.nuvio.app.features.catalog
 
 import com.nuvio.app.features.details.MoreLikeThisSource
+import com.nuvio.app.features.home.AddonCollectionBlock
 import com.nuvio.app.features.library.LibrarySortOption
 import kotlinx.serialization.Serializable
 
@@ -39,6 +40,19 @@ sealed interface CatalogTarget {
         override val contentType: String,
         val collectionId: String? = null,
     ) : CatalogTarget {
+        override val supportsPagination: Boolean = true
+    }
+
+    // Colecao de addon (bloco `collection` no meta ou type
+    // "collection"): abre o conteudo em grade paginada, sem
+    // detalhe/play/download de filme. O bloco do preview entra
+    // quando ja veio no catalogo; vazio busca o meta ao abrir.
+    data class AddonCollection(
+        val metaId: String,
+        val metaType: String,
+        val previewBlock: AddonCollectionBlock? = null,
+    ) : CatalogTarget {
+        override val contentType: String get() = metaType
         override val supportsPagination: Boolean = true
     }
 

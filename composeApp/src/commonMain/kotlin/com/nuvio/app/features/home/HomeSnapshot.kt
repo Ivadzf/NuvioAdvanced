@@ -33,6 +33,8 @@ private data class SnapshotMeta(
     val rawLandscapePosterUrl: String? = null,
     val ageRating: String? = null,
     val language: String? = null,
+    // Marcador de colecao de addon; o bloco completo vem do meta.
+    val isCollection: Boolean = false,
 )
 
 @Serializable
@@ -158,6 +160,7 @@ private fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
     rawLandscapePosterUrl = rawLandscapePosterUrl,
     ageRating = ageRating,
     language = language,
+    isCollection = isAddonCollection,
 )
 
 private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
@@ -180,6 +183,7 @@ private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     rawLandscapePosterUrl = rawLandscapePosterUrl,
     ageRating = ageRating,
     language = language,
+    collection = if (isCollection) AddonCollectionBlock() else null,
 )
 
 private fun CatalogTarget.toSnapshotTarget(): SnapshotTarget? = when (this) {

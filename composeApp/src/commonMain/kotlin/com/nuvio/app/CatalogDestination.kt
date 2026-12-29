@@ -9,11 +9,16 @@ import com.nuvio.app.features.catalog.CatalogScreen
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.isAddonCollection
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.navigation.CatalogRoute
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
+import kotlinx.coroutines.runBlocking
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.addon_collection_subtitle
+import org.jetbrains.compose.resources.getString
 
 internal data class CatalogLaunch(
     val title: String,
@@ -41,12 +46,28 @@ internal object CatalogLaunchStore {
 // Opening the title that is already on screen (e.g. from its own collection rail) would push an
 // equal DetailRoute. Nav3 then reuses the visible entry, so its guarded back handler stays spent.
 internal fun NuvioNavigator.isShowingDetailFor(meta: MetaPreview): Boolean {
+    if (meta.isAddonCollection) return false
     if (ServerCatalog.collectionTarget(meta) != null) return false
     val current = currentRoute as? DetailRoute ?: return false
     return current.type == meta.type && current.id == meta.id
 }
 
 internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
+    // Colecao de addon abre o conteudo organizado em grade paginada,
+    // sem detalhe/play/download de filme.
+    if (meta.isAddonCollection) {
+        val subtitle = runBlocking { getString(Res.string.addon_collection_subtitle) }
+        val target = CatalogTarget.AddonCollection(
+            metaId = meta.id,
+            metaType = meta.type,
+            previewBlock = meta.collection,
+        )
+        val launchId = CatalogLaunchStore.put(
+            CatalogLaunch(title = meta.name, subtitle = subtitle, target = target),
+        )
+        navigate(CatalogRoute(launchId = launchId, title = meta.name, subtitle = subtitle))
+        return
+    }
     val collection = ServerCatalog.collectionTarget(meta)
     if (collection == null) MetaDetailsRepository.load(meta.type, meta.id, preview = meta)
 
@@ -66,7 +87,7 @@ internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
 // os detalhes abrem ja na temporada/episodio pedidos. Colecao de servidor
 // nao tem episodio: cai no caminho normal.
 internal fun NuvioNavigator.openPreviewEpisode(meta: MetaPreview, season: Int, episode: Int) {
-    if (ServerCatalog.collectionTarget(meta) != null) {
+    if (meta.isAddonCollection || ServerCatalog.collectionTarget(meta) != null) {
         openPreview(meta)
         return
     }
@@ -111,17 +132,21 @@ internal fun CatalogDestination(
         onBack = onBack,
         onPosterClick = navController::openPreview,
         onPosterLongClick = { meta: MetaPreview ->
-            onPosterLongClick(
-                if (target is CatalogTarget.Library) {
-                    PosterActionTarget(
-                        preview = meta,
-                        libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
-                        libraryListKey = target.sectionType,
-                    )
-                } else {
-                    PosterActionTarget(preview = meta)
-                },
-            )
+            if (meta.isAddonCollection) {
+                navController.openPreview(meta)
+            } else {
+                onPosterLongClick(
+                    if (target is CatalogTarget.Library) {
+                        PosterActionTarget(
+                            preview = meta,
+                            libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
+                            libraryListKey = target.sectionType,
+                        )
+                    } else {
+                        PosterActionTarget(preview = meta)
+                    },
+                )
+            }
         },
         modifier = Modifier.fillMaxSize(),
     )

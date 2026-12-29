@@ -2191,6 +2191,8 @@
     <string name="auth_notice_signed_out">You have been signed out of Nuvio. Please sign in again.</string>
     <string name="auth_sign_up_failed">Sign-up failed</string>
     <string name="catalog_load_failed">Unable to load catalog items.</string>
+    <string name="addon_collection_subtitle">Collection</string>
+    <string name="addon_collection_load_failed">Unable to load this collection. The addon may not have returned its contents.</string>
     <string name="continue_watching_up_next">Next Up</string>
     <string name="continue_watching_up_next_episode">Next Up • S%1$d E%2$d</string>
     <string name="detail_logo_content_description">%1$s logo</string>

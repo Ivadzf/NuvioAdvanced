@@ -1839,6 +1839,8 @@
     <string name="auth_notice_signed_out">A tua sessão no Nuvio foi terminada. Inicia sessão novamente.</string>
     <string name="auth_sign_up_failed">O registo falhou</string>
     <string name="catalog_load_failed">Não foi possível carregar os itens do catálogo.</string>
+    <string name="addon_collection_subtitle">Coleção</string>
+    <string name="addon_collection_load_failed">Não foi possível carregar esta coleção. O addon pode não ter devolvido o conteúdo dela.</string>
     <string name="continue_watching_up_next">Seguinte</string>
     <string name="continue_watching_up_next_episode">Seguinte • S%1$d E%2$d</string>
     <string name="detail_logo_content_description">Logótipo de %1$s</string>

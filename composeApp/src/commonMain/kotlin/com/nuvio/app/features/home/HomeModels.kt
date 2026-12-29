@@ -27,9 +27,38 @@ data class MetaPreview(
     val ageRating: String? = null,
     val language: String? = null,
     val externalRatings: List<MetaExternalRating> = emptyList(),
+    // Bloco `collection` do protocolo de addon: presente (mesmo vazio)
+    // marca o meta como colecao de titulos, nao titulo tocavel.
+    val collection: AddonCollectionBlock? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"
+
+// Colecao vinda de addon (ex.: catalogo Collection/Streaming do
+// AIOMetadata): abre o conteudo organizado, nunca detalhe/play de
+// filme. Nao confundir com colecao TMDB de franquia (selo nos
+// detalhes) nem com as colecoes/pastas do usuario.
+val MetaPreview.isAddonCollection: Boolean
+    get() = collection != null || type.equals("collection", ignoreCase = true)
+
+data class AddonCollectionBlock(
+    val items: List<MetaPreview> = emptyList(),
+    val sources: List<AddonCollectionSource> = emptyList(),
+    val layout: String? = null,
+    val merge: String? = null,
+) {
+    val hasContent: Boolean
+        get() = items.isNotEmpty() || sources.isNotEmpty()
+}
+
+data class AddonCollectionSource(
+    val type: String,
+    val catalogId: String,
+    val genre: String? = null,
+    // Id ou URL do manifest de outro addon; null = addon de origem.
+    val addonId: String? = null,
+    val name: String? = null,
+)
 
 enum class PosterShape {
     Poster,

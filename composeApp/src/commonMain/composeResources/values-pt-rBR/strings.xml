@@ -2142,6 +2142,8 @@
     <string name="auth_notice_signed_out">Você foi desconectado do Nuvio. Entre novamente.</string>
     <string name="auth_sign_up_failed">Falha no cadastro</string>
     <string name="catalog_load_failed">Não foi possível carregar itens do catálogo.</string>
+    <string name="addon_collection_subtitle">Coleção</string>
+    <string name="addon_collection_load_failed">Não foi possível carregar esta coleção. O addon pode não ter devolvido o conteúdo dela.</string>
     <string name="continue_watching_up_next">A seguir</string>
     <string name="continue_watching_up_next_episode">A seguir • T%1$d E%2$d</string>
     <string name="detail_logo_content_description">Logo de %1$s</string>
