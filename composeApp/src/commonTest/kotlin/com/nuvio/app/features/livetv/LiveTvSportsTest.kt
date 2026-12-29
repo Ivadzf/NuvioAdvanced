@@ -134,3 +134,52 @@ class LiveTvSportsTest {
         assertEquals(null, old.single().deepLinkUrl)
     }
 }
+
+class LiveTvSportsSnapshotTest {
+    @Test
+    fun espnSnapshotRoundTrips() {
+        val snapshot = LiveTvSportsSnapshot(
+            events = listOf(
+                LiveTvSportsEvent(
+                    id = "42",
+                    league = liveTvSportsLeagues.first(),
+                    name = "Flamengo x São Paulo",
+                    startMillis = 1_700_000_000_000L,
+                    state = LiveTvSportsState.Live,
+                    statusDetail = "67'",
+                    competitors = listOf(
+                        LiveTvSportsCompetitor("10", "Flamengo", "FLA", "https://a/logo.png", "2", true, false),
+                        LiveTvSportsCompetitor("20", "São Paulo", "SAO", null, "1", false, false),
+                    ),
+                    broadcasts = listOf("Premiere 2"),
+                ),
+            ),
+            updatedAtMillis = 1_700_000_100_000L,
+            rateLimitedUntilMillis = 1_700_001_000_000L,
+        )
+        assertEquals(snapshot, decodeLiveTvSportsSnapshot(encodeLiveTvSportsSnapshot(snapshot)))
+        assertEquals(null, decodeLiveTvSportsSnapshot("not json"))
+    }
+
+    @Test
+    fun addonCatalogSnapshotRoundTrips() {
+        val byKey = mapOf(
+            "https://addon.example/manifest.json|sport|live" to listOf(
+                LiveTvSportsAddonEvent(
+                    addonName = "Addon",
+                    type = "sport",
+                    id = "game-1",
+                    name = "Flamengo x São Paulo",
+                    poster = null,
+                    landscape = true,
+                    teams = listOf("Flamengo", "São Paulo"),
+                ),
+            ),
+        )
+        val decoded = decodeLiveTvSportsAddonSnapshot(
+            encodeLiveTvSportsAddonSnapshot(byKey, savedAtMs = 123L),
+        )
+        assertEquals(byKey, decoded?.first)
+        assertEquals(123L, decoded?.second)
+    }
+}

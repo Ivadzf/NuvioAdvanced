@@ -1036,6 +1036,8 @@
     <string name="live_tv_sports_empty_title">No events</string>
     <string name="live_tv_sports_empty_message">There are no live or upcoming events right now.</string>
     <string name="live_tv_sports_load_failed">Couldn't load sports</string>
+    <string name="live_tv_sports_rate_limited">ESPN is limiting requests — showing the last known scores and pausing updates for a few minutes.</string>
+    <string name="live_tv_sports_cached">Showing saved scores while updating…</string>
     <string name="live_tv_on_demand_movies">Movies</string>
     <string name="live_tv_on_demand_series">Series</string>
     <string name="live_tv_on_demand_search_placeholder">Search titles</string>

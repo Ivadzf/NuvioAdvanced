@@ -13,4 +13,6 @@
     <string name="live_tv_sports_empty_title">Sem eventos</string>
     <string name="live_tv_sports_empty_message">Não há eventos ao vivo nem próximos agora.</string>
     <string name="live_tv_sports_load_failed">Não deu pra carregar os esportes</string>
+    <string name="live_tv_sports_rate_limited">A ESPN está limitando os pedidos — mostrando os últimos placares conhecidos e pausando as atualizações por alguns minutos.</string>
+    <string name="live_tv_sports_cached">Mostrando placares salvos enquanto atualiza…</string>
 </resources>

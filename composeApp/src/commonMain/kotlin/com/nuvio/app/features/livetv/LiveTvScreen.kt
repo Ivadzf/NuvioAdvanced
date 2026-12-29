@@ -164,7 +164,9 @@ import nuvio.composeapp.generated.resources.live_tv_sports_empty_title
 import nuvio.composeapp.generated.resources.live_tv_sports_filter_live
 import nuvio.composeapp.generated.resources.live_tv_sports_team_followed
 import nuvio.composeapp.generated.resources.live_tv_sports_team_unfollowed
+import nuvio.composeapp.generated.resources.live_tv_sports_cached
 import nuvio.composeapp.generated.resources.live_tv_sports_load_failed
+import nuvio.composeapp.generated.resources.live_tv_sports_rate_limited
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
@@ -1268,7 +1270,27 @@ fun LiveTvScreen(
                         )
                     }
 
-                    else -> liveTvSportsList(
+                    else -> {
+                        // Placar salvo/pausa ESPN nomeados, nunca disfarcados de ao vivo.
+                        if (sportsState.rateLimitedUntilMillis > epgNowMillis ||
+                            (sportsState.isStaleCache && sportsState.isLoading)
+                        ) {
+                            item(key = "sports-cache-notice") {
+                                Text(
+                                    text = stringResource(
+                                        if (sportsState.rateLimitedUntilMillis > epgNowMillis) {
+                                            Res.string.live_tv_sports_rate_limited
+                                        } else {
+                                            Res.string.live_tv_sports_cached
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.nuvio.colors.textMuted,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                        liveTvSportsList(
                         events = visibleSports,
                         matchedChannels = sportsMatches,
                         matchedAddonEvents = sportsAddonMatches,
@@ -1278,8 +1300,9 @@ fun LiveTvScreen(
                         onChannelClick = playFromAllChannels,
                         onAddonEventClick = openSportsAddonEvent,
                         onToggleFollowTeam = toggleFollowTeam,
-                        onToggleReminder = toggleGameReminder,
-                    )
+                            onToggleReminder = toggleGameReminder,
+                        )
+                    }
                 }
             } else if ((uiState.hasPlaylist || uiState.hasVodSource) && section == LiveTvSection.OnDemand) {
                 when {

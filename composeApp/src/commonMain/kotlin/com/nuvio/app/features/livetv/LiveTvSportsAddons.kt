@@ -30,7 +30,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 
@@ -64,6 +66,7 @@ data class LiveTvSportsAddonUiState(
 
 object LiveTvSportsAddonRepository {
     private const val SettingsPath = "live_tv/sports_addon_sources.json"
+    private const val EventsCachePath = "live_tv/sports_addon_events.json"
     private const val RefreshIntervalMs = 10L * 60L * 1000L
     private const val CatalogTimeoutMs = 20_000L
     private val defaultCatalogHint = Regex("live|event|sport|match|game|fixture", RegexOption.IGNORE_CASE)
@@ -77,6 +80,33 @@ object LiveTvSportsAddonRepository {
     private var refreshJob: Job? = null
     private var loadedAtMs = 0L
     private var loadedKeys: Set<String> = emptySet()
+    private var snapshotRestored = false
+    private var snapshotByKey: Map<String, List<LiveTvSportsAddonEvent>> = emptyMap()
+    private var snapshotSavedAtMs = 0L
+
+    // Catalogos de esportes de addon persistidos (lote 1 Enhanced):
+    // reabrir mostra os jogos salvos na hora e atualiza atras.
+    private fun restoreSnapshotIfNeeded() {
+        if (snapshotRestored) return
+        snapshotRestored = true
+        val snapshot = runCatching {
+            AppFileCache.read(EventsCachePath)?.takeIf(String::isNotBlank)
+                ?.let(::decodeLiveTvSportsAddonSnapshot)
+        }.getOrNull() ?: return
+        snapshotByKey = snapshot.first
+        snapshotSavedAtMs = snapshot.second
+    }
+
+    private fun persistSnapshot(byKey: Map<String, List<LiveTvSportsAddonEvent>>) {
+        snapshotByKey = byKey
+        snapshotSavedAtMs = Clock.System.now().toEpochMilliseconds()
+        runCatching {
+            AppFileCache.write(
+                EventsCachePath,
+                encodeLiveTvSportsAddonSnapshot(byKey, snapshotSavedAtMs),
+            )
+        }
+    }
 
     private fun overrides(): Map<String, Boolean> = overrides ?: runCatching {
         AppFileCache.read(SettingsPath)?.takeIf { it.isNotBlank() }?.let { json.decodeFromString(overridesSerializer, it) }
@@ -102,6 +132,7 @@ object LiveTvSportsAddonRepository {
     fun refreshIfStale() = refresh(force = false)
 
     fun refresh(force: Boolean = true) {
+        restoreSnapshotIfNeeded()
         syncCatalogs()
         val state = _uiState.value
         val selected = state.catalogs.filter { it.key in state.enabledKeys }
@@ -114,22 +145,42 @@ object LiveTvSportsAddonRepository {
         }
         if (!force && keys == loadedKeys && now - loadedAtMs < RefreshIntervalMs) return
         if (refreshJob?.isActive == true && keys == loadedKeys) return
+        // Snapshot salvo entra na tela antes do fetch; se ainda esta
+        // fresco, nem busca de novo.
+        val restored = selected.flatMap { snapshotByKey[it.key].orEmpty() }
+            .distinctBy { "${it.type}:${it.id}" }
+        if (restored.isNotEmpty() && _uiState.value.events.isEmpty()) {
+            _uiState.update { it.copy(events = restored) }
+        }
+        if (!force && restored.isNotEmpty() && now - snapshotSavedAtMs < RefreshIntervalMs) {
+            loadedKeys = keys
+            loadedAtMs = snapshotSavedAtMs
+            return
+        }
         refreshJob?.cancel()
         _uiState.update { it.copy(isLoading = true) }
         refreshJob = scope.launch {
-            val events = selected.map { catalog ->
-                async { fetchCatalog(catalog, force) }
-            }.awaitAll().flatten().distinctBy { "${it.type}:${it.id}" }
+            val fetchedByKey = selected.map { catalog ->
+                async { catalog.key to fetchCatalog(catalog, force) }
+            }.awaitAll().toMap()
+            // Falha/backoff (null) mantem o salvo daquele catalogo;
+            // sucesso vazio limpa de verdade.
+            val byKey = selected.associate { catalog ->
+                catalog.key to (fetchedByKey[catalog.key] ?: snapshotByKey[catalog.key].orEmpty())
+            }
+            persistSnapshot(byKey)
+            val events = byKey.values.flatten().distinctBy { "${it.type}:${it.id}" }
             loadedKeys = keys
             loadedAtMs = Clock.System.now().toEpochMilliseconds()
             _uiState.update { it.copy(events = events, isLoading = false) }
         }
     }
 
+    /** Null = falha/backoff (mantem o salvo); lista vazia = catalogo vazio de verdade. */
     private suspend fun fetchCatalog(
         catalog: LiveTvSportsAddonCatalog,
         forceRefresh: Boolean = false,
-    ): List<LiveTvSportsAddonEvent> =
+    ): List<LiveTvSportsAddonEvent>? =
         fetchPermits.withPermit {
             val catalogKey = addonHealthCatalogKey(catalog.type, catalog.catalogId)
             if (forceRefresh) {
@@ -140,7 +191,7 @@ object LiveTvSportsAddonRepository {
                     catalogKey,
                 )
             ) {
-                return@withPermit emptyList()
+                return@withPermit null
             }
             val startedAt = TimeSource.Monotonic.markNow()
             try {
@@ -155,7 +206,7 @@ object LiveTvSportsAddonRepository {
                             detail = catalog.catalogName,
                             responseMs = startedAt.elapsedNow().inWholeMilliseconds,
                         )
-                        return@withPermit emptyList()
+                        return@withPermit null
                     }
                 AddonHealthRepository.recordSuccess(
                     manifestUrl = catalog.manifestUrl,
@@ -177,7 +228,7 @@ object LiveTvSportsAddonRepository {
                     detail = catalog.catalogName,
                     responseMs = startedAt.elapsedNow().inWholeMilliseconds,
                 )
-                emptyList()
+                null
             }
         }
 
@@ -330,3 +381,52 @@ internal fun matchSportsAddonEvents(
  */
 internal fun isLiveTvSportsCatalogType(type: String): Boolean =
     type.lowercase() in setOf("tv", "sport", "sports", "channel", "channels", "event", "events")
+
+internal fun encodeLiveTvSportsAddonSnapshot(
+    byKey: Map<String, List<LiveTvSportsAddonEvent>>,
+    savedAtMs: Long,
+): String = JsonObject(
+    mapOf(
+        "savedAtMs" to JsonPrimitive(savedAtMs),
+        "catalogs" to JsonObject(byKey.mapValues { (_, events) ->
+            JsonArray(events.map { event ->
+                JsonObject(
+                    buildMap {
+                        put("addonName", JsonPrimitive(event.addonName))
+                        put("type", JsonPrimitive(event.type))
+                        put("id", JsonPrimitive(event.id))
+                        put("name", JsonPrimitive(event.name))
+                        event.poster?.let { put("poster", JsonPrimitive(it)) }
+                        put("landscape", JsonPrimitive(event.landscape))
+                        put("teams", JsonArray(event.teams.map { JsonPrimitive(it) }))
+                    },
+                )
+            })
+        }),
+    ),
+).toString()
+
+internal fun decodeLiveTvSportsAddonSnapshot(
+    payload: String,
+): Pair<Map<String, List<LiveTvSportsAddonEvent>>, Long>? {
+    val root = runCatching { Json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+    val catalogs = root["catalogs"] as? JsonObject ?: return null
+    val byKey = catalogs.mapValues { (_, value) ->
+        (value as? JsonArray).orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            LiveTvSportsAddonEvent(
+                addonName = item.text("addonName").orEmpty(),
+                type = item.text("type") ?: return@mapNotNull null,
+                id = item.text("id") ?: return@mapNotNull null,
+                name = item.text("name").orEmpty(),
+                poster = item.text("poster"),
+                landscape = (item["landscape"] as? JsonPrimitive)?.booleanOrNull == true,
+                teams = (item["teams"] as? JsonArray).orEmpty().mapNotNull {
+                    (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+                },
+            )
+        }
+    }
+    val savedAtMs = (root["savedAtMs"] as? JsonPrimitive)?.longOrNull ?: 0L
+    return byKey to savedAtMs
+}

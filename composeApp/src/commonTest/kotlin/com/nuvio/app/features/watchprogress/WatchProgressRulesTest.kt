@@ -585,3 +585,15 @@ class WatchProgressRulesTest {
             progressKey = progressKey,
         )
 }
+
+class LiveOrSportsContentTypeTest {
+    @Test
+    fun liveAndSportsTypesDoNotRecordProgress() {
+        for (type in listOf("live", "sport", "sports", "event", "events", "Sport", "EVENT")) {
+            assertTrue(isLiveOrSportsContentType(type), type)
+        }
+        for (type in listOf("movie", "series", "anime", "channel", "", null)) {
+            assertFalse(isLiveOrSportsContentType(type), type.toString())
+        }
+    }
+}

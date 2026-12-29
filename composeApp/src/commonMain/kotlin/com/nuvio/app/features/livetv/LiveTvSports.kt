@@ -43,6 +43,8 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.addons.AddonHttpException
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +68,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
@@ -76,7 +80,9 @@ import nuvio.composeapp.generated.resources.live_tv_sports_epg_match
 import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
 import nuvio.composeapp.generated.resources.live_tv_sports_my_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
+import nuvio.composeapp.generated.resources.live_tv_sports_rate_limited
 import nuvio.composeapp.generated.resources.live_tv_sports_unfollow_team
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -152,6 +158,10 @@ data class LiveTvSportsUiState(
     val errorMessage: String? = null,
     val events: List<LiveTvSportsEvent> = emptyList(),
     val updatedAtMillis: Long = 0L,
+    /** ESPN limitou os pedidos: sem fetch novo ate este instante. */
+    val rateLimitedUntilMillis: Long = 0L,
+    /** Eventos vieram do snapshot em disco, ainda sem confirmar na ESPN. */
+    val isStaleCache: Boolean = false,
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -169,18 +179,72 @@ object LiveTvSportsRepository {
     private val _uiState = MutableStateFlow(LiveTvSportsUiState())
     val uiState: StateFlow<LiveTvSportsUiState> = _uiState.asStateFlow()
     private var job: Job? = null
+    private var cacheRestored = false
+    @Volatile
+    private var rateLimitedUntilMillis = 0L
+
+    // Snapshot em disco (lote 1 Enhanced): abrir Esportes mostra o
+    // ultimo placar conhecido na hora e atualiza atras, em vez de
+    // tela vazia/carregando a cada abertura do app.
+    private fun restoreCacheIfNeeded() {
+        if (cacheRestored) return
+        cacheRestored = true
+        val snapshot = runCatching {
+            AppFileCache.read(SPORTS_CACHE_PATH)?.takeIf(String::isNotBlank)
+                ?.let(::decodeLiveTvSportsSnapshot)
+        }.getOrNull() ?: return
+        rateLimitedUntilMillis = snapshot.rateLimitedUntilMillis
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        val events = snapshot.events.filter { event ->
+            when (event.state) {
+                LiveTvSportsState.Live -> nowMillis - event.startMillis <= 12 * HOUR_MILLIS
+                LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 7 * 24 * HOUR_MILLIS
+                LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 18 * HOUR_MILLIS
+            }
+        }
+        if (events.isEmpty() && rateLimitedUntilMillis <= nowMillis) return
+        _uiState.value = LiveTvSportsUiState(
+            isLoading = false,
+            hasLoaded = events.isNotEmpty(),
+            events = events,
+            updatedAtMillis = snapshot.updatedAtMillis,
+            rateLimitedUntilMillis = rateLimitedUntilMillis,
+            isStaleCache = events.isNotEmpty(),
+        )
+    }
+
+    private fun persistSnapshot(events: List<LiveTvSportsEvent>, updatedAtMillis: Long) {
+        runCatching {
+            AppFileCache.write(
+                SPORTS_CACHE_PATH,
+                encodeLiveTvSportsSnapshot(
+                    LiveTvSportsSnapshot(
+                        events = events,
+                        updatedAtMillis = updatedAtMillis,
+                        rateLimitedUntilMillis = rateLimitedUntilMillis,
+                    ),
+                ),
+            )
+        }
+    }
 
     /** Refreshes when stale: every minute while something is live, otherwise every five minutes. */
     fun refreshIfStale() {
+        restoreCacheIfNeeded()
         val state = _uiState.value
         if (state.isLoading) return
         val now = Clock.System.now().toEpochMilliseconds()
+        if (now < rateLimitedUntilMillis) return
         val maxAge = if (state.events.any { it.state == LiveTvSportsState.Live }) 60_000L else 5 * 60_000L
         if (state.hasLoaded && now - state.updatedAtMillis < maxAge) return
         refresh()
     }
 
     fun refresh() {
+        restoreCacheIfNeeded()
+        // Pausa nomeada em rate limit: nem o retry manual fura, senao
+        // cada toque vira outra rajada de pedidos na ESPN.
+        if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) return
         job?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         job = scope.launch {
@@ -196,6 +260,9 @@ object LiveTvSportsRepository {
                     async {
                       leagueGate.withPermit {
                         try {
+                            if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) {
+                                error("ESPN rate limited")
+                            }
                             Result.success(fetchLeague(league, range))
                         } catch (error: CancellationException) {
                             throw error
@@ -230,17 +297,34 @@ object LiveTvSportsRepository {
                 SPORTS_LOG_TAG,
                 "ESPN refresh: ${events.size} shown, $rawCount parsed, ${failures.size} leagues failed, range=${range.range}",
             )
+            val rateLimited = nowMillis < rateLimitedUntilMillis
+            val previous = _uiState.value
+            val shownEvents = when {
+                events.isNotEmpty() -> events
+                previous.events.isNotEmpty() -> previous.events
+                else -> events
+            }
             val emptyReason = when {
-                events.isNotEmpty() -> null
+                shownEvents.isNotEmpty() -> null
                 failures.isNotEmpty() -> failures.take(3).joinToString("\n")
                 else -> null
+            }
+            val fresh = events.isNotEmpty() && !rateLimited
+            if (fresh || rateLimited) {
+                persistSnapshot(shownEvents, if (fresh) nowMillis else previous.updatedAtMillis)
             }
             _uiState.value = LiveTvSportsUiState(
                 isLoading = false,
                 hasLoaded = true,
-                errorMessage = emptyReason ?: if (allFailed) results.first().exceptionOrNull()?.message ?: "Network error" else null,
-                events = if (allFailed) _uiState.value.events else events,
-                updatedAtMillis = nowMillis,
+                errorMessage = when {
+                    rateLimited -> getString(Res.string.live_tv_sports_rate_limited)
+                    else -> emptyReason
+                        ?: if (allFailed) results.first().exceptionOrNull()?.message ?: "Network error" else null
+                },
+                events = shownEvents,
+                updatedAtMillis = if (fresh) nowMillis else previous.updatedAtMillis,
+                rateLimitedUntilMillis = rateLimitedUntilMillis,
+                isStaleCache = shownEvents.isNotEmpty() && !fresh,
             )
           } catch (error: CancellationException) {
             throw error
@@ -266,7 +350,15 @@ object LiveTvSportsRepository {
             throw error
         } catch (error: Throwable) {
             lastError = error
-            InAppLogger.warn(SPORTS_LOG_TAG, "ESPN ${league.id} ${error.message ?: error::class.simpleName} for $url")
+            if ((error as? AddonHttpException)?.statusCode == 429) {
+                // 429 = pausa nomeada: para a rajada inteira (todas as
+                // ligas/dias) em vez de insistir e piorar o limite.
+                rateLimitedUntilMillis =
+                    Clock.System.now().toEpochMilliseconds() + SPORTS_RATE_LIMIT_PAUSE_MILLIS
+                InAppLogger.warn(SPORTS_LOG_TAG, "ESPN rate limited (429), pausing updates")
+            } else {
+                InAppLogger.warn(SPORTS_LOG_TAG, "ESPN ${league.id} ${error.message ?: error::class.simpleName} for $url")
+            }
             null
         }
 
@@ -276,6 +368,7 @@ object LiveTvSportsRepository {
         val perDay = mutableListOf<LiveTvSportsEvent>()
         var anyDaySucceeded = false
         for (day in dates.days) {
+            if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) break
             attempt("$base?dates=$day&limit=200")?.let { events ->
                 anyDaySucceeded = true
                 perDay += events
@@ -283,7 +376,9 @@ object LiveTvSportsRepository {
         }
         if (perDay.isNotEmpty()) return perDay
 
-        attempt(base)?.let { return it }
+        if (Clock.System.now().toEpochMilliseconds() >= rateLimitedUntilMillis) {
+            attempt(base)?.let { return it }
+        }
         if (anyDaySucceeded) return emptyList()
         throw lastError ?: IllegalStateException("No scoreboard response")
     }
@@ -356,6 +451,89 @@ object LiveTvSportsRepository {
             broadcasts = broadcasts,
         )
     }
+}
+
+
+private const val SPORTS_CACHE_PATH = "live_tv/sports_snapshot.json"
+private const val SPORTS_RATE_LIMIT_PAUSE_MILLIS = 15L * 60L * 1000L
+
+internal data class LiveTvSportsSnapshot(
+    val events: List<LiveTvSportsEvent>,
+    val updatedAtMillis: Long,
+    val rateLimitedUntilMillis: Long,
+)
+
+internal fun encodeLiveTvSportsSnapshot(snapshot: LiveTvSportsSnapshot): String =
+    JsonObject(
+        mapOf(
+            "updatedAtMillis" to JsonPrimitive(snapshot.updatedAtMillis),
+            "rateLimitedUntilMillis" to JsonPrimitive(snapshot.rateLimitedUntilMillis),
+            "events" to JsonArray(snapshot.events.map { event ->
+                JsonObject(
+                    mapOf(
+                        "id" to JsonPrimitive(event.id),
+                        "leagueId" to JsonPrimitive(event.league.id),
+                        "name" to JsonPrimitive(event.name),
+                        "startMillis" to JsonPrimitive(event.startMillis),
+                        "state" to JsonPrimitive(event.state.name),
+                        "statusDetail" to JsonPrimitive(event.statusDetail),
+                        "broadcasts" to JsonArray(event.broadcasts.map { JsonPrimitive(it) }),
+                        "competitors" to JsonArray(event.competitors.map { competitor ->
+                            JsonObject(
+                                buildMap {
+                                    put("id", JsonPrimitive(competitor.id))
+                                    put("name", JsonPrimitive(competitor.name))
+                                    put("shortName", JsonPrimitive(competitor.shortName))
+                                    competitor.logoUrl?.let { put("logoUrl", JsonPrimitive(it)) }
+                                    competitor.score?.let { put("score", JsonPrimitive(it)) }
+                                    put("isHome", JsonPrimitive(competitor.isHome))
+                                    put("isWinner", JsonPrimitive(competitor.isWinner))
+                                },
+                            )
+                        }),
+                    ),
+                )
+            }),
+        ),
+    ).toString()
+
+internal fun decodeLiveTvSportsSnapshot(payload: String): LiveTvSportsSnapshot? {
+    val root = runCatching { Json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+    val leaguesById = liveTvSportsLeagues.associateBy { it.id }
+    val events = root.arr("events").mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        val league = item.str("leagueId")?.let(leaguesById::get) ?: return@mapNotNull null
+        LiveTvSportsEvent(
+            id = item.str("id") ?: return@mapNotNull null,
+            league = league,
+            name = item.str("name").orEmpty(),
+            startMillis = (item["startMillis"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null,
+            state = runCatching {
+                LiveTvSportsState.valueOf(item.str("state").orEmpty())
+            }.getOrDefault(LiveTvSportsState.Upcoming),
+            statusDetail = item.str("statusDetail").orEmpty(),
+            competitors = item.arr("competitors").mapNotNull { competitorElement ->
+                val competitor = competitorElement as? JsonObject ?: return@mapNotNull null
+                LiveTvSportsCompetitor(
+                    id = competitor.str("id").orEmpty(),
+                    name = competitor.str("name") ?: return@mapNotNull null,
+                    shortName = competitor.str("shortName") ?: competitor.str("name").orEmpty(),
+                    logoUrl = competitor.str("logoUrl"),
+                    score = competitor.str("score"),
+                    isHome = (competitor["isHome"] as? JsonPrimitive)?.booleanOrNull == true,
+                    isWinner = (competitor["isWinner"] as? JsonPrimitive)?.booleanOrNull == true,
+                )
+            },
+            broadcasts = item.arr("broadcasts").mapNotNull {
+                (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+            },
+        )
+    }
+    return LiveTvSportsSnapshot(
+        events = events,
+        updatedAtMillis = (root["updatedAtMillis"] as? JsonPrimitive)?.longOrNull ?: 0L,
+        rateLimitedUntilMillis = (root["rateLimitedUntilMillis"] as? JsonPrimitive)?.longOrNull ?: 0L,
+    )
 }
 
 private const val HOUR_MILLIS = 60L * 60L * 1000L

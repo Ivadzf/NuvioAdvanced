@@ -225,6 +225,14 @@ fun LiveTvEpgGuideSheet(
     val dismiss: () -> Unit = {
         coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
     }
+    // Fecha a folha (animacao inteira) antes de abrir o player: tocar
+    // com a folha aberta fazia a tela girar com ela por cima.
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        coroutineScope.launch {
+            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = {})
+            action()
+        }
+    }
 
     NuvioModalBottomSheet(
         scrollContent = false,
@@ -283,7 +291,7 @@ fun LiveTvEpgGuideSheet(
                 )
             }
             Surface(
-                onClick = onPlayClick,
+                onClick = { closeThen(onPlayClick) },
                 color = tokens.colors.overlaySelected,
                 shape = tokens.shapes.chip,
             ) {
@@ -345,7 +353,7 @@ fun LiveTvEpgGuideSheet(
                             program = program,
                             nowMillis = nowMillis,
                             catchupLabel = stringResource(Res.string.live_tv_catchup_replay),
-                            onCatchupClick = { onCatchupClick(program) },
+                            onCatchupClick = { closeThen { onCatchupClick(program) } },
                         )
                     }
                 }
@@ -368,7 +376,7 @@ fun LiveTvEpgGuideSheet(
                         } else {
                             null
                         },
-                        onCatchupClick = { onCatchupClick(program) },
+                        onCatchupClick = { closeThen { onCatchupClick(program) } },
                     )
                 }
             }

@@ -1185,6 +1185,13 @@ internal fun LiveTvSeriesSheet(
     val dismiss: () -> Unit = {
         coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
     }
+    // Fecha a folha antes do player girar a tela (lote 1 Enhanced).
+    val closeThenPlay: (() -> Unit) -> Unit = { action ->
+        coroutineScope.launch {
+            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+            action()
+        }
+    }
     LaunchedEffect(series.id) {
         LiveTvOnDemandRepository.ensureEpisodes(series)
     }
@@ -1300,10 +1307,7 @@ internal fun LiveTvSeriesSheet(
                 else -> items(seasonEpisodes, key = { "episode:${it.id}" }) { episode ->
                     LiveTvEpisodeRow(
                         episode = episode,
-                        onClick = {
-                            onEpisodeClick(episode)
-                            dismiss()
-                        },
+                        onClick = { closeThenPlay { onEpisodeClick(episode) } },
                         onDownload = { onEpisodeDownload(episode) },
                     )
                 }
@@ -1412,6 +1416,12 @@ internal fun LiveTvMovieSheet(
     val dismiss: () -> Unit = {
         coroutineScope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
     }
+    val closeThenPlay: (() -> Unit) -> Unit = { action ->
+        coroutineScope.launch {
+            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+            action()
+        }
+    }
     NuvioModalBottomSheet(
         scrollContent = false,
         onDismissRequest = dismiss,
@@ -1483,10 +1493,7 @@ internal fun LiveTvMovieSheet(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
-                    onClick = {
-                        onPlayClick()
-                        dismiss()
-                    },
+                    onClick = { closeThenPlay(onPlayClick) },
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
