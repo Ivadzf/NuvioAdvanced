@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,14 +64,18 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_reminder_action
+import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
 import nuvio.composeapp.generated.resources.live_tv_sports_broadcast
 import nuvio.composeapp.generated.resources.live_tv_sports_can_watch
 import nuvio.composeapp.generated.resources.live_tv_sports_choose_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_day_today
 import nuvio.composeapp.generated.resources.live_tv_sports_day_tomorrow
 import nuvio.composeapp.generated.resources.live_tv_sports_day_yesterday
+import nuvio.composeapp.generated.resources.live_tv_sports_epg_match
 import nuvio.composeapp.generated.resources.live_tv_sports_favorite_league
 import nuvio.composeapp.generated.resources.live_tv_sports_filter_live
+import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
 import nuvio.composeapp.generated.resources.live_tv_sports_games_count
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
 import nuvio.composeapp.generated.resources.live_tv_sports_live_now
@@ -86,6 +91,7 @@ import nuvio.composeapp.generated.resources.live_tv_sports_sport_hockey
 import nuvio.composeapp.generated.resources.live_tv_sports_sport_mma
 import nuvio.composeapp.generated.resources.live_tv_sports_sport_soccer
 import nuvio.composeapp.generated.resources.live_tv_sports_unfavorite_league
+import nuvio.composeapp.generated.resources.live_tv_sports_unfollow_team
 import nuvio.composeapp.generated.resources.live_tv_sports_vs
 import nuvio.composeapp.generated.resources.live_tv_sports_watch
 import nuvio.composeapp.generated.resources.live_tv_sports_weekday_fri
@@ -600,6 +606,7 @@ internal fun LiveTvSportsLeagueHeader(
 // Folha do jogo
 // ---------------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveTvSportsGameSheet(
     event: LiveTvSportsEvent,
@@ -813,6 +820,7 @@ private fun LiveTvSportsWatchRow(
 // Seletor de times (esporte -> liga -> busca -> estrela)
 // ---------------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveTvSportsTeamPickerSheet(
     options: List<LiveTvSportsTeamOption>,

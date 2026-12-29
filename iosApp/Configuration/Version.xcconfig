@@ -270,13 +270,17 @@
 // times esporte->liga->busca e folha do jogo com Watch agrupado
 // por canal/addon. Adaptado do modelo do Enhanced, sem cherry-pick.
 // MARKETING_VERSION fica 1.1.1.
+// 10130: correcao de build do SportsHub (2026-12-29): OptIn
+// ExperimentalMaterial3Api nas duas folhas (rememberModalBottomSheetState)
+// e imports das 5 strings usadas sem import (epg_match, reminder_action
+// (+remove), follow/unfollow_team). MARKETING_VERSION fica 1.1.1.
 // 10129: lote grupos de canais (2026-12-29, lote 2 Enhanced
 // adaptado): visao Todos sem busca vira secoes -- fileira de
 // recentes, grupo Favoritos e grupo por categoria recolhivel com
 // estado lembrado por perfil e por fonte escolhida (organizador/
 // seletor mandam no nome); busca/filtro/organizar seguem planos.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10129
+CURRENT_PROJECT_VERSION=10130
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
