@@ -1230,6 +1230,9 @@ private fun ExoPlayerSurface(
     // lado do pending da principal; consumido no onTracksChanged.
     val pendingSecondaryTrackIndex = remember { mutableListOf<Int>() }
     val pendingAudioTrackSelection = remember { mutableListOf<TrackSelectionSnapshot>() }
+    // Última lista de áudios conhecida: escolha durante o loading (tracks
+    // atuais vazias) vira pendência com id/posição dessa lista (#3198).
+    val lastKnownAudioTracks = remember { mutableListOf<AudioTrack>() }
     var subtitleSelectionJob by remember { mutableStateOf<Job?>(null) }
     val isInPip = rememberIsInPictureInPicture()
     // Player size outside PiP, so PiP subtitles keep the full-screen size relative to the video.
@@ -1679,6 +1682,17 @@ private fun ExoPlayerSurface(
                     "Decoder failure ${error.errorCodeName}; retrying with preferred app decoders. " +
                         "cause=${error.cause?.let(InAppLogger::throwableSummary) ?: InAppLogger.throwableSummary(error)}",
                 )
+                // Player novo nasce do rebuild: sem preservar, legenda
+                // (embutida ou de addon anexada) e áudio escolhidos somem
+                // no fallback de decoder (#3199). O config do addon já
+                // entra no mediaItem novo; a pendência reseleciona a faixa.
+                preserveAudioSelectionForReload("decoderFallback")
+                val selectedSubtitle = exoPlayer.currentTracks.selectedTextTrackOrdinal()
+                if (selectedSubtitle >= 0 && !embeddedCuesGoToSecondary) {
+                    pendingSubtitleTrackIndex.clear()
+                    pendingSubtitleTrackIndex.add(selectedSubtitle)
+                }
+                queuePendingSecondaryTrack()
                 fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                 decoderPriorityOverride = DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 latestOnError.value(null)
@@ -1817,6 +1831,11 @@ private fun ExoPlayerSurface(
                 reportPlayerError(error)
             }
 
+            // Player velho sendo substituído (rebuild ASS): o READY tardio
+            // dele não pode consumir a posição guardada pro player novo
+            // (#3195). Compartilhado com onTracksChanged.
+            private var isBeingReplaced = false
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val stateName = when (playbackState) {
                     Player.STATE_IDLE -> "IDLE"
@@ -1849,7 +1868,7 @@ private fun ExoPlayerSurface(
                         exoPlayer.currentTracks.containsType(C.TRACK_TYPE_VIDEO)
                     if (!awaitsVideoFrame) releaseFractionResumeHold()
                 }
-                if (playbackState == Player.STATE_READY) {
+                if (playbackState == Player.STATE_READY && !isBeingReplaced) {
                     fallbackStartPositionMs = null
                     stallSession.onReady()
                     latestOnError.value(null)
@@ -1941,8 +1960,6 @@ private fun ExoPlayerSurface(
             // Este listener é por instância de player (DisposableEffect(exoPlayer)):
             // ao disparar o rebuild ASS, o player velho não pode consumir as
             // seleções pendentes (áudio/legenda) que são do player novo.
-            private var isBeingReplaced = false
-
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 // The pending selections are for the next player.
                 if (isBeingReplaced) return
@@ -2366,8 +2383,14 @@ private fun ExoPlayerSurface(
                     )
                 }
 
-                override fun getAudioTracks(): List<AudioTrack> =
-                    audioTrackCache.tracks(exoPlayer, context)
+                override fun getAudioTracks(): List<AudioTrack> {
+                    val tracks = audioTrackCache.tracks(exoPlayer, context)
+                    if (tracks.isNotEmpty()) {
+                        lastKnownAudioTracks.clear()
+                        lastKnownAudioTracks.addAll(tracks)
+                    }
+                    return tracks
+                }
 
                 override fun selectDiscTitle(index: Int) {
                     val session = bluraySession ?: return
@@ -2428,7 +2451,31 @@ private fun ExoPlayerSurface(
 
                 override fun selectAudioTrack(index: Int) {
                     InAppLogger.info("ExoPlayer/Android", "select audio track index=$index")
-                    exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                    val applied = exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                    if (!applied) {
+                        // Escolha durante o loading: tracks atuais vazias,
+                        // lista veio da sessão anterior. Guarda pendência
+                        // (id+posição conhecidos) pro onTracksChanged (#3198).
+                        val known = lastKnownAudioTracks.firstOrNull { it.index == index }
+                        pendingAudioTrackSelection.clear()
+                        pendingAudioTrackSelection.add(
+                            TrackSelectionSnapshot(
+                                trackType = C.TRACK_TYPE_AUDIO,
+                                index = index,
+                                id = known?.id,
+                                language = known?.language,
+                                label = null,
+                                sampleMimeType = null,
+                                codecs = null,
+                                channelCount = 0,
+                                roleFlags = 0,
+                            ),
+                        )
+                        InAppLogger.info(
+                            "ExoPlayer/Android",
+                            "audio selection pending index=$index id=${known?.id}",
+                        )
+                    }
                 }
 
                 override fun applyAudioLanguagePreferences(languages: List<String>) {
@@ -2629,6 +2676,10 @@ private fun ExoPlayerSurface(
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                            // Legenda de addon sem idioma: com idioma
+                            // preferido setado o papel SUBTITLE não conta
+                            // e ela é ignorada (#3197).
+                            .setPreferredTextLanguage(null)
                             .setPreferredTextRoleFlags(C.ROLE_FLAG_SUBTITLE)
                             .build()
                         Log.d(TAG, "setSubtitleUri: track params set before prepare, textDisabled=${exoPlayer.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)}")
@@ -6129,6 +6180,15 @@ private fun ExoPlayer.captureSelectedTrack(trackType: Int): TrackSelectionSnapsh
 
 private fun ExoPlayer.restoreTrackSelection(selection: TrackSelectionSnapshot): Boolean {
     selection.id?.takeIf { it.isNotBlank() }?.let { id ->
+        // Faixas iguais (mesmo id/label, ex.: dois "Português"): a da
+        // mesma posição primeiro, depois qualquer uma (#3196).
+        val restoredAtPosition = selectTrackByPredicate(
+            selection.trackType,
+            "id=$id at=${selection.index}",
+        ) { idx, format -> idx == selection.index && format.id == id }
+        if (restoredAtPosition) {
+            return true
+        }
         val restored = selectTrackByPredicate(selection.trackType, "id=$id") { _, format ->
             format.id == id
         }
@@ -6138,6 +6198,18 @@ private fun ExoPlayer.restoreTrackSelection(selection: TrackSelectionSnapshot): 
     }
 
     selection.label?.takeIf { it.isNotBlank() }?.let { label ->
+        val restoredAtPosition = selectTrackByPredicate(
+            selection.trackType,
+            "label=$label at=${selection.index}",
+        ) { idx, format ->
+            idx == selection.index &&
+                format.label.equals(label, ignoreCase = true) &&
+                (selection.language.isNullOrBlank() ||
+                    format.language.equals(selection.language, ignoreCase = true))
+        }
+        if (restoredAtPosition) {
+            return true
+        }
         val restored = selectTrackByPredicate(selection.trackType, "label=$label") { _, format ->
             format.label.equals(label, ignoreCase = true) &&
                 (selection.language.isNullOrBlank() ||
@@ -6164,6 +6236,9 @@ private fun ExoPlayer.restoreTrackSelection(selection: TrackSelectionSnapshot): 
             technicalMatchIndexes.add(idx)
         }
         idx++
+    }
+    if (selection.index in technicalMatchIndexes) {
+        return selectTrackByIndex(selection.trackType, selection.index)
     }
     if (technicalMatchIndexes.size == 1) {
         return selectTrackByIndex(selection.trackType, technicalMatchIndexes.first())
