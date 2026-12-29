@@ -12,6 +12,9 @@ actual object SubtitleTranslateSettingsStorage {
 
     fun initialize(context: Context) {
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        // Cache em disco do motor online (cacheDir); o contexto em si
+        // não fica guardado aqui, só o arquivo dentro do tradutor.
+        OnlineSubtitleTranslator.initialize(context.applicationContext)
     }
 
     actual fun loadPayload(): String? =
@@ -26,7 +29,17 @@ actual object SubtitleTranslateSettingsStorage {
 }
 
 internal actual fun prefetchSubtitleTranslateModel() {
+    // Motor online não usa modelo: prefetch só baixa no ML Kit.
+    if (SubtitleTranslateRepository.current().engine !=
+        SubtitleTranslateEngine.ML_KIT
+    ) {
+        return
+    }
     MlKitSubtitleTranslator.prefetchModel()
+}
+
+internal actual fun retrySubtitleTranslateModelDownload() {
+    MlKitSubtitleTranslator.retryModelDownload()
 }
 
 internal actual fun refreshDownloadedSubtitleTranslateModels() {

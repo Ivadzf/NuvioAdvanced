@@ -97,7 +97,7 @@ internal class SubtitleCuePresenter(
             return text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
         }
         val expectedCueGeneration = cueGeneration
-        val translated = MlKitSubtitleTranslator.translateAsync(raw) {
+        val translated = SubtitleTranslatorFacade.translateAsync(raw) {
             refreshIfCueCurrent(expectedCueGeneration)
         }
         return if (translated != null) {

@@ -26,4 +26,17 @@
     <string name="subtitle_translate_lang_pt">Portuguese</string>
     <string name="subtitle_translate_lang_eo">Esperanto</string>
     <string name="subtitle_translate_lang_ht">Haitian Creole</string>
+    <string name="subtitle_translate_engine_title">Translation engine</string>
+    <string name="subtitle_translate_engine_mlkit">On this device (ML Kit, offline)</string>
+    <string name="subtitle_translate_engine_online">Online (Google, faster)</string>
+    <string name="subtitle_translate_toggle_online">Translate online</string>
+    <string name="subtitle_translate_online_hint">Faster, with no model to download. Needs internet and sends the subtitle text to Google. Turning it off brings the original back.</string>
+    <string name="subtitle_translate_online_consent">Online translation sends the subtitle text to Google Translate. It needs internet and can fail or be limited by Google; if that happens, the original subtitle stays. Nothing is sent until you turn this on.</string>
+    <string name="subtitle_translate_online_confirm">Use online and turn on</string>
+    <string name="subtitle_translate_online_ready">Online ready — translating with Google.</string>
+    <string name="subtitle_translate_online_failed">Online translation failed. The original subtitle stays — check your internet, or switch back to the on-device engine below.</string>
+    <string name="subtitle_translate_failed_detail">Details: %1$s</string>
+    <string name="subtitle_translate_retry_download">Try downloading again</string>
+    <string name="subtitle_translate_models_hint">Only for the on-device (ML Kit) engine — the online engine downloads no models.</string>
+    <string name="subtitle_translate_pt_note_online">Online Portuguese is generic too, not Brazilian.</string>
 </resources>

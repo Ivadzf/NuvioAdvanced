@@ -109,6 +109,19 @@ import nuvio.composeapp.generated.resources.subtitle_translate_target_download
 import nuvio.composeapp.generated.resources.subtitle_translate_lang_pt
 import nuvio.composeapp.generated.resources.subtitle_translate_lang_eo
 import nuvio.composeapp.generated.resources.subtitle_translate_lang_ht
+import nuvio.composeapp.generated.resources.subtitle_translate_engine_title
+import nuvio.composeapp.generated.resources.subtitle_translate_engine_mlkit
+import nuvio.composeapp.generated.resources.subtitle_translate_engine_online
+import nuvio.composeapp.generated.resources.subtitle_translate_toggle_online
+import nuvio.composeapp.generated.resources.subtitle_translate_online_hint
+import nuvio.composeapp.generated.resources.subtitle_translate_online_consent
+import nuvio.composeapp.generated.resources.subtitle_translate_online_confirm
+import nuvio.composeapp.generated.resources.subtitle_translate_online_ready
+import nuvio.composeapp.generated.resources.subtitle_translate_online_failed
+import nuvio.composeapp.generated.resources.subtitle_translate_failed_detail
+import nuvio.composeapp.generated.resources.subtitle_translate_retry_download
+import nuvio.composeapp.generated.resources.subtitle_translate_models_hint
+import nuvio.composeapp.generated.resources.subtitle_translate_pt_note_online
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -867,10 +880,12 @@ private fun foldLanguageSearch(value: String): String =
         .replace('ç', 'c').replace('ñ', 'n')
 
 /**
- * Tradução da legenda principal no aparelho (ML Kit): interruptor por
- * perfil, consentimento explícito pro download do modelo (~30 MB por
- * idioma) e destino entre todos os idiomas do ML Kit, com busca.
- * Desligado por padrão; sem consentir, nada baixa.
+ * Tradução da legenda principal, com dois motores opt-in: no aparelho
+ * (ML Kit, offline, modelo ~30 MB por idioma com consentimento) ou
+ * online (Google, sem download, texto da legenda enviado ao Google com
+ * consentimento próprio). Interruptor e destino (mesma lista de
+ * idiomas, com busca) por perfil. Desligado por padrão; sem consentir,
+ * nada baixa nem sai do aparelho.
  */
 @Composable
 private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
@@ -881,8 +896,11 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
     }
     val settings by SubtitleTranslateRepository.settings.collectAsState()
     val status by SubtitleTranslateRepository.status.collectAsState()
+    val failureDetail by SubtitleTranslateRepository.failureDetail.collectAsState()
     val downloadedModels by SubtitleTranslateRepository.downloadedModels.collectAsState()
+    val isOnlineEngine = settings.engine == SubtitleTranslateEngine.ONLINE
     var showConsent by remember { mutableStateOf(false) }
+    var showOnlineConsent by remember { mutableStateOf(false) }
     var pendingDeleteLanguage by remember { mutableStateOf<String?>(null) }
     var showTargetLanguages by remember { mutableStateOf(false) }
     var targetLanguageSearch by remember { mutableStateOf("") }
@@ -890,6 +908,48 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
     // baixa (e só vira destino) depois do consentimento nomeando o
     // idioma e os ~30 MB. Cancelar mantém o destino atual.
     var pendingTargetLanguage by remember { mutableStateOf<String?>(null) }
+
+    // Trocar pro motor no aparelho: sem consentimento de download e com
+    // a tradução ligada, desliga até consentir (nada baixa sem o aceite
+    // nomeando os ~30 MB); já consentido, busca o modelo na hora.
+    val onSelectMlKitEngine: () -> Unit = {
+        showOnlineConsent = false
+        if (settings.engine != SubtitleTranslateEngine.ML_KIT) {
+            if (settings.enabled && !settings.downloadConsented) {
+                SubtitleTranslateRepository.update(
+                    settings.copy(
+                        engine = SubtitleTranslateEngine.ML_KIT,
+                        enabled = false,
+                    ),
+                )
+                showConsent = true
+            } else {
+                showConsent = false
+                SubtitleTranslateRepository.update(
+                    settings.copy(engine = SubtitleTranslateEngine.ML_KIT),
+                )
+                if (settings.enabled) prefetchSubtitleTranslateModel()
+            }
+        }
+    }
+    // Trocar pro online sem consentimento não troca nada ainda: abre o
+    // consentimento nomeando o envio ao Google; cancelar mantém o
+    // ML Kit. Já consentido, troca direto (sem baixar modelo nenhum).
+    val onSelectOnlineEngine: () -> Unit = {
+        if (settings.engine != SubtitleTranslateEngine.ONLINE) {
+            if (settings.onlineConsented) {
+                showConsent = false
+                showOnlineConsent = false
+                pendingTargetLanguage = null
+                SubtitleTranslateRepository.update(
+                    settings.copy(engine = SubtitleTranslateEngine.ONLINE),
+                )
+            } else {
+                showConsent = false
+                showOnlineConsent = true
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.padding(top = 18.dp),
@@ -909,12 +969,24 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(Res.string.subtitle_translate_toggle),
+                    text = stringResource(
+                        if (isOnlineEngine) {
+                            Res.string.subtitle_translate_toggle_online
+                        } else {
+                            Res.string.subtitle_translate_toggle
+                        },
+                    ),
                     color = Color.White,
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    text = stringResource(Res.string.subtitle_translate_hint),
+                    text = stringResource(
+                        if (isOnlineEngine) {
+                            Res.string.subtitle_translate_online_hint
+                        } else {
+                            Res.string.subtitle_translate_hint
+                        },
+                    ),
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -923,17 +995,101 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 checked = settings.enabled,
                 enabled = !isIos,
                 onCheckedChange = { enabled ->
-                    if (enabled && !settings.downloadConsented) {
-                        showConsent = true
-                    } else {
-                        showConsent = false
-                        SubtitleTranslateRepository.update(
-                            settings.copy(enabled = enabled),
-                        )
-                        if (enabled) prefetchSubtitleTranslateModel()
+                    when {
+                        // Online não baixa modelo: ligar só pede o
+                        // consentimento do envio ao Google, se faltar.
+                        enabled && isOnlineEngine && !settings.onlineConsented -> {
+                            showConsent = false
+                            showOnlineConsent = true
+                        }
+
+                        enabled && !isOnlineEngine &&
+                            !settings.downloadConsented -> {
+                            showOnlineConsent = false
+                            showConsent = true
+                        }
+
+                        else -> {
+                            showConsent = false
+                            showOnlineConsent = false
+                            SubtitleTranslateRepository.update(
+                                settings.copy(enabled = enabled),
+                            )
+                            if (enabled && !isOnlineEngine) {
+                                prefetchSubtitleTranslateModel()
+                            }
+                        }
                     }
                 },
             )
+        }
+        // Seletor de motor sempre visível (menos iOS, onde a tradução
+        // segue indisponível nesta entrega): dá pra escolher antes de
+        // ligar, e trocar com a tradução ligada.
+        if (!isIos) {
+            Text(
+                text = stringResource(Res.string.subtitle_translate_engine_title),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val engineOptions = listOf(
+                    SubtitleTranslateEngine.ML_KIT to
+                        Res.string.subtitle_translate_engine_mlkit,
+                    SubtitleTranslateEngine.ONLINE to
+                        Res.string.subtitle_translate_engine_online,
+                )
+                engineOptions.forEach { (engine, labelRes) ->
+                    val selected = settings.engine == engine
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) {
+                                    tokens.colors.accent
+                                } else {
+                                    Color.White.copy(alpha = 0.08f)
+                                },
+                            )
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    when (engine) {
+                                        SubtitleTranslateEngine.ML_KIT ->
+                                            onSelectMlKitEngine()
+
+                                        SubtitleTranslateEngine.ONLINE ->
+                                            onSelectOnlineEngine()
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = if (selected) {
+                                tokens.colors.onAccent
+                            } else {
+                                Color.White
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = tokens.colors.onAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
         when {
             isIos -> Text(
@@ -942,33 +1098,104 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 style = MaterialTheme.typography.bodySmall,
             )
 
+            showOnlineConsent && !settings.onlineConsented -> {
+                Text(
+                    text = stringResource(
+                        Res.string.subtitle_translate_online_consent,
+                    ),
+                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_online_confirm,
+                        ),
+                        color = tokens.colors.onAccent,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tokens.colors.accent)
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    showOnlineConsent = false
+                                    pendingTargetLanguage = null
+                                    SubtitleTranslateRepository.update(
+                                        settings.copy(
+                                            engine =
+                                                SubtitleTranslateEngine.ONLINE,
+                                            onlineConsented = true,
+                                            enabled = true,
+                                        ),
+                                    )
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_delete_cancel,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { showOnlineConsent = false },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
             showConsent && !settings.downloadConsented -> {
                 Text(
                     text = stringResource(Res.string.subtitle_translate_consent),
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(
-                    text = stringResource(Res.string.subtitle_translate_download),
-                    color = tokens.colors.onAccent,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(tokens.colors.accent)
-                        .clickableIncludingFlingStop(
-                            onClick = {
-                                showConsent = false
-                                SubtitleTranslateRepository.update(
-                                    settings.copy(
-                                        enabled = true,
-                                        downloadConsented = true,
-                                    ),
-                                )
-                                prefetchSubtitleTranslateModel()
-                            },
-                        )
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(Res.string.subtitle_translate_download),
+                        color = tokens.colors.onAccent,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tokens.colors.accent)
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    showConsent = false
+                                    SubtitleTranslateRepository.update(
+                                        settings.copy(
+                                            enabled = true,
+                                            downloadConsented = true,
+                                        ),
+                                    )
+                                    prefetchSubtitleTranslateModel()
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_delete_cancel,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { showConsent = false },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
             }
 
             settings.enabled && !hasActiveSubtitle -> Text(
@@ -983,9 +1210,11 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            // Todos os idiomas do ML Kit, com busca: o chip mostra o
-            // destino atual e abre a lista; modelo que ainda não está
-            // no aparelho só baixa com consentimento nomeando o idioma.
+            // Mesma lista de idiomas nos dois motores, com busca: o
+            // chip mostra o destino atual e abre a lista. No ML Kit,
+            // modelo que ainda não está no aparelho só baixa com
+            // consentimento nomeando o idioma; no online, trocar o
+            // destino é direto, sem download nenhum.
             val targetLabels = mutableListOf<Pair<String, String>>()
             for (target in SubtitleTranslateSettings.SUPPORTED_TARGETS) {
                 targetLabels += target to subtitleTranslateLanguageLabel(target)
@@ -1081,6 +1310,13 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                                     onClick = {
                                         if (selected) {
                                             showTargetLanguages = false
+                                        } else if (isOnlineEngine) {
+                                            SubtitleTranslateRepository.update(
+                                                settings.copy(
+                                                    targetLanguage = target,
+                                                ),
+                                            )
+                                            showTargetLanguages = false
                                         } else {
                                             val source = normalizeTranslateLanguageCode(
                                                 SubtitleTranslateRepository
@@ -1129,7 +1365,7 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                                     tint = tokens.colors.accent,
                                     modifier = Modifier.size(18.dp),
                                 )
-                            } else if (downloaded) {
+                            } else if (downloaded && !isOnlineEngine) {
                                 Text(
                                     text = stringResource(
                                         Res.string
@@ -1145,7 +1381,7 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 }
             }
             val pendingTarget = pendingTargetLanguage
-            if (pendingTarget != null) {
+            if (pendingTarget != null && !isOnlineEngine) {
                 val pendingLabel = subtitleTranslateLanguageLabel(pendingTarget)
                 Text(
                     text = if (pendingTarget in downloadedModels) {
@@ -1204,21 +1440,54 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                 }
             }
             if (settings.targetLanguage == "pt") {
+                // Português genérico nos dois motores — nunca prometer
+                // pt-BR sem prova do que cada motor entrega.
                 Text(
-                    text = stringResource(Res.string.subtitle_translate_pt_note),
+                    text = stringResource(
+                        if (isOnlineEngine) {
+                            Res.string.subtitle_translate_pt_note_online
+                        } else {
+                            Res.string.subtitle_translate_pt_note
+                        },
+                    ),
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+        // Status fora do bloco do destino: FAILED (com detalhe e
+        // retry no ML Kit) aparece mesmo se a tradução tiver sido
+        // desligada no caminho da falha.
+        if (!isIos && (settings.enabled ||
+                status == SubtitleTranslateStatus.FAILED)
+        ) {
+            // Download de modelo só existe no ML Kit; no online o
+            // status é pronto/falhou, sem etapa de download.
             val statusText = when (status) {
                 SubtitleTranslateStatus.DOWNLOADING_MODEL ->
-                    stringResource(Res.string.subtitle_translate_downloading)
+                    if (isOnlineEngine) {
+                        null
+                    } else {
+                        stringResource(Res.string.subtitle_translate_downloading)
+                    }
 
                 SubtitleTranslateStatus.READY ->
-                    stringResource(Res.string.subtitle_translate_ready)
+                    stringResource(
+                        if (isOnlineEngine) {
+                            Res.string.subtitle_translate_online_ready
+                        } else {
+                            Res.string.subtitle_translate_ready
+                        },
+                    )
 
                 SubtitleTranslateStatus.FAILED ->
-                    stringResource(Res.string.subtitle_translate_failed)
+                    stringResource(
+                        if (isOnlineEngine) {
+                            Res.string.subtitle_translate_online_failed
+                        } else {
+                            Res.string.subtitle_translate_failed
+                        },
+                    )
 
                 SubtitleTranslateStatus.IDLE -> null
             }
@@ -1229,14 +1498,74 @@ private fun SubtitleTranslateSection(hasActiveSubtitle: Boolean) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            if (status == SubtitleTranslateStatus.FAILED) {
+                // Erro visível, com o detalhe que o backend guardou —
+                // nada de download girando pra sempre sem explicação.
+                val detail = failureDetail?.takeIf { it.isNotBlank() }
+                if (detail != null) {
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_failed_detail,
+                            detail,
+                        ),
+                        color = tokens.colors.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (!isOnlineEngine) {
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_retry_download,
+                        ),
+                        color = tokens.colors.onAccent,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tokens.colors.accent)
+                            .clickableIncludingFlingStop(
+                                onClick = {
+                                    retrySubtitleTranslateModelDownload()
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                } else {
+                    // Fallback do online: voltar pro motor no aparelho
+                    // sem sair da seção (consentimento de download é
+                    // pedido ali se ainda faltar).
+                    Text(
+                        text = stringResource(
+                            Res.string.subtitle_translate_engine_mlkit,
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .clickableIncludingFlingStop(
+                                onClick = { onSelectMlKitEngine() },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
         }
         // Modelos baixados ficam visíveis mesmo com a tradução
-        // desligada: desinstalar libera ~30 MB por idioma.
+        // desligada e em qualquer motor: são só do ML Kit (o online
+        // não baixa modelo) e desinstalar libera ~30 MB por idioma.
         if (!isIos) {
             Text(
                 text = stringResource(Res.string.subtitle_translate_models_title),
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(Res.string.subtitle_translate_models_hint),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodySmall,
             )
             if (downloadedModels.isEmpty()) {
                 Text(

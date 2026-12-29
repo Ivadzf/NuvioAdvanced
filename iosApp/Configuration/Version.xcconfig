@@ -211,7 +211,11 @@
 // baixo do hero volta pra fileira. Perfil: claim do foco inicial so
 // fecha com foco observado e reabre ao voltar de edicao/transicao.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10118
+// 10119: motor online opt-in traducao legenda (Google, lote+cache,
+// consentimento envio texto, fallback ML Kit) junto da secao Traduzir +
+// diagnostico download modelo ML Kit (timeout 90s, erro visivel, retry).
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10119
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -3891,7 +3891,7 @@ private class NuvioLibmpvView(
                         // Callback só dispara na mesma geração/par e
                         // relê o sub-text vivo: o que posta é sempre a
                         // cue atual, nunca o texto atrasado do pedido.
-                        val translated = MlKitSubtitleTranslator.translateAsync(raw) {
+                        val translated = SubtitleTranslatorFacade.translateAsync(raw) {
                             updateStyledSubtitle(fromTranslation = true)
                         }
                         if (translated != null) {

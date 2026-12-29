@@ -26,4 +26,17 @@
     <string name="subtitle_translate_lang_pt">Português</string>
     <string name="subtitle_translate_lang_eo">Esperanto</string>
     <string name="subtitle_translate_lang_ht">Crioulo haitiano</string>
+    <string name="subtitle_translate_engine_title">Motor de tradução</string>
+    <string name="subtitle_translate_engine_mlkit">Neste aparelho (ML Kit, offline)</string>
+    <string name="subtitle_translate_engine_online">Online (Google, mais rápido)</string>
+    <string name="subtitle_translate_toggle_online">Traduzir online</string>
+    <string name="subtitle_translate_online_hint">Mais rápido, sem modelo para baixar. Precisa de internet e envia o texto da legenda ao Google. Desligar volta o original.</string>
+    <string name="subtitle_translate_online_consent">A tradução online envia o texto da legenda ao Google Tradutor. Precisa de internet e pode falhar ou ser limitada pelo Google; se acontecer, a legenda original fica. Nada é enviado até você ligar.</string>
+    <string name="subtitle_translate_online_confirm">Usar online e ligar</string>
+    <string name="subtitle_translate_online_ready">Online pronto — traduzindo com o Google.</string>
+    <string name="subtitle_translate_online_failed">A tradução online falhou. A legenda original fica — confira a internet ou volte pro motor neste aparelho abaixo.</string>
+    <string name="subtitle_translate_failed_detail">Detalhes: %1$s</string>
+    <string name="subtitle_translate_retry_download">Tentar baixar de novo</string>
+    <string name="subtitle_translate_models_hint">Só do motor neste aparelho (ML Kit) — o motor online não baixa modelo.</string>
+    <string name="subtitle_translate_pt_note_online">O português online também é genérico, não brasileiro.</string>
 </resources>

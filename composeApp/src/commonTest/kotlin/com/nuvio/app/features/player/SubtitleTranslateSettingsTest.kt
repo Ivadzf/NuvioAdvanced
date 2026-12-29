@@ -18,6 +18,37 @@ class SubtitleTranslateSettingsTest {
             settings,
             parseSubtitleTranslatePayload(encodeSubtitleTranslatePayload(settings)),
         )
+        val online = settings.copy(
+            engine = SubtitleTranslateEngine.ONLINE,
+            onlineConsented = true,
+        )
+        assertEquals("1;es;1;ONLINE;1", encodeSubtitleTranslatePayload(online))
+        assertEquals(
+            online,
+            parseSubtitleTranslatePayload(encodeSubtitleTranslatePayload(online)),
+        )
+    }
+
+    @Test
+    fun legacyPayloadParsesAsMlKitWithoutOnlineConsent() {
+        val parsed = parseSubtitleTranslatePayload("1;pt;1")
+        assertEquals(SubtitleTranslateEngine.ML_KIT, parsed.engine)
+        assertFalse(parsed.onlineConsented)
+        assertTrue(parsed.enabled)
+        assertTrue(parsed.downloadConsented)
+        // Motor desconhecido no payload novo cai no ML Kit, sem online.
+        val unknownEngine = parseSubtitleTranslatePayload("1;pt;0;TURBO;0")
+        assertEquals(SubtitleTranslateEngine.ML_KIT, unknownEngine.engine)
+        assertFalse(unknownEngine.onlineConsented)
+        // normalized preserva motor e consentimento online.
+        val normalized = SubtitleTranslateSettings(
+            targetLanguage = "PT",
+            engine = SubtitleTranslateEngine.ONLINE,
+            onlineConsented = true,
+        ).normalized()
+        assertEquals("pt", normalized.targetLanguage)
+        assertEquals(SubtitleTranslateEngine.ONLINE, normalized.engine)
+        assertTrue(normalized.onlineConsented)
     }
 
     @Test
@@ -57,6 +88,17 @@ class SubtitleTranslateSettingsTest {
         assertFalse(
             subtitleTranslateModelInUse(
                 enabled.copy(enabled = false),
+                "en",
+                "pt",
+            ),
+        )
+        // Motor online não usa modelo: desinstalar não desliga.
+        assertFalse(
+            subtitleTranslateModelInUse(
+                enabled.copy(
+                    engine = SubtitleTranslateEngine.ONLINE,
+                    onlineConsented = true,
+                ),
                 "en",
                 "pt",
             ),

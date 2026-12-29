@@ -14,12 +14,30 @@ import kotlinx.coroutines.flow.asStateFlow
  * [targetLanguage] é código ML Kit (qualquer um de [SUPPORTED_TARGETS],
  * padrão "pt"); o idioma de origem vem da faixa selecionada.
  * Português do ML Kit é genérico, não pt-BR — a UI avisa.
+ *
+ * [engine] escolhe o motor: [SubtitleTranslateEngine.ML_KIT] (padrão,
+ * no aparelho, offline depois do modelo) ou
+ * [SubtitleTranslateEngine.ONLINE] (endpoint gratuito não-oficial do
+ * Google Translate; o texto da legenda sai do aparelho, por isso só
+ * roda com [onlineConsented] explícito e nunca é o padrão). Os dois
+ * consentimentos são independentes: consentir o online não baixa
+ * modelo, e consentir o download não envia texto pra fora. Com o
+ * motor online, o ML Kit só entra como reserva se o download também
+ * tiver sido consentido.
  */
+enum class SubtitleTranslateEngine {
+    ML_KIT,
+    ONLINE,
+}
+
 data class SubtitleTranslateSettings(
     val enabled: Boolean = false,
     val targetLanguage: String = "pt",
     val downloadConsented: Boolean = false,
+    val engine: SubtitleTranslateEngine = SubtitleTranslateEngine.ML_KIT,
+    val onlineConsented: Boolean = false,
 ) {
+    // copy preserva engine/onlineConsented; só o destino é saneado.
     fun normalized(): SubtitleTranslateSettings = copy(
         targetLanguage = targetLanguage.trim().lowercase()
             .takeIf { it in SUPPORTED_TARGETS } ?: "pt",
@@ -59,6 +77,13 @@ internal expect fun refreshDownloadedSubtitleTranslateModels()
 internal expect fun deleteDownloadedSubtitleTranslateModel(language: String)
 
 /**
+ * Tenta baixar de novo o modelo do par atual, limpando um download
+ * travado (sem concluir nem falhar) antes. Sem efeito onde não há
+ * ML Kit (iOS) ou sem tradução ligada/consentida.
+ */
+internal expect fun retrySubtitleTranslateModelDownload()
+
+/**
  * O modelo [deletedLanguage] é o que a tradução atual usa? Destino
  * escolhido ou origem da faixa (sem dica, o motor assume inglês).
  * Desligada, nenhum modelo está em uso.
@@ -69,6 +94,8 @@ internal fun subtitleTranslateModelInUse(
     deletedLanguage: String,
 ): Boolean {
     if (!settings.enabled) return false
+    // Motor online não usa modelo: desinstalar não desliga a tradução.
+    if (settings.engine != SubtitleTranslateEngine.ML_KIT) return false
     val deleted = normalizeTranslateLanguageCode(deletedLanguage) ?: return false
     val source = normalizeTranslateLanguageCode(sourceLanguageHint) ?: "en"
     return deleted == settings.targetLanguage || deleted == source
@@ -85,16 +112,28 @@ internal fun encodeSubtitleTranslatePayload(settings: SubtitleTranslateSettings)
         if (normalized.enabled) "1" else "0",
         normalized.targetLanguage,
         if (normalized.downloadConsented) "1" else "0",
+        normalized.engine.name,
+        if (normalized.onlineConsented) "1" else "0",
     ).joinToString(separator = ";")
 }
 
 internal fun parseSubtitleTranslatePayload(payload: String?): SubtitleTranslateSettings {
     val parts = payload?.split(";") ?: return SubtitleTranslateSettings()
-    if (parts.size != 3) return SubtitleTranslateSettings()
+    // Legado de 3 partes (antes do motor online) continua valendo:
+    // motor ML Kit e sem consentimento online.
+    if (parts.size != 3 && parts.size != 5) return SubtitleTranslateSettings()
     return SubtitleTranslateSettings(
         enabled = parts[0] == "1",
         targetLanguage = parts[1],
         downloadConsented = parts[2] == "1",
+        engine = if (parts.size == 5) {
+            SubtitleTranslateEngine.entries.firstOrNull { entry ->
+                entry.name == parts[3].trim().uppercase()
+            } ?: SubtitleTranslateEngine.ML_KIT
+        } else {
+            SubtitleTranslateEngine.ML_KIT
+        },
+        onlineConsented = parts.size == 5 && parts[4] == "1",
     ).normalized()
 }
 
@@ -112,6 +151,19 @@ object SubtitleTranslateRepository {
 
     private val _status = MutableStateFlow(SubtitleTranslateStatus.IDLE)
     val status: StateFlow<SubtitleTranslateStatus> = _status.asStateFlow()
+
+    /**
+     * Motivo legível da última falha (download do modelo ou motor
+     * online), pro painel mostrar em vez de só "falhou". Null sem
+     * falha pendente; limpa ao desligar, trocar de perfil, começar um
+     * download novo ou voltar a traduzir (READY).
+     */
+    private val _failureDetail = MutableStateFlow<String?>(null)
+    val failureDetail: StateFlow<String?> = _failureDetail.asStateFlow()
+
+    fun reportFailureDetail(detail: String?) {
+        _failureDetail.value = detail?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     /** Códigos ML Kit dos modelos baixados no aparelho; o painel lista. */
     private val _downloadedModels = MutableStateFlow<List<String>>(emptyList())
@@ -162,7 +214,10 @@ object SubtitleTranslateRepository {
         val normalized = settings.normalized()
         if (normalized == _settings.value) return
         bumpGeneration()
-        if (!normalized.enabled) _status.value = SubtitleTranslateStatus.IDLE
+        if (!normalized.enabled) {
+            _status.value = SubtitleTranslateStatus.IDLE
+            reportFailureDetail(null)
+        }
         _settings.value = normalized
         SubtitleTranslateSettingsStorage.savePayload(
             encodeSubtitleTranslatePayload(normalized),
@@ -170,6 +225,12 @@ object SubtitleTranslateRepository {
     }
 
     fun reportStatus(status: SubtitleTranslateStatus) {
+        // Download novo ou tradução de volta: o motivo velho não vale.
+        if (status == SubtitleTranslateStatus.DOWNLOADING_MODEL ||
+            status == SubtitleTranslateStatus.READY
+        ) {
+            reportFailureDetail(null)
+        }
         _status.value = status
     }
 
@@ -216,6 +277,7 @@ object SubtitleTranslateRepository {
         sourceLanguageHint = null
         bumpGeneration()
         _status.value = SubtitleTranslateStatus.IDLE
+        reportFailureDetail(null)
         _settings.value = SubtitleTranslateSettings()
         ensureLoaded()
     }

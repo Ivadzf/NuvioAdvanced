@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import android.os.Handler
+import android.os.Looper
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -31,6 +33,17 @@ internal object MlKitSubtitleTranslator {
     private const val MAX_CACHE_ENTRIES = 4000
     private const val MAX_PENDING_CALLBACKS = 8
 
+    /**
+     * Teto do download do modelo: passou disso sem concluir nem
+     * falhar, o painel mostra FAILED com diagnóstico e libera o
+     * retry, em vez de "baixando" pra sempre (relato de usuário:
+     * modelo baixando infinito, sem erro). Se o download concluir
+     * depois do teto, o par ainda vira READY normalmente.
+     */
+    private const val MODEL_DOWNLOAD_TIMEOUT_MS = 90_000L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val cache = object : LinkedHashMap<String, String>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
             size > MAX_CACHE_ENTRIES
@@ -49,6 +62,14 @@ internal object MlKitSubtitleTranslator {
     private val modelReady = mutableSetOf<String>()
     private val modelDownloading = mutableSetOf<String>()
     private val modelWaiters = mutableMapOf<String, MutableList<(Boolean) -> Unit>>()
+    private val modelDownloadTimeouts = mutableMapOf<String, Runnable>()
+
+    /**
+     * Tentativa atual de download por par: falha de uma tentativa
+     * antiga (depois de timeout/retry) não pode derrubar a nova.
+     * Sucesso atrasado, ao contrário, sempre vale: modelo baixou.
+     */
+    private val modelDownloadAttempts = mutableMapOf<String, Long>()
 
     /**
      * Tradução pronta do cache, ou null (original fica na tela e a
@@ -124,6 +145,11 @@ internal object MlKitSubtitleTranslator {
                         "Player/Translate",
                         "mlkit translate failed: ${error.localizedMessage ?: error::class.simpleName}",
                     )
+                    SubtitleTranslateRepository.reportFailureDetail(
+                        "A tradução no aparelho falhou " +
+                            "(${error.localizedMessage ?: error::class.simpleName ?: "erro desconhecido"}). " +
+                            "A legenda original continua na tela.",
+                    )
                     SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
                 }
         }
@@ -171,6 +197,44 @@ internal object MlKitSubtitleTranslator {
             }
         }
         ensureModel(translator, pairKey) { }
+    }
+
+    /**
+     * Retry manual do download do par atual: limpa o estado travado
+     * (baixando/pronto, timeout pendente e esperas) e pede o download
+     * de novo. É o caminho de saída quando o download ficou infinito
+     * ou falhou; sem tradução ligada/consentida, não faz nada.
+     */
+    fun retryModelDownload() {
+        val settings = SubtitleTranslateRepository.current()
+        if (!settings.enabled || !settings.downloadConsented) return
+        val source = normalizeTranslateLanguageCode(
+            SubtitleTranslateRepository.sourceLanguageHint,
+        ) ?: TranslateLanguage.ENGLISH
+        val sourceCode = TranslateLanguage.fromLanguageTag(source)
+        val targetCode = TranslateLanguage.fromLanguageTag(settings.targetLanguage)
+        if (sourceCode == null || targetCode == null || sourceCode == targetCode) {
+            SubtitleTranslateRepository.reportFailureDetail(
+                "Idioma de origem ou destino sem suporte no ML Kit; " +
+                    "não há modelo pra baixar pra esse par.",
+            )
+            SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
+            return
+        }
+        val pairKey = "$sourceCode|$targetCode"
+        synchronized(modelDownloadAttempts) {
+            modelDownloadAttempts[pairKey] =
+                (modelDownloadAttempts[pairKey] ?: 0L) + 1L
+        }
+        cancelModelDownloadTimeout(pairKey)
+        synchronized(modelDownloading) { modelDownloading -= pairKey }
+        synchronized(modelReady) { modelReady -= pairKey }
+        SubtitleTranslateRepository.reportFailureDetail(null)
+        // Quem esperava o download travado é avisado (original fica);
+        // o pedido novo abaixo registra esperas novas se precisar.
+        drainModelWaiters(pairKey, ready = false)
+        InAppLogger.info("Player/Translate", "mlkit model download retry pair=$pairKey")
+        prefetchModel()
     }
 
     /** Lista no painel os modelos baixados, lidos do ML Kit. */
@@ -264,6 +328,20 @@ internal object MlKitSubtitleTranslator {
         synchronized(modelDownloading) {
             modelDownloading.removeAll { pairKey -> pairUsesLanguage(pairKey) }
         }
+        val cancelledTimeouts = synchronized(modelDownloadTimeouts) {
+            val keys = modelDownloadTimeouts.keys.filter { pairKey ->
+                pairUsesLanguage(pairKey)
+            }
+            keys.mapNotNull { pairKey -> modelDownloadTimeouts.remove(pairKey) }
+        }
+        cancelledTimeouts.forEach { timeout ->
+            mainHandler.removeCallbacks(timeout)
+        }
+        synchronized(modelDownloadAttempts) {
+            modelDownloadAttempts.keys.removeAll { pairKey ->
+                pairUsesLanguage(pairKey)
+            }
+        }
         val orphanedWaiters = synchronized(modelWaiters) {
             val keys = modelWaiters.keys.filter { pairKey -> pairUsesLanguage(pairKey) }
             keys.flatMap { pairKey -> modelWaiters.remove(pairKey).orEmpty() }
@@ -299,30 +377,143 @@ internal object MlKitSubtitleTranslator {
                 true
             } else {
                 modelDownloading += pairKey
+                // Quem disparou o download também espera na fila: o
+                // timeout/retry avisa todo mundo de uma vez, sem cue
+                // presa em pending pra sempre.
+                synchronized(modelWaiters) {
+                    modelWaiters.getOrPut(pairKey) { mutableListOf() } += onReady
+                }
                 false
             }
         }
         if (alreadyDownloading) return
+        val attempt = synchronized(modelDownloadAttempts) {
+            val next = (modelDownloadAttempts[pairKey] ?: 0L) + 1L
+            modelDownloadAttempts[pairKey] = next
+            next
+        }
+        // reportStatus(DOWNLOADING_MODEL) limpa o failureDetail velho.
         SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.DOWNLOADING_MODEL)
+        scheduleModelDownloadTimeout(pairKey)
         translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
             .addOnSuccessListener {
+                // Vale mesmo depois do timeout: modelo baixou, par
+                // pronto, detalhe de falha limpo pelo READY.
+                cancelModelDownloadTimeout(pairKey)
                 synchronized(modelDownloading) { modelDownloading -= pairKey }
                 synchronized(modelReady) { modelReady += pairKey }
                 SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.READY)
                 refreshDownloadedModels()
-                onReady(true)
                 drainModelWaiters(pairKey, ready = true)
             }
             .addOnFailureListener { error ->
-                synchronized(modelDownloading) { modelDownloading -= pairKey }
+                val isCurrentAttempt = synchronized(modelDownloadAttempts) {
+                    modelDownloadAttempts[pairKey] == attempt
+                }
+                if (!isCurrentAttempt) {
+                    // Falha de tentativa antiga pós-retry: a nova segue.
+                    return@addOnFailureListener
+                }
+                cancelModelDownloadTimeout(pairKey)
+                val wasDownloading = synchronized(modelDownloading) {
+                    modelDownloading.remove(pairKey)
+                }
                 InAppLogger.warn(
                     "Player/Translate",
                     "mlkit model download failed: ${error.localizedMessage ?: error::class.simpleName}",
                 )
-                SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
-                onReady(false)
-                drainModelWaiters(pairKey, ready = false)
+                // Falha que chega depois do timeout não sobrescreve o
+                // diagnóstico já mostrado nem avisa esperas novas.
+                if (wasDownloading) {
+                    SubtitleTranslateRepository.reportFailureDetail(
+                        modelDownloadFailureDetail(error),
+                    )
+                    SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
+                    drainModelWaiters(pairKey, ready = false)
+                }
             }
+    }
+
+    /**
+     * Se o download não concluir no teto, libera o par pra retry e
+     * avisa quem esperava (legenda original fica), com diagnóstico
+     * provável em vez de "baixando" infinito. O download em si não é
+     * cancelado (a API não expõe cancelamento): se concluir depois,
+     * o listener de sucesso ainda marca o par como pronto.
+     */
+    private fun scheduleModelDownloadTimeout(pairKey: String) {
+        val timeout = Runnable {
+            val wasDownloading = synchronized(modelDownloading) {
+                modelDownloading.remove(pairKey)
+            }
+            synchronized(modelDownloadTimeouts) {
+                modelDownloadTimeouts.remove(pairKey)
+            }
+            if (!wasDownloading) return@Runnable
+            InAppLogger.warn(
+                "Player/Translate",
+                "mlkit model download timed out pair=$pairKey afterMs=$MODEL_DOWNLOAD_TIMEOUT_MS",
+            )
+            SubtitleTranslateRepository.reportFailureDetail(
+                "O download do modelo de tradução não concluiu em " +
+                    "${MODEL_DOWNLOAD_TIMEOUT_MS / 1000} segundos. Causa provável: rede " +
+                    "instável ou lenta, pouco armazenamento livre, ou Google Play " +
+                    "Services desatualizado/indisponível. Confira a conexão e o " +
+                    "espaço livre e toque em tentar de novo.",
+            )
+            SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
+            drainModelWaiters(pairKey, ready = false)
+        }
+        synchronized(modelDownloadTimeouts) {
+            modelDownloadTimeouts.remove(pairKey)?.let { previous ->
+                mainHandler.removeCallbacks(previous)
+            }
+            modelDownloadTimeouts[pairKey] = timeout
+        }
+        mainHandler.postDelayed(timeout, MODEL_DOWNLOAD_TIMEOUT_MS)
+    }
+
+    private fun cancelModelDownloadTimeout(pairKey: String) {
+        val timeout = synchronized(modelDownloadTimeouts) {
+            modelDownloadTimeouts.remove(pairKey)
+        }
+        if (timeout != null) mainHandler.removeCallbacks(timeout)
+    }
+
+    /**
+     * Diagnóstico legível do erro de download, pela mensagem/tipo.
+     * É causa provável, nunca certeza: o ML Kit nem sempre diz o
+     * motivo exato, então a mensagem original vai junto.
+     */
+    private fun modelDownloadFailureDetail(error: Exception): String {
+        val rawMessage = error.localizedMessage?.trim().orEmpty()
+        val haystack = (rawMessage + " " + (error::class.simpleName ?: ""))
+            .lowercase()
+        val probableCause = when {
+            "space" in haystack || "storage" in haystack ||
+                "disk" in haystack || "no room" in haystack ->
+                "pouco armazenamento livre no aparelho (o modelo tem ~30 MB)"
+            "play services" in haystack || "google play" in haystack ||
+                "gms" in haystack || "api_not_connected" in haystack ||
+                "service_missing" in haystack ||
+                "service_version_update_required" in haystack ||
+                "update_required" in haystack ->
+                "Google Play Services desatualizado ou indisponível"
+            "network" in haystack || "internet" in haystack ||
+                "connection" in haystack || "offline" in haystack ||
+                "timeout" in haystack || "timed out" in haystack ||
+                "unavailable" in haystack ->
+                "rede indisponível ou instável durante o download"
+            else -> null
+        }
+        val suffix = if (rawMessage.isNotEmpty()) " ($rawMessage)" else ""
+        return if (probableCause != null) {
+            "O download do modelo de tradução falhou. Causa provável: " +
+                "$probableCause$suffix. Toque em tentar de novo."
+        } else {
+            "O download do modelo de tradução falhou$suffix. " +
+                "Confira a conexão e o espaço livre e toque em tentar de novo."
+        }
     }
 
     private fun drainModelWaiters(pairKey: String, ready: Boolean) {
