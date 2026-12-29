@@ -2851,10 +2851,19 @@ private fun ExoPlayerSurface(
                 }
             },
             update = { playerView ->
-                playerView.player = exoPlayer
-                playerView.useController = useNativeController
+                // Update roda a cada recomposição (snapshot/HUD): só
+                // reaplica o que mudou. Reatribuir player/resizeMode
+                // sem mudança mexe na surface e pisca branco.
+                if (playerView.player !== exoPlayer) {
+                    playerView.player = exoPlayer
+                }
+                if (playerView.useController != useNativeController) {
+                    playerView.useController = useNativeController
+                }
                 val resizeChanged = playerView.resizeMode != resizeMode.toExoResizeMode()
-                playerView.resizeMode = resizeMode.toExoResizeMode()
+                if (resizeChanged) {
+                    playerView.resizeMode = resizeMode.toExoResizeMode()
+                }
                 playerViewRef = playerView
                 if (resizeChanged && !sidecarController.isSidecarActive()) {
                     cueNormalizingOutputRef.get()?.reapplyCurrentCues()
@@ -3790,6 +3799,18 @@ private class NuvioLibmpvView(
     // cue mais nova já postada, e atualização velha nem posta se uma
     // mais nova já está na fila do mpv.
     private val styledSubtitleSeq = AtomicLong(0L)
+
+    /**
+     * Segurada da cue esperando tradução (mpv): texto cru -> instante
+     * em que o teto estoura e o original é liberado. Só a traduzida
+     * aparece; em voo o bloco fica vazio. Entrada vencida fica no
+     * mapa (mesma fala repetindo não segura de novo sem traduzir) e
+     * o mapa é podado quando cresce.
+     */
+    private val subtitleTranslateHoldUntilMs = mutableMapOf<String, Long>()
+    private val subtitleTranslateHoldTimers = mutableSetOf<String>()
+    private val subtitleTranslateHoldHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
     private val styledSubtitleLatestUnconditionalSeq = AtomicLong(0L)
     private var styledSubtitlePostedSeq = 0L
     private var appliedSubtitleStyle = SubtitleStyleState.DEFAULT
@@ -3891,15 +3912,29 @@ private class NuvioLibmpvView(
                         // Callback só dispara na mesma geração/par e
                         // relê o sub-text vivo: o que posta é sempre a
                         // cue atual, nunca o texto atrasado do pedido.
-                        val translated = SubtitleTranslatorFacade.translateAsync(raw) {
-                            updateStyledSubtitle(fromTranslation = true)
-                        }
-                        if (translated != null) {
-                            block.copy(
-                                text = androidx.compose.ui.text.AnnotatedString(translated),
+                        when (
+                            val result = SubtitleTranslatorFacade.translateAsync(raw) {
+                                updateStyledSubtitle(fromTranslation = true)
+                            }
+                        ) {
+                            is SubtitleTranslationResult.Ready -> block.copy(
+                                text = androidx.compose.ui.text.AnnotatedString(result.text),
                             )
-                        } else {
-                            block
+                            SubtitleTranslationResult.Unavailable -> block
+                            SubtitleTranslationResult.Pending -> {
+                                if (subtitleTranslateHoldExpired(raw)) {
+                                    block
+                                } else {
+                                    // Segurada: nada na tela até a
+                                    // traduzida voltar ou o teto
+                                    // estourar (timer relê o
+                                    // sub-text vivo e libera o
+                                    // original da mesma cue).
+                                    block.copy(
+                                        text = androidx.compose.ui.text.AnnotatedString(""),
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -3920,6 +3955,51 @@ private class NuvioLibmpvView(
                 }
             }
         }
+    }
+
+    /**
+     * True quando o teto da segurada já estourou pra este texto (o
+     * original pode entrar). Na primeira vez arma o timer que, ao
+     * estourar, relê o sub-text vivo via updateStyledSubtitle — se a
+     * cue já trocou, o que posta é a cue atual, nunca a antiga.
+     * Chamado na thread do mpv (executeMpv); o timer posta de volta
+     * pelo mesmo caminho.
+     */
+    private fun subtitleTranslateHoldExpired(raw: String): Boolean {
+        val nowMs = SystemClock.elapsedRealtime()
+        val untilMs = synchronized(subtitleTranslateHoldUntilMs) {
+            val existing = subtitleTranslateHoldUntilMs[raw]
+            if (existing != null) {
+                existing
+            } else {
+                if (subtitleTranslateHoldUntilMs.size > 256) {
+                    subtitleTranslateHoldUntilMs.entries.removeAll { entry ->
+                        entry.value <= nowMs
+                    }
+                }
+                val until = nowMs + SUBTITLE_TRANSLATE_HOLD_MS
+                subtitleTranslateHoldUntilMs[raw] = until
+                until
+            }
+        }
+        if (nowMs >= untilMs) return true
+        val armTimer = synchronized(subtitleTranslateHoldTimers) {
+            subtitleTranslateHoldTimers.add(raw)
+        }
+        if (armTimer) {
+            subtitleTranslateHoldHandler.postDelayed(
+                {
+                    synchronized(subtitleTranslateHoldTimers) {
+                        subtitleTranslateHoldTimers.remove(raw)
+                    }
+                    if (!released.get()) {
+                        updateStyledSubtitle(fromTranslation = true)
+                    }
+                },
+                (untilMs - nowMs).coerceAtLeast(1L),
+            )
+        }
+        return false
     }
 
     override fun initOptions() {
@@ -4763,7 +4843,15 @@ private class NuvioLibmpvView(
         }
     }
 
+    private var requestedResizeMode: PlayerResizeMode? = null
+
     fun applyResizeMode(resizeMode: PlayerResizeMode) {
+        // Update do AndroidView chama a cada recomposição (HUD
+        // visível = snapshot frequente): reaplicar
+        // keepaspect/panscan sem mudança faz o mpv redesenhar a
+        // surface e piscar. Só aplica quando o modo muda de verdade.
+        if (requestedResizeMode == resizeMode) return
+        requestedResizeMode = resizeMode
         executeMpv {
             appliedResizeMode = resizeMode
             when (resizeMode) {

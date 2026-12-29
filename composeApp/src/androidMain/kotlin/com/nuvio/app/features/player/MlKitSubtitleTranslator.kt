@@ -18,8 +18,10 @@ import com.nuvio.app.core.logging.InAppLogger
  * título não retraduz. Falha em qualquer etapa mantém o texto original
  * e avisa no painel pelo status; nunca trava a reprodução.
  *
- * Sincronia: a cue atual mostra o original enquanto a tradução não
- * volta. Cada pedido captura a geração da tradução e o par de
+ * Sincronia: a cue atual fica segurada (nada na tela) enquanto a
+ * tradução não volta, até o teto do presenter; modelo ainda
+ * baixando não segura — o original entra na hora. Cada pedido
+ * captura a geração da tradução e o par de
  * idiomas; ao concluir, [onTranslated] só roda se a geração ainda for
  * a atual (mesma faixa/destino/perfil, tradução ligada) — tradução
  * atrasada de cue/faixa anterior entra no cache, mas nunca é aplicada
@@ -72,26 +74,37 @@ internal object MlKitSubtitleTranslator {
     private val modelDownloadAttempts = mutableMapOf<String, Long>()
 
     /**
-     * Tradução pronta do cache, ou null (original fica na tela e a
-     * tradução é pedida; [onTranslated] roda na thread principal só se
-     * a geração/par capturados ainda forem os atuais ao concluir).
+     * Tradução pronta do cache ([SubtitleTranslationResult.Ready]),
+     * em voo ([SubtitleTranslationResult.Pending], cue segurada até
+     * [onTranslated] na thread principal — só se a geração/par
+     * capturados ainda forem os atuais ao concluir) ou
+     * [SubtitleTranslationResult.Unavailable] quando não vai traduzir
+     * agora e o original deve entrar sem segurar.
      */
-    fun translateAsync(rawText: String, onTranslated: () -> Unit): String? {
+    fun translateAsync(
+        rawText: String,
+        onTranslated: () -> Unit,
+    ): SubtitleTranslationResult {
         val settings = SubtitleTranslateRepository.current()
-        if (!settings.enabled || !settings.downloadConsented) return null
+        if (!settings.enabled || !settings.downloadConsented) {
+            return SubtitleTranslationResult.Unavailable
+        }
         val text = cleanSubtitleTranslateText(rawText)
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return SubtitleTranslationResult.Unavailable
         val source = normalizeTranslateLanguageCode(
             SubtitleTranslateRepository.sourceLanguageHint,
         ) ?: TranslateLanguage.ENGLISH
         val target = settings.targetLanguage
-        if (source == target) return null
-        val sourceCode = TranslateLanguage.fromLanguageTag(source) ?: return null
-        val targetCode = TranslateLanguage.fromLanguageTag(target) ?: return null
+        if (source == target) return SubtitleTranslationResult.Unavailable
+        val sourceCode = TranslateLanguage.fromLanguageTag(source)
+            ?: return SubtitleTranslationResult.Unavailable
+        val targetCode = TranslateLanguage.fromLanguageTag(target)
+            ?: return SubtitleTranslationResult.Unavailable
         val generation = SubtitleTranslateRepository.generation
 
         val cacheKey = "$sourceCode|$targetCode|$text"
-        synchronized(cache) { cache[cacheKey] }?.let { return it }
+        synchronized(cache) { cache[cacheKey] }
+            ?.let { return SubtitleTranslationResult.Ready(it) }
         val callback = PendingCallback(generation, sourceCode, targetCode, onTranslated)
         val alreadyPending = synchronized(pending) {
             val callbacks = pending[cacheKey]
@@ -103,7 +116,7 @@ internal object MlKitSubtitleTranslator {
                 false
             }
         }
-        if (alreadyPending) return null
+        if (alreadyPending) return SubtitleTranslationResult.Pending
 
         val pairKey = "$sourceCode|$targetCode"
         val translator = synchronized(translators) {
@@ -115,6 +128,22 @@ internal object MlKitSubtitleTranslator {
                         .build(),
                 )
             }
+        }
+        val modelIsReady = synchronized(modelReady) { pairKey in modelReady }
+        if (!modelIsReady) {
+            // Modelo ainda baixando (ou nem começou): não segura a
+            // cue — original na hora, sem callback trocando no meio
+            // da fala. Só dispara/garante o download pra próximas
+            // cues já traduzirem; quem já espera na fila do par
+            // continua esperando (prefetch/painel).
+            synchronized(pending) { pending.remove(cacheKey) }
+            val alreadyDownloading = synchronized(modelDownloading) {
+                pairKey in modelDownloading
+            }
+            if (!alreadyDownloading) {
+                ensureModel(translator, pairKey) { }
+            }
+            return SubtitleTranslationResult.Unavailable
         }
         ensureModel(translator, pairKey) { ready ->
             if (!ready) {
@@ -153,7 +182,7 @@ internal object MlKitSubtitleTranslator {
                     SubtitleTranslateRepository.reportStatus(SubtitleTranslateStatus.FAILED)
                 }
         }
-        return null
+        return SubtitleTranslationResult.Pending
     }
 
     /**

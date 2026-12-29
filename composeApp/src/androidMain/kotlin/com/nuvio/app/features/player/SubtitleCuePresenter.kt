@@ -3,6 +3,8 @@
 package com.nuvio.app.features.player
 
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
@@ -50,6 +52,16 @@ internal class SubtitleCuePresenter(
      */
     private var cueGeneration = 0L
 
+    /**
+     * Segurada da cue esperando tradução: geração que está esperando
+     * e geração cujo teto já estourou (original liberado). O timer
+     * só libera a mesma geração — cue nova tem a própria espera e
+     * nunca herda o estouro da anterior.
+     */
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var holdStartedGeneration = -1L
+    private var holdExpiredGeneration = -1L
+
     fun present(cues: List<Cue>, canStyle: Boolean = this.canStyle): List<Cue> {
         cueGeneration += 1L
         this.lastCues = cues
@@ -87,9 +99,13 @@ internal class SubtitleCuePresenter(
     }
 
     /**
-     * Texto da cue traduzido quando a tradução está ligada e já voltou
-     * do ML Kit; enquanto não volta (ou se falhar), o original fica.
-     * Bitmap (text == null) nunca passa por aqui.
+     * Texto da cue com tradução ligada: só a traduzida aparece. Em
+     * voo, a cue fica segurada (vazia) até a tradução voltar ou o
+     * teto [SUBTITLE_TRANSLATE_HOLD_MS] estourar — aí o original
+     * entra, e se a tradução chegar depois ela troca na mesma cue.
+     * Indisponível (sem consentimento/modelo baixando/mesmo idioma)
+     * mostra o original na hora, sem segurar. Bitmap (text == null)
+     * nunca passa por aqui.
      */
     private fun Cue.translatedAnnotatedString(translateActive: Boolean): AnnotatedString {
         val raw = text?.toString().orEmpty()
@@ -97,14 +113,40 @@ internal class SubtitleCuePresenter(
             return text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
         }
         val expectedCueGeneration = cueGeneration
-        val translated = SubtitleTranslatorFacade.translateAsync(raw) {
-            refreshIfCueCurrent(expectedCueGeneration)
+        return when (
+            val result = SubtitleTranslatorFacade.translateAsync(raw) {
+                refreshIfCueCurrent(expectedCueGeneration)
+            }
+        ) {
+            is SubtitleTranslationResult.Ready -> AnnotatedString(result.text)
+            SubtitleTranslationResult.Unavailable ->
+                text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
+            SubtitleTranslationResult.Pending -> {
+                if (holdExpiredGeneration == expectedCueGeneration) {
+                    text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
+                } else {
+                    scheduleHoldExpiry(expectedCueGeneration)
+                    AnnotatedString("")
+                }
+            }
         }
-        return if (translated != null) {
-            AnnotatedString(translated)
-        } else {
-            text?.toSubtitleAnnotatedString() ?: AnnotatedString("")
-        }
+    }
+
+    /** Um timer por geração segurada; estourar libera o original dela. */
+    private fun scheduleHoldExpiry(generation: Long) {
+        if (holdStartedGeneration == generation) return
+        holdStartedGeneration = generation
+        mainHandler.postDelayed(
+            {
+                if (generation == cueGeneration &&
+                    holdExpiredGeneration != generation
+                ) {
+                    holdExpiredGeneration = generation
+                    refresh()
+                }
+            },
+            SUBTITLE_TRANSLATE_HOLD_MS,
+        )
     }
 }
 

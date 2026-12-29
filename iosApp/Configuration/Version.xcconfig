@@ -225,7 +225,15 @@
 // so nessa request, cacheScope pw-hash muda com a senha, grab contado 1x).
 // iOS sem servidor local: erro claro, NZB com senha interna segue abrindo.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10120
+// 10121: piscadas brancas do player (captura do vidro rejeita frame
+// branco/subida brusca de brilho; update do AndroidView e
+// applyResizeMode do mpv so reaplicam o que mudou, sem mexer na
+// surface a cada snapshot/HUD) + legenda traduzida sem original
+// antes: cue segurada ate a traducao voltar (teto 1,2s libera o
+// original, traducao atrasada troca na mesma cue; modelo baixando/
+// sem consentimento/mesmo idioma mostram original na hora).
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10121
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

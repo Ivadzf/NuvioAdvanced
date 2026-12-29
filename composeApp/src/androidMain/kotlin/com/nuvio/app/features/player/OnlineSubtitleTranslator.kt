@@ -122,29 +122,35 @@ internal object OnlineSubtitleTranslator {
     }
 
     /**
-     * Tradução pronta do cache, ou null (original fica na tela e a
-     * tradução é pedida em lote; [onTranslated] roda na thread
-     * principal só se a geração/par capturados ainda forem os atuais
-     * e houver tradução pra mostrar).
+     * Tradução pronta do cache ([SubtitleTranslationResult.Ready]),
+     * em lote ([SubtitleTranslationResult.Pending], cue segurada até
+     * [onTranslated] na thread principal — só se a geração/par
+     * capturados ainda forem os atuais e houver tradução pra
+     * mostrar) ou [SubtitleTranslationResult.Unavailable] quando não
+     * vai traduzir agora e o original entra sem segurar.
      */
-    fun translateAsync(rawText: String, onTranslated: () -> Unit): String? {
+    fun translateAsync(
+        rawText: String,
+        onTranslated: () -> Unit,
+    ): SubtitleTranslationResult {
         val settings = SubtitleTranslateRepository.current()
         if (!settings.enabled ||
             settings.engine != SubtitleTranslateEngine.ONLINE ||
             !settings.onlineConsented
         ) {
-            return null
+            return SubtitleTranslationResult.Unavailable
         }
         val text = cleanSubtitleTranslateText(rawText)
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return SubtitleTranslationResult.Unavailable
         // Origem: dica normalizada ou detecção automática do endpoint.
         val source = normalizeTranslateLanguageCode(
             SubtitleTranslateRepository.sourceLanguageHint,
         ) ?: "auto"
         val target = settings.targetLanguage
-        if (source == target) return null
+        if (source == target) return SubtitleTranslationResult.Unavailable
         val cacheKey = cacheKey(source, target, text)
-        cachedTranslation(cacheKey)?.let { return it }
+        cachedTranslation(cacheKey)
+            ?.let { return SubtitleTranslationResult.Ready(it) }
 
         val callback = PendingCallback(
             generation = SubtitleTranslateRepository.generation,
@@ -175,12 +181,23 @@ internal object OnlineSubtitleTranslator {
                 alreadyPending = false
             }
         }
-        if (alreadyPending) return null
+        if (alreadyPending) return SubtitleTranslationResult.Pending
 
         if (System.currentTimeMillis() < breakerUntilMs) {
-            // Breaker aberto: nem tenta a rede, reserva direto.
+            // Breaker aberto: nem tenta a rede, reserva direto. Sem
+            // reserva consentida, não segura a cue à toa.
+            if (!settings.downloadConsented) {
+                synchronized(lock) {
+                    if (pendingByKey[cacheKey] === item) {
+                        pendingByKey.remove(cacheKey)
+                    }
+                }
+                return SubtitleTranslationResult.Unavailable
+            }
             fallbackToMlKit(listOf(item))
             return cachedTranslation(cacheKey)
+                ?.let { SubtitleTranslationResult.Ready(it) }
+                ?: SubtitleTranslationResult.Pending
         }
         val flushNow = synchronized(lock) {
             queue += item
@@ -198,7 +215,7 @@ internal object OnlineSubtitleTranslator {
                 }
             }
         }
-        return null
+        return SubtitleTranslationResult.Pending
     }
 
     private fun flushQueue() {
@@ -419,10 +436,18 @@ internal object OnlineSubtitleTranslator {
             }
             val ready = MlKitSubtitleTranslator.translateAsync(item.rawText) {
                 val translated = MlKitSubtitleTranslator.translateAsync(item.rawText) {}
-                finishItem(item, translated)
+                finishItem(
+                    item,
+                    (translated as? SubtitleTranslationResult.Ready)?.text,
+                )
             }
-            if (ready != null) {
-                finishItem(item, ready)
+            when (ready) {
+                is SubtitleTranslationResult.Ready -> finishItem(item, ready.text)
+                // Reserva indisponível (modelo baixando/sem
+                // consentimento): fecha sem tradução em vez de deixar
+                // o item pendurado bloqueando a mesma cue.
+                SubtitleTranslationResult.Unavailable -> finishItem(item, null)
+                SubtitleTranslationResult.Pending -> Unit
             }
         }
     }

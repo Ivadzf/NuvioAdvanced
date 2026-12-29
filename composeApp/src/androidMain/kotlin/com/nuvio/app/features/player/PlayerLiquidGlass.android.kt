@@ -30,6 +30,17 @@ import kotlin.math.roundToInt
 private const val VideoFrameCaptureWidth = 480
 private const val VideoFrameCaptureIntervalMs = 125L
 private const val VideoFrameMaxLumaDrop = 0.45f
+
+/**
+ * Subida brusca de brilho também é captura ruim (frame branco que o
+ * PixelCopy devolve de vez em quando, principalmente com o HUD
+ * mexendo na composição): sem rejeitar, o vidro pisca branco. Só
+ * rejeita subida grande em termos absolutos E relativos — corte de
+ * cena pra cena clara de verdade persiste e entra depois de
+ * [VideoFrameMaxRejectedInRow] rejeições, igual à queda.
+ */
+private const val VideoFrameMaxLumaRise = 0.35f
+private const val VideoFrameMinLumaRise = 0.25f
 private const val VideoFrameMaxRejectedInRow = 6
 private const val VideoFrameBufferCount = 3
 
@@ -57,6 +68,10 @@ internal actual fun rememberVideoFrameBackdrop(enabled: Boolean): VideoFrameBack
                 if (!active) {
                     return@collectLatest
                 }
+                // HUD reabriu: brilho da sessão anterior não rejeita o
+                // primeiro frame desta.
+                lastLuma = -1f
+                rejectedInRow = 0
                 while (currentCoroutineContext().isActive) {
                     val surfaceView = view.rootView.findVideoSurfaceView()
                     if (surfaceView != null) {
@@ -69,16 +84,21 @@ internal actual fun rememberVideoFrameBackdrop(enabled: Boolean): VideoFrameBack
                                 buffers[nextBuffer] = it
                             }
                         val copied = surfaceView.copyFrameInto(bitmap, handler)
-                        if (copied && bitmap.isBlankCapture()) {
-                            // Never paint a failed (black) capture into the glass; after a run of them fall
-                            // back to the clear fallback style instead of showing a dark blob.
+                        if (copied && (bitmap.isBlankCapture() || bitmap.isWhiteCapture())) {
+                            // Never paint a failed (black or white) capture into the glass; after a run
+                            // of them fall back to the clear fallback style instead of a dark/white blob.
                             blackFrames += 1
                             if (blackFrames >= BlackFrameLimit) backdrop.clearFrame()
                         } else if (copied) {
                             blackFrames = 0
                             val luma = bitmap.averageLuma()
                             val suddenDrop = lastLuma > 0f && luma < lastLuma * (1f - VideoFrameMaxLumaDrop)
-                            if (suddenDrop && rejectedInRow < VideoFrameMaxRejectedInRow) {
+                            val suddenRise = lastLuma >= 0f &&
+                                luma - lastLuma > VideoFrameMinLumaRise &&
+                                luma > lastLuma + VideoFrameMaxLumaRise
+                            if ((suddenDrop || suddenRise) &&
+                                rejectedInRow < VideoFrameMaxRejectedInRow
+                            ) {
                                 rejectedInRow += 1
                                 delay(VideoFrameCaptureIntervalMs)
                                 continue
@@ -173,6 +193,26 @@ private fun Bitmap.averageLuma(): Float {
 }
 
 /** True when every sampled pixel is pure black, i.e. the copy returned an empty/protected frame. */
+/** True when every sampled pixel is near-white: a failed copy, not a real scene (real bright scenes vary). */
+private fun Bitmap.isWhiteCapture(): Boolean {
+    val stepX = (width / 8).coerceAtLeast(1)
+    val stepY = (height / 8).coerceAtLeast(1)
+    var y = stepY / 2
+    while (y < height) {
+        var x = stepX / 2
+        while (x < width) {
+            val pixel = getPixel(x, y)
+            val r = (pixel shr 16) and 0xFF
+            val g = (pixel shr 8) and 0xFF
+            val b = pixel and 0xFF
+            if (r < 245 || g < 245 || b < 245) return false
+            x += stepX
+        }
+        y += stepY
+    }
+    return true
+}
+
 private fun Bitmap.isBlankCapture(): Boolean {
     val stepX = (width / 8).coerceAtLeast(1)
     val stepY = (height / 8).coerceAtLeast(1)
