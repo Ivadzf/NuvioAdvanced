@@ -233,7 +233,15 @@
 // original, traducao atrasada troca na mesma cue; modelo baixando/
 // sem consentimento/mesmo idioma mostram original na hora).
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10121
+// 10122: lote 2 AIOStreams episodios/anime (2026-12-29): pular episodio
+// filler/resumo no autoplay/proximo (opt-in por perfil, dados Jikan/
+// MyAnimeList, teto 25 episodios/6s, desconhecido nunca pula, lista
+// manual intacta, card avisa quantos pulou); tipo Preview na matriz de
+// pulos (auto/botao, capitulos por nome e Anime-Skip); episodio nao
+// lancado pede confirmacao ao tocar nos detalhes (autoplay/download ja
+// pulavam); Continuar+A seguir ja eram uma fileira so no padrao, descricao
+// da ordenacao agora nomeia isso. MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10122
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

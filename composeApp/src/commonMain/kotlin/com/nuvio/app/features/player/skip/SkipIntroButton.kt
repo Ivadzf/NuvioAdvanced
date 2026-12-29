@@ -56,6 +56,7 @@ import nuvio.composeapp.generated.resources.player_skip_intro
 import nuvio.composeapp.generated.resources.player_skip_outro
 import nuvio.composeapp.generated.resources.player_skip_recap
 import nuvio.composeapp.generated.resources.player_skip_movie_credits
+import nuvio.composeapp.generated.resources.player_skip_preview
 import nuvio.composeapp.generated.resources.player_skip_to_post_credits
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
@@ -257,6 +258,7 @@ private fun skipLabel(type: String?, skipsToPostCredits: Boolean): String =
             if (skipsToPostCredits) Res.string.player_skip_to_post_credits else Res.string.player_skip_outro,
         )
         "recap" -> stringResource(Res.string.player_skip_recap)
+        "preview" -> stringResource(Res.string.player_skip_preview)
         "movie-credits" -> stringResource(
             if (skipsToPostCredits) Res.string.player_skip_to_post_credits else Res.string.player_skip_movie_credits,
         )

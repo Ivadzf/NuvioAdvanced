@@ -62,6 +62,7 @@ import nuvio.composeapp.generated.resources.detail_btn_play
 import nuvio.composeapp.generated.resources.player_next_episode
 import nuvio.composeapp.generated.resources.player_next_episode_finding_source
 import nuvio.composeapp.generated.resources.player_next_episode_playing_via_countdown
+import nuvio.composeapp.generated.resources.player_next_episode_skipped_filler_recap
 import nuvio.composeapp.generated.resources.player_next_episode_thumbnail
 import nuvio.composeapp.generated.resources.player_next_episode_unaired
 import nuvio.composeapp.generated.resources.player_still_watching_countdown
@@ -228,6 +229,11 @@ fun NextEpisodeCard(
                             Res.string.player_next_episode_playing_via_countdown,
                             autoPlaySourceName,
                             autoPlayCountdownSec,
+                        )
+                    nextEpisode.skippedEpisodeCount > 0 ->
+                        stringResource(
+                            Res.string.player_next_episode_skipped_filler_recap,
+                            nextEpisode.skippedEpisodeCount,
                         )
                     else -> null
                 }

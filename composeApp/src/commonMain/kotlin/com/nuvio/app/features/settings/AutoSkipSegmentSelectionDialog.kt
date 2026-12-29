@@ -59,11 +59,13 @@ internal fun autoSkipSelectionSummary(selectedTypes: Set<AutoSkipSegmentType>): 
     val introLabel = stringResource(Res.string.settings_playback_auto_skip_intro)
     val recapLabel = stringResource(Res.string.settings_playback_auto_skip_recap)
     val outroLabel = stringResource(Res.string.settings_playback_auto_skip_outro)
+    val previewLabel = stringResource(Res.string.settings_playback_auto_skip_preview)
     val movieCreditsLabel = stringResource(Res.string.settings_playback_auto_skip_movie_credits)
     return buildList {
         if (AutoSkipSegmentType.INTRO in selectedTypes) add(introLabel)
         if (AutoSkipSegmentType.RECAP in selectedTypes) add(recapLabel)
         if (AutoSkipSegmentType.OUTRO in selectedTypes) add(outroLabel)
+        if (AutoSkipSegmentType.PREVIEW in selectedTypes) add(previewLabel)
         if (AutoSkipSegmentType.MOVIE_CREDITS in selectedTypes) add(movieCreditsLabel)
     }.joinToString(", ")
 }
@@ -73,6 +75,7 @@ private fun autoSkipTypeLabel(segmentType: AutoSkipSegmentType): String = when (
     AutoSkipSegmentType.INTRO -> stringResource(Res.string.settings_playback_auto_skip_intro)
     AutoSkipSegmentType.RECAP -> stringResource(Res.string.settings_playback_auto_skip_recap)
     AutoSkipSegmentType.OUTRO -> stringResource(Res.string.settings_playback_auto_skip_outro)
+    AutoSkipSegmentType.PREVIEW -> stringResource(Res.string.settings_playback_auto_skip_preview)
     AutoSkipSegmentType.MOVIE_CREDITS -> stringResource(Res.string.settings_playback_auto_skip_movie_credits)
 }
 
@@ -81,5 +84,6 @@ private fun autoSkipTypeDescription(segmentType: AutoSkipSegmentType): String = 
     AutoSkipSegmentType.INTRO -> stringResource(Res.string.settings_playback_auto_skip_intro_description)
     AutoSkipSegmentType.RECAP -> stringResource(Res.string.settings_playback_auto_skip_recap_description)
     AutoSkipSegmentType.OUTRO -> stringResource(Res.string.settings_playback_auto_skip_outro_description)
+    AutoSkipSegmentType.PREVIEW -> stringResource(Res.string.settings_playback_auto_skip_preview_description)
     AutoSkipSegmentType.MOVIE_CREDITS -> stringResource(Res.string.settings_playback_auto_skip_movie_credits_description)
 }

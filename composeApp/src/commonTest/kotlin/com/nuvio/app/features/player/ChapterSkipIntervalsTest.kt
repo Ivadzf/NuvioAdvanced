@@ -187,6 +187,14 @@ class ChapterSkipIntervalsTest {
     }
 
     @Test
+    fun previewChapterProducesPreviewInterval() {
+        val chapters = chapters(0L to "Episode", 1_300_000L to "ED", 1_390_000L to "Next Episode Preview")
+        val preview = ChapterSkipIntervals.fromChapters(chapters, durationMs).find { it.type == "preview" }
+        assertEquals(1_390.0, preview!!.startTime)
+        assertEquals(1_440.0, preview.endTime)
+    }
+
+    @Test
     fun edLongerThanFourMinutesIsStillFilteredOut() {
         val chapters = chapters(0L to "Episode", 1_100_000L to "ED")
         val intervals = ChapterSkipIntervals.fromChapters(chapters, durationMs)

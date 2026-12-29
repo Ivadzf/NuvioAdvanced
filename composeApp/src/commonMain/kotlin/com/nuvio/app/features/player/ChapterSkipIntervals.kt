@@ -10,7 +10,7 @@ import com.nuvio.app.features.player.skip.segmentCategory
  * the segment label itself (with an optional number suffix) are matched, to avoid
  * false positives on scene-named chapters like "The Opening" or "Alternate Ending".
  *
- * Matched types: OP/Opening, ED/Ending/Credits, Recap/Previously, Intro, Post-Credits.
+ * Matched types: OP/Opening, ED/Ending/Credits, Recap/Previously, Intro, Preview, Post-Credits.
  * "Intro" is promoted to opening only when no dedicated OP/Opening chapter exists.
  */
 internal object ChapterSkipIntervals {
@@ -27,6 +27,7 @@ internal object ChapterSkipIntervals {
     private val CREDITS_PATTERN = Regex("^\\s*(end|closing)?\\s*credits\\s*$", RegexOption.IGNORE_CASE)
     private val RECAP_PATTERN = Regex("^\\s*(recap|previously(\\s+on.*)?)\\s*$", RegexOption.IGNORE_CASE)
     private val INTRO_PATTERN = Regex("^\\s*intro\\s*$", RegexOption.IGNORE_CASE)
+    private val PREVIEW_PATTERN = Regex("^\\s*(next\\s+(episode\\s+)?)?preview\\s*\\d*$", RegexOption.IGNORE_CASE)
 
     private val POST_CREDITS_PATTERN = Regex("(post|mid|after)[\\s-]credits", RegexOption.IGNORE_CASE)
 
@@ -85,6 +86,7 @@ internal object ChapterSkipIntervals {
         if (CREDITS_PATTERN.matches(title)) return ChapterType.CREDITS
         if (RECAP_PATTERN.matches(title)) return ChapterType.RECAP
         if (INTRO_PATTERN.matches(title)) return ChapterType.INTRO
+        if (PREVIEW_PATTERN.matches(title)) return ChapterType.PREVIEW
         return null
     }
 
@@ -94,6 +96,7 @@ internal object ChapterSkipIntervals {
         CREDITS("outro"),
         RECAP("recap"),
         INTRO("intro"),
+        PREVIEW("preview"),
         POST_CREDITS("post-credits"),
     }
 
@@ -106,7 +109,7 @@ internal object ChapterSkipIntervals {
 
 /**
  * Merge chapter intervals (higher priority) with API intervals (lower priority).
- * Per category (opening/ending/recap), chapters win. API intervals fill gaps.
+ * Per category (opening/ending/recap/preview), chapters win. API intervals fill gaps.
  * Uncategorized intervals (post-credits, movie-credits) are kept from both sources.
  *
  * For movies, API results take full priority when they have any data, because

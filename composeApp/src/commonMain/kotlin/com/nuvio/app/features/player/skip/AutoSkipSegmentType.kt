@@ -4,6 +4,7 @@ enum class AutoSkipSegmentType(val storedValue: String) {
     INTRO("intro"),
     RECAP("recap"),
     OUTRO("outro"),
+    PREVIEW("preview"),
     MOVIE_CREDITS("movie-credits");
 
     companion object {
@@ -14,6 +15,7 @@ enum class AutoSkipSegmentType(val storedValue: String) {
             "op", "opening", "mixed-op", "intro" -> INTRO
             "recap" -> RECAP
             "ed", "ending", "mixed-ed", "outro", "credits" -> OUTRO
+            "preview" -> PREVIEW
             "movie-credits" -> MOVIE_CREDITS
             else -> null
         }

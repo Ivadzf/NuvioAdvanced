@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.player.skip.SkipEpisodeKind
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -77,6 +78,28 @@ internal fun PlaybackSkipSettings(
                     enabled = settings.skipIntroEnabled && !settings.externalPlayerEnabled,
                     isTablet = isTablet,
                     onClick = { showAutoSkipSegmentDialog = true },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_skip_filler_episodes),
+                    description = stringResource(Res.string.settings_playback_skip_filler_episodes_description),
+                    checked = SkipEpisodeKind.FILLER in settings.skipEpisodeKinds,
+                    enabled = !settings.externalPlayerEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = { enabled ->
+                        PlayerSettingsRepository.setSkipEpisodeKindEnabled(SkipEpisodeKind.FILLER, enabled)
+                    },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_skip_recap_episodes),
+                    description = stringResource(Res.string.settings_playback_skip_recap_episodes_description),
+                    checked = SkipEpisodeKind.RECAP in settings.skipEpisodeKinds,
+                    enabled = !settings.externalPlayerEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = { enabled ->
+                        PlayerSettingsRepository.setSkipEpisodeKindEnabled(SkipEpisodeKind.RECAP, enabled)
+                    },
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(

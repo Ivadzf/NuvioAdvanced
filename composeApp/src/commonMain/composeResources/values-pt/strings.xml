@@ -841,7 +841,7 @@
     <string name="settings_continue_watching_section_sort_order">ORDEM DE ORDENAÇÃO</string>
     <string name="settings_continue_watching_sort_mode_title">Ordem de ordenação</string>
     <string name="settings_continue_watching_sort_mode_default">Predefinição</string>
-    <string name="settings_continue_watching_sort_mode_default_desc">Ordenar todos os itens por ordem de atividade recente</string>
+    <string name="settings_continue_watching_sort_mode_default_desc">Continuar a ver e A seguir juntos na mesma linha, por atividade recente</string>
     <string name="settings_continue_watching_sort_mode_streaming">Estilo de streaming</string>
     <string name="settings_continue_watching_sort_mode_streaming_desc">Itens lançados primeiro, futuros no fim</string>
     <string name="settings_continue_watching_sort_mode_split_upcoming">Separar fila de futuros</string>
@@ -1526,6 +1526,8 @@
     <string name="player_auto_skip_recap_notification">Resumo saltado para %1$s</string>
     <string name="player_auto_skip_outro_notification">Fim saltado para %1$s</string>
     <string name="player_auto_skip_movie_credits_notification">Créditos saltados para %1$s</string>
+    <string name="player_auto_skip_preview_notification">Prévia saltada para %1$s</string>
+    <string name="player_next_episode_skipped_filler_recap">Saltado(s) %1$d episódio(s) filler/resumo</string>
     <string name="compose_player_no_subtitles_found">Nenhuma legenda encontrada</string>
     <string name="lang_afrikaans">Africânder</string>
     <string name="lang_albanian">Albanês</string>
@@ -2490,6 +2492,16 @@
     <string name="settings_playback_auto_skip_movie_credits">Créditos finais</string>
     <string name="settings_playback_auto_skip_movie_credits_description">Saltar créditos de filmes, mantendo as cenas pós-créditos.</string>
     <string name="player_skip_movie_credits">Saltar créditos</string>
+    <string name="player_skip_preview">Saltar prévia</string>
+    <string name="settings_playback_auto_skip_preview">Prévia</string>
+    <string name="settings_playback_auto_skip_preview_description">Saltar prévias do episódio seguinte.</string>
+    <string name="settings_playback_skip_filler_episodes">Saltar episódios filler</string>
+    <string name="settings_playback_skip_filler_episodes_description">Só anime: reprodução automática e Seguinte saltam episódios filler (dados MyAnimeList). Reproduzir pela lista continua a funcionar.</string>
+    <string name="settings_playback_skip_recap_episodes">Saltar episódios de resumo</string>
+    <string name="settings_playback_skip_recap_episodes_description">Só anime: reprodução automática e Seguinte saltam episódios de resumo (dados MyAnimeList). Reproduzir pela lista continua a funcionar.</string>
+    <string name="details_episode_unaired_confirm_title">Episódio ainda não emitido</string>
+    <string name="details_episode_unaired_confirm_message">Este episódio está marcado para %1$s e pode ainda não ter fontes. Procurar mesmo assim?</string>
+    <string name="details_episode_unaired_confirm_action">Procurar mesmo assim</string>
     <string name="player_skip_to_post_credits">Saltar para pós-créditos</string>
     <string name="layout_overall_ratings">Classificações gerais</string>
     <string name="layout_overall_ratings_sub_on">As classificações standard e do TMDB são mostradas.</string>

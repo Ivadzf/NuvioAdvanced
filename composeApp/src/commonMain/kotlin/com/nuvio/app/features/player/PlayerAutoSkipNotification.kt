@@ -12,6 +12,7 @@ internal suspend fun SkipInterval.autoSkipNotificationMessage(seekPositionMs: Lo
         AutoSkipSegmentType.INTRO -> Res.string.player_auto_skip_intro_notification
         AutoSkipSegmentType.RECAP -> Res.string.player_auto_skip_recap_notification
         AutoSkipSegmentType.OUTRO -> Res.string.player_auto_skip_outro_notification
+        AutoSkipSegmentType.PREVIEW -> Res.string.player_auto_skip_preview_notification
         AutoSkipSegmentType.MOVIE_CREDITS -> Res.string.player_auto_skip_movie_credits_notification
         null -> return null
     }

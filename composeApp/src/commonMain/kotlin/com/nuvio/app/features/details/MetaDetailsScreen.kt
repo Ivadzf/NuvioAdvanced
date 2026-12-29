@@ -1,5 +1,10 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.time.isEpisodeReleaseAired
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.kids.KidsModeRepository
 import com.nuvio.app.features.kids.kidsAllows
@@ -1137,7 +1142,12 @@ fun MetaDetailsScreen(
                             }
                         }
                     }
-                val onEpisodePlayClick: (MetaVideo) -> Unit = { video ->
+                // Unaired episodes ask first: the date says it has not aired,
+                // but a source may already exist, so confirming still plays.
+                var pendingUnairedPlay by remember(meta.id) {
+                    mutableStateOf<Pair<MetaVideo, Boolean>?>(null)
+                }
+                val playEpisodeNow: (MetaVideo, Boolean) -> Unit = { video, manual ->
                     val season = video.season
                     val episode = video.episode
                     val playbackVideoId = buildPlaybackVideoId(
@@ -1155,7 +1165,8 @@ fun MetaDetailsScreen(
                     )
                         ?.takeUnless { it.isCompleted }
                     stopHeroTrailerForNavigation()
-                    onPlay?.invoke(
+                    val handler = if (manual) onPlayManually else onPlay
+                    handler?.invoke(
                         meta.type,
                         streamVideoId,
                         meta.id,
@@ -1172,40 +1183,43 @@ fun MetaDetailsScreen(
                         savedProgress?.lastPositionMs,
                     )
                 }
+                val requestEpisodePlay: (MetaVideo, Boolean) -> Unit = { video, manual ->
+                    if (isEpisodeReleaseAired(video.released) == false) {
+                        pendingUnairedPlay = video to manual
+                    } else {
+                        playEpisodeNow(video, manual)
+                    }
+                }
+                val onEpisodePlayClick: (MetaVideo) -> Unit = { video ->
+                    requestEpisodePlay(video, false)
+                }
                 val onEpisodeManualPlayClick: (MetaVideo) -> Unit = { video ->
-                    val season = video.season
-                    val episode = video.episode
-                    val playbackVideoId = buildPlaybackVideoId(
-                        parentMetaId = meta.id,
-                        seasonNumber = season,
-                        episodeNumber = episode,
-                        fallbackVideoId = video.id,
-                    )
-                    val streamVideoId = video.id.takeIf { it.isNotBlank() } ?: playbackVideoId
-                    val savedProgress = watchProgressUiState.progressForVideo(
-                        videoId = streamVideoId,
-                        parentMetaId = meta.id,
-                        seasonNumber = season,
-                        episodeNumber = episode,
-                    )
-                        ?.takeUnless { it.isCompleted }
-                    stopHeroTrailerForNavigation()
-                    onPlayManually?.invoke(
-                        meta.type,
-                        streamVideoId,
-                        meta.id,
-                        meta.type,
-                        meta.name,
-                        meta.logo,
-                        meta.poster,
-                        meta.background,
-                        season,
-                        episode,
-                        video.title,
-                        video.thumbnail,
-                        video.overview,
-                        savedProgress?.lastPositionMs,
-                    )
+                    requestEpisodePlay(video, true)
+                }
+                pendingUnairedPlay?.let { (video, manual) ->
+                    DialogSurface(
+                        onDismissRequest = { pendingUnairedPlay = null },
+                        title = stringResource(Res.string.details_episode_unaired_confirm_title),
+                        message = stringResource(
+                            Res.string.details_episode_unaired_confirm_message,
+                            video.released?.take(10).orEmpty(),
+                        ),
+                    ) {
+                        DialogButtons {
+                            DialogButton(
+                                text = stringResource(Res.string.action_cancel),
+                                onClick = { pendingUnairedPlay = null },
+                            )
+                            DialogButton(
+                                text = stringResource(Res.string.details_episode_unaired_confirm_action),
+                                onClick = {
+                                    pendingUnairedPlay = null
+                                    playEpisodeNow(video, manual)
+                                },
+                                style = DialogButtonStyle.Primary,
+                            )
+                        }
+                    }
                 }
                 if (showShuffle && showShuffleButton) {
                     EpisodeShuffleSheet(

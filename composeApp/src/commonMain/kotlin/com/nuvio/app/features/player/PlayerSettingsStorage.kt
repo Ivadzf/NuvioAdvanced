@@ -225,6 +225,8 @@ internal expect object PlayerSettingsStorage {
     fun loadAutoSkipMovieCredits(): Boolean?
     fun loadAutoSkipSegmentTypes(): Set<String>?
     fun saveAutoSkipSegmentTypes(types: Set<String>)
+    fun loadSkipEpisodeKinds(): Set<String>?
+    fun saveSkipEpisodeKinds(kinds: Set<String>)
     fun saveAutoSkipMovieCredits(enabled: Boolean)
     fun loadAutoSkipPostCredits(): Boolean?
     fun saveAutoSkipPostCredits(enabled: Boolean)

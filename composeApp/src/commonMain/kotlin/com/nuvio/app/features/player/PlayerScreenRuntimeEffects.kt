@@ -36,6 +36,8 @@ import com.nuvio.app.features.p2p.activeTorrServerUrl
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipInterval
+import com.nuvio.app.features.player.skip.EpisodeKindRepository
+import com.nuvio.app.features.player.skip.MAX_SKIPPED_EPISODES
 import com.nuvio.app.features.player.skip.SkipIntroRepository
 import com.nuvio.app.features.player.skip.segmentCategory
 import com.nuvio.app.features.player.skip.shouldAutoSkip
@@ -62,6 +64,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 private const val SKIP_INTERVAL_RESOLVE_TIMEOUT_MS = 4_000L
+private const val SKIP_EPISODE_KIND_RESOLVE_TIMEOUT_MS = 6_000L
 
 /**
  * Coarse view of the playback snapshot. The engine publishes a snapshot every 250ms, while the
@@ -998,6 +1001,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         activeEpisodeNumber,
         watchProgressUiState.entries,
         watchedUiState.watchedKeys,
+        playerSettingsUiState.skipEpisodeKinds,
     ) {
         if (!isSeries || playerMetaVideos.isEmpty()) {
             nextEpisodeInfo = null
@@ -1020,14 +1024,48 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 currentEpisode = curEpisode,
             )
         }
-        val nextSeason = nextVideo?.season
-        val nextEpisode = nextVideo?.episode
-        nextEpisodeInfo = if (nextVideo != null && nextSeason != null && nextEpisode != null) {
+        // Filler/recap episode skipping (opt-in): jump the next-episode
+        // target past episodes Jikan flags, bounded in count and time.
+        // Unknown data never skips; shuffle picks are left alone.
+        val enabledSkipKinds = playerSettingsUiState.skipEpisodeKinds
+        val advanced = if (!shuffleSettings.enabled && nextVideo != null &&
+            enabledSkipKinds.isNotEmpty() && !isNetworkOffline()
+        ) {
+            withTimeoutOrNull(SKIP_EPISODE_KIND_RESOLVE_TIMEOUT_MS) {
+                var candidate = nextVideo
+                var skipped = 0
+                while (skipped < MAX_SKIPPED_EPISODES) {
+                    val candidateSeason = candidate.season ?: break
+                    val candidateEpisode = candidate.episode ?: break
+                    val kinds = EpisodeKindRepository.kindsForEpisode(
+                        parentMetaId = parentMetaId,
+                        season = candidateSeason,
+                        episode = candidateEpisode,
+                    ) ?: break
+                    if (kinds.none { it in enabledSkipKinds }) break
+                    val following = PlayerNextEpisodeRules.resolveNextEpisode(
+                        videos = playerMetaVideos,
+                        currentSeason = candidateSeason,
+                        currentEpisode = candidateEpisode,
+                    ) ?: break
+                    candidate = following
+                    skipped++
+                }
+                candidate to skipped
+            }
+        } else {
+            null
+        }
+        val resolvedNextVideo = advanced?.first ?: nextVideo
+        val skippedEpisodeCount = advanced?.second ?: 0
+        val nextSeason = resolvedNextVideo?.season
+        val nextEpisode = resolvedNextVideo?.episode
+        nextEpisodeInfo = if (resolvedNextVideo != null && nextSeason != null && nextEpisode != null) {
             val playbackVideoId = buildPlaybackVideoId(
                 parentMetaId = parentMetaId,
                 seasonNumber = nextSeason,
                 episodeNumber = nextEpisode,
-                fallbackVideoId = nextVideo.id,
+                fallbackVideoId = resolvedNextVideo.id,
             )
             val isWatched = watchProgressUiState.progressForVideo(
                 videoId = playbackVideoId,
@@ -1038,21 +1076,22 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 watchedKeys = watchedUiState.watchedKeys,
                 metaType = parentMetaType,
                 metaId = parentMetaId,
-                episode = nextVideo,
+                episode = resolvedNextVideo,
             )
             NextEpisodeInfo(
-                videoId = nextVideo.id,
+                videoId = resolvedNextVideo.id,
                 season = nextSeason,
                 episode = nextEpisode,
-                title = nextVideo.title,
-                thumbnail = nextVideo.thumbnail,
-                overview = nextVideo.overview,
-                released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                title = resolvedNextVideo.title,
+                thumbnail = resolvedNextVideo.thumbnail,
+                overview = resolvedNextVideo.overview,
+                released = resolvedNextVideo.released,
+                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(resolvedNextVideo.released),
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
-                    "$airsPrefix ${nextVideo.released ?: tbaLabel}"
+                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(resolvedNextVideo.released)) {
+                    "$airsPrefix ${resolvedNextVideo.released ?: tbaLabel}"
                 } else null,
+                skippedEpisodeCount = skippedEpisodeCount,
             )
         } else null
     }

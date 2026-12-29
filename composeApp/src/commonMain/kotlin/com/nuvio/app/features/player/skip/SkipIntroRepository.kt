@@ -698,7 +698,7 @@ internal suspend fun resolveMovieSkipImdbId(
 
 /**
  * A show can hold several community entries for the same episode number, some of them incomplete.
- * Pick the entry covering the most segment categories (opening / ending / recap), then the one
+ * Pick the entry covering the most segment categories (opening / ending / recap / preview), then the one
  * with the most segments; on a tie the earlier entry wins.
  */
 internal fun List<AnimeSkipEpisode>.bestAnimeSkipIntervals(): List<SkipInterval> =
@@ -727,6 +727,7 @@ internal fun List<AnimeSkipTimestamp>.toAnimeSkipIntervals(baseDuration: Double?
             "mixed intro" -> "mixed-op"
             "mixed credits" -> "mixed-ed"
             "recap" -> "recap"
+            "preview" -> "preview"
             else -> return@mapIndexedNotNull null
         }
         val next = sorted.getOrNull(i + 1)
@@ -744,6 +745,7 @@ internal fun segmentCategory(type: String): String? = when (type.lowercase()) {
     "intro", "op", "mixed-op" -> "opening"
     "outro", "ed", "mixed-ed", "credits", "ending" -> "ending"
     "recap" -> "recap"
+    "preview" -> "preview"
     else -> null
 }
 

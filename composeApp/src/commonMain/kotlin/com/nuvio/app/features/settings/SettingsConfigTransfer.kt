@@ -902,6 +902,7 @@ internal object SettingsConfigTransfer {
         PlayerSettingsStorage.loadSkipIntroEnabled()?.let { put("skip_intro_enabled", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAutoSkipMovieCredits()?.let { put("auto_skip_movie_credits", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAutoSkipSegmentTypes()?.let { put("auto_skip_segment_types", encodeSyncStringSet(it)) }
+        PlayerSettingsStorage.loadSkipEpisodeKinds()?.let { put("skip_episode_kinds", encodeSyncStringSet(it)) }
         PlayerSettingsStorage.loadAutoSkipPostCredits()?.let { put("auto_skip_post_credits", encodeSyncBoolean(it)) }
         PlayerSettingsStorage.loadAnimeSkipEnabled()?.let { put("anime_skip_enabled", encodeSyncBoolean(it)) }
         if (includeCredentials) PlayerSettingsStorage.loadAnimeSkipClientId()?.let { put("anime_skip_client_id", encodeSyncString(it)) }
@@ -1041,6 +1042,7 @@ internal object SettingsConfigTransfer {
         payload.decodeSyncBoolean("skip_intro_enabled")?.let { PlayerSettingsStorage.saveSkipIntroEnabled(it) }
         payload.decodeSyncBoolean("auto_skip_movie_credits")?.let { PlayerSettingsStorage.saveAutoSkipMovieCredits(it) }
         payload.decodeSyncStringSet("auto_skip_segment_types")?.let { PlayerSettingsStorage.saveAutoSkipSegmentTypes(it) }
+        payload.decodeSyncStringSet("skip_episode_kinds")?.let { PlayerSettingsStorage.saveSkipEpisodeKinds(it) }
         payload.decodeSyncBoolean("auto_skip_post_credits")?.let { PlayerSettingsStorage.saveAutoSkipPostCredits(it) }
         payload.decodeSyncBoolean("anime_skip_enabled")?.let { PlayerSettingsStorage.saveAnimeSkipEnabled(it) }
         payload.decodeSyncString("anime_skip_client_id")?.let { PlayerSettingsStorage.saveAnimeSkipClientId(it) }

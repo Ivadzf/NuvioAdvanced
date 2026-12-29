@@ -108,6 +108,7 @@ actual object PlayerSettingsStorage {
     private const val autoSkipMovieCreditsKey = "auto_skip_movie_credits"
     private const val autoSkipPostCreditsKey = "auto_skip_post_credits"
     private const val autoSkipSegmentTypesKey = "auto_skip_segment_types"
+    private const val skipEpisodeKindsKey = "skip_episode_kinds"
     private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
     private const val decoderPriorityKey = "decoder_priority"
     private const val introDbApiKeyKey = "introdb_api_key"
@@ -220,6 +221,7 @@ actual object PlayerSettingsStorage {
         skipIntroEnabledKey,
         autoSkipMovieCreditsKey,
         autoSkipSegmentTypesKey,
+        skipEpisodeKindsKey,
         autoSkipPostCreditsKey,
         animeSkipEnabledKey,
         animeSkipClientIdKey,
@@ -1274,6 +1276,18 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setObject(types.toList(), forKey = ProfileScopedKey.of(autoSkipSegmentTypesKey))
     }
 
+    actual fun loadSkipEpisodeKinds(): Set<String>? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(skipEpisodeKindsKey)
+        return if (defaults.objectForKey(key) != null) {
+            defaults.stringArrayForKey(key)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+        } else null
+    }
+
+    actual fun saveSkipEpisodeKinds(kinds: Set<String>) {
+        NSUserDefaults.standardUserDefaults.setObject(kinds.toList(), forKey = ProfileScopedKey.of(skipEpisodeKindsKey))
+    }
+
     actual fun loadAutoSkipMovieCredits(): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(autoSkipMovieCreditsKey)
@@ -1770,6 +1784,7 @@ actual object PlayerSettingsStorage {
         loadSkipIntroEnabled()?.let { put(skipIntroEnabledKey, encodeSyncBoolean(it)) }
         loadAutoSkipMovieCredits()?.let { put(autoSkipMovieCreditsKey, encodeSyncBoolean(it)) }
         loadAutoSkipSegmentTypes()?.let { put(autoSkipSegmentTypesKey, encodeSyncStringSet(it)) }
+        loadSkipEpisodeKinds()?.let { put(skipEpisodeKindsKey, encodeSyncStringSet(it)) }
         loadAutoSkipPostCredits()?.let { put(autoSkipPostCreditsKey, encodeSyncBoolean(it)) }
         loadAnimeSkipEnabled()?.let { put(animeSkipEnabledKey, encodeSyncBoolean(it)) }
         loadAnimeSkipClientId()?.let { put(animeSkipClientIdKey, encodeSyncString(it)) }
@@ -1871,6 +1886,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncBoolean(skipIntroEnabledKey)?.let(::saveSkipIntroEnabled)
         payload.decodeSyncBoolean(autoSkipMovieCreditsKey)?.let(::saveAutoSkipMovieCredits)
         payload.decodeSyncStringSet(autoSkipSegmentTypesKey)?.let(::saveAutoSkipSegmentTypes)
+        payload.decodeSyncStringSet(skipEpisodeKindsKey)?.let(::saveSkipEpisodeKinds)
         payload.decodeSyncBoolean(autoSkipPostCreditsKey)?.let(::saveAutoSkipPostCredits)
         payload.decodeSyncBoolean(animeSkipEnabledKey)?.let(::saveAnimeSkipEnabled)
         payload.decodeSyncString(animeSkipClientIdKey)?.let(::saveAnimeSkipClientId)

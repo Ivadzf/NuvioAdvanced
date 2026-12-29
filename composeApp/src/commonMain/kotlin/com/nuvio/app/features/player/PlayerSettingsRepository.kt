@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import kotlin.math.roundToInt
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.player.skip.AutoSkipSegmentType
+import com.nuvio.app.features.player.skip.SkipEpisodeKind
 import com.nuvio.app.features.player.skip.NextEpisodeThresholdMode
 import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamAutoPlaySource
@@ -130,6 +131,7 @@ data class PlayerSettingsUiState(
     val skipIntroEnabled: Boolean = true,
     val skipIntroOffsetSeconds: Int = 0,
     val autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet(),
+    val skipEpisodeKinds: Set<SkipEpisodeKind> = emptySet(),
     val animeSkipEnabled: Boolean = false,
     val animeSkipClientId: String = "",
     val introDbApiKey: String = "",
@@ -299,6 +301,7 @@ object PlayerSettingsRepository {
     private var skipIntroEnabled = true
     private var skipIntroOffsetSeconds = 0
     private var autoSkipSegmentTypes: Set<AutoSkipSegmentType> = emptySet()
+    private var skipEpisodeKinds: Set<SkipEpisodeKind> = emptySet()
     private var animeSkipEnabled = false
     private var animeSkipClientId = ""
     private var introDbApiKey = ""
@@ -444,6 +447,7 @@ object PlayerSettingsRepository {
         skipIntroEnabled = true
         skipIntroOffsetSeconds = 0
         autoSkipSegmentTypes = emptySet()
+        skipEpisodeKinds = emptySet()
         animeSkipEnabled = false
         animeSkipClientId = ""
         introDbApiKey = ""
@@ -678,6 +682,8 @@ object PlayerSettingsRepository {
             ?.mapNotNull(AutoSkipSegmentType::fromStoredValue)?.toSet() ?: buildSet {
                 if (PlayerSettingsStorage.loadAutoSkipMovieCredits() == true) add(AutoSkipSegmentType.MOVIE_CREDITS)
             }
+        skipEpisodeKinds = PlayerSettingsStorage.loadSkipEpisodeKinds()
+            ?.mapNotNull(SkipEpisodeKind::fromStoredValue)?.toSet() ?: emptySet()
         animeSkipEnabled = PlayerSettingsStorage.loadAnimeSkipEnabled() ?: false
         animeSkipClientId = PlayerSettingsStorage.loadAnimeSkipClientId() ?: ""
         introDbApiKey = PlayerSettingsStorage.loadIntroDbApiKey() ?: ""
@@ -1560,6 +1566,15 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveAutoSkipSegmentTypes(updated.mapTo(linkedSetOf()) { it.storedValue })
     }
 
+    fun setSkipEpisodeKindEnabled(kind: SkipEpisodeKind, enabled: Boolean) {
+        ensureLoaded()
+        val updated = if (enabled) skipEpisodeKinds + kind else skipEpisodeKinds - kind
+        if (skipEpisodeKinds == updated) return
+        skipEpisodeKinds = updated
+        publish()
+        PlayerSettingsStorage.saveSkipEpisodeKinds(updated.mapTo(linkedSetOf()) { it.storedValue })
+    }
+
     fun setAnimeSkipEnabled(enabled: Boolean) {
         ensureLoaded()
         if (animeSkipEnabled == enabled) return
@@ -2001,6 +2016,7 @@ object PlayerSettingsRepository {
             skipIntroEnabled = skipIntroEnabled,
             skipIntroOffsetSeconds = skipIntroOffsetSeconds,
             autoSkipSegmentTypes = autoSkipSegmentTypes,
+            skipEpisodeKinds = skipEpisodeKinds,
             animeSkipEnabled = animeSkipEnabled,
             animeSkipClientId = animeSkipClientId,
             introDbApiKey = introDbApiKey,

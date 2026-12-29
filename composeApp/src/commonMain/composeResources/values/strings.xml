@@ -964,7 +964,7 @@
     <string name="settings_continue_watching_section_sort_order">SORT ORDER</string>
     <string name="settings_continue_watching_sort_mode_title">Sort Order</string>
     <string name="settings_continue_watching_sort_mode_default">Default</string>
-    <string name="settings_continue_watching_sort_mode_default_desc">Sort all items by recency</string>
+    <string name="settings_continue_watching_sort_mode_default_desc">Continue Watching and Up Next together in one row, by recency</string>
     <string name="settings_continue_watching_sort_mode_streaming">Streaming Style</string>
     <string name="settings_continue_watching_sort_mode_streaming_desc">Released items first, upcoming at the end</string>
     <string name="settings_continue_watching_sort_mode_split_upcoming">Separate Upcoming Row</string>
@@ -1873,6 +1873,8 @@
     <string name="player_auto_skip_recap_notification">Recap skipped to %1$s</string>
     <string name="player_auto_skip_outro_notification">Outro skipped to %1$s</string>
     <string name="player_auto_skip_movie_credits_notification">Credits skipped to %1$s</string>
+    <string name="player_auto_skip_preview_notification">Preview skipped to %1$s</string>
+    <string name="player_next_episode_skipped_filler_recap">Skipped %1$d filler/recap episode(s)</string>
     <string name="compose_player_no_subtitles_found">No subtitles found</string>
     <string name="lang_afrikaans">Afrikaans</string>
     <string name="lang_albanian">Albanian</string>
@@ -2941,6 +2943,16 @@
     <string name="settings_playback_auto_skip_movie_credits">End Credits</string>
     <string name="settings_playback_auto_skip_movie_credits_description">Skip movie credits, keeping post-credits scenes.</string>
     <string name="player_skip_movie_credits">Skip Credits</string>
+    <string name="player_skip_preview">Skip Preview</string>
+    <string name="settings_playback_auto_skip_preview">Preview</string>
+    <string name="settings_playback_auto_skip_preview_description">Skip next-episode previews.</string>
+    <string name="settings_playback_skip_filler_episodes">Skip filler episodes</string>
+    <string name="settings_playback_skip_filler_episodes_description">Anime only: autoplay and Next jump over filler episodes (MyAnimeList data). Playing one from the list still works.</string>
+    <string name="settings_playback_skip_recap_episodes">Skip recap episodes</string>
+    <string name="settings_playback_skip_recap_episodes_description">Anime only: autoplay and Next jump over recap episodes (MyAnimeList data). Playing one from the list still works.</string>
+    <string name="details_episode_unaired_confirm_title">Episode not aired yet</string>
+    <string name="details_episode_unaired_confirm_message">This episode is scheduled for %1$s and may have no sources yet. Search anyway?</string>
+    <string name="details_episode_unaired_confirm_action">Search anyway</string>
     <string name="player_skip_to_post_credits">Skip to Post-Credits</string>
     <string name="layout_overall_ratings">Overall Ratings</string>
     <string name="layout_overall_ratings_sub_on">Standard and TMDB ratings are shown.</string>
