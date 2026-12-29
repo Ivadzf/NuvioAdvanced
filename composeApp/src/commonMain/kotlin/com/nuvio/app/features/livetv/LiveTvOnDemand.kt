@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -82,6 +84,9 @@ import kotlin.time.Clock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.live_tv_on_demand_episode
 import nuvio.composeapp.generated.resources.live_tv_on_demand_no_episodes
+import nuvio.composeapp.generated.resources.live_tv_on_demand_recently_added
+import nuvio.composeapp.generated.resources.live_tv_vod_match_title
+import nuvio.composeapp.generated.resources.live_tv_vod_show_more
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.live_tv_on_demand_season
 import nuvio.composeapp.generated.resources.live_tv_vod_download
@@ -206,6 +211,10 @@ object LiveTvOnDemandRepository {
 
     private var sourcesSignature: String? = null
     private val catalogJobs = mutableMapOf<LiveTvVodKind, Job>()
+    // Catalogo cru (sem correspondencia manual) por tipo: a tela
+    // recebe a versao com override aplicado e desfazer a correcao
+    // volta ao dado da fonte sem recarregar.
+    private val rawCatalogs = mutableMapOf<LiveTvVodKind, LiveTvVodCatalog>()
     // StateFlow p/ leitura/escrita segura entre Main e Default.
     private val memoryCache = MutableStateFlow<Map<String, LiveTvVodSourceCatalog>>(emptyMap())
 
@@ -222,6 +231,7 @@ object LiveTvOnDemandRepository {
         sourcesSignature = signature
         catalogJobs.values.forEach(Job::cancel)
         catalogJobs.clear()
+        rawCatalogs.clear()
         memoryCache.value = emptyMap()
         _uiState.value = LiveTvOnDemandUiState()
     }
@@ -241,6 +251,7 @@ object LiveTvOnDemandRepository {
     fun resetAll() {
         catalogJobs.values.forEach(Job::cancel)
         catalogJobs.clear()
+        rawCatalogs.clear()
         memoryCache.value = emptyMap()
         sourcesSignature = null
         _uiState.value = LiveTvOnDemandUiState()
@@ -263,21 +274,38 @@ object LiveTvOnDemandRepository {
     private fun load(kind: LiveTvVodKind, force: Boolean) {
         val sources = resolvedSources()
         catalogJobs[kind]?.cancel()
+        LiveTvVodMatchRepository.ensureLoaded()
+        // Progressivo: cada fonte publica assim que chega (cache em
+        // disco primeiro), sem esperar a lista inteira das outras.
+        // No refresh o catalogo atual fica na tela ate a primeira
+        // fonte nova chegar, ai troca de uma vez p/ nao misturar.
         updateCatalog(kind) { it.copy(isLoading = true, errorMessage = null) }
         catalogJobs[kind] = scope.launch {
+            val catalogs = mutableListOf<LiveTvVodCatalog>()
+            val problems = mutableListOf<String>()
+            fun publish(isLoading: Boolean) {
+                val merged = LiveTvVodCatalog(
+                    categories = catalogs.flatMap { it.categories }.distinctBy { it.id },
+                    items = catalogs.flatMap { it.items }.distinctBy { it.id },
+                )
+                rawCatalogs[kind] = merged
+                updateCatalog(kind) {
+                    LiveTvVodCatalogState(
+                        isLoading = isLoading,
+                        hasLoaded = true,
+                        errorMessage = problems.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+                        catalog = applyVodMatchOverrides(merged),
+                    )
+                }
+            }
             // Sequencial por fonte: painel IPTV nao gosta de rajada e
             // o cache fica consistente; parse/rede fora da Main.
-            val results = sources.map { source ->
-                runCatching {
+            sources.forEach { source ->
+                val result = runCatching {
                     withContext(Dispatchers.Default) {
                         fetchSourceCatalog(source, kind, force)
                     }
                 }
-            }
-            val catalogs = mutableListOf<LiveTvVodCatalog>()
-            val problems = mutableListOf<String>()
-            results.forEachIndexed { index, result ->
-                val source = sources[index]
                 result.fold(
                     onSuccess = { fetched ->
                         catalogs += fetched.catalog
@@ -291,18 +319,26 @@ object LiveTvOnDemandRepository {
                         problems += vodErrorText(error, source.name)
                     },
                 )
+                publish(isLoading = true)
             }
-            val merged = LiveTvVodCatalog(
-                categories = catalogs.flatMap { it.categories }.distinctBy { it.id },
-                items = catalogs.flatMap { it.items }.distinctBy { it.id },
-            )
-            updateCatalog(kind) {
-                LiveTvVodCatalogState(
-                    isLoading = false,
-                    hasLoaded = true,
-                    errorMessage = problems.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-                    catalog = merged,
-                )
+            publish(isLoading = false)
+        }
+    }
+
+    private fun applyVodMatchOverrides(catalog: LiveTvVodCatalog): LiveTvVodCatalog {
+        val overrides = LiveTvVodMatchRepository.overrides.value
+        if (overrides.isEmpty()) return catalog
+        return catalog.copy(
+            items = catalog.items.map { item -> item.withVodMatchOverride(overrides[item.id]) },
+        )
+    }
+
+    /** Correcao manual mudou: republica do cru, sem rede. */
+    fun onVodMatchOverridesChanged() {
+        LiveTvVodKind.entries.forEach { kind ->
+            val raw = rawCatalogs[kind] ?: return@forEach
+            updateCatalog(kind) { current ->
+                current.copy(catalog = applyVodMatchOverrides(raw))
             }
         }
     }
@@ -722,6 +758,69 @@ internal fun filterLiveTvVodItems(
     }
 }
 
+
+/** Fileira do On Demand: categoria (ou recentes) com os titulos dela. */
+data class LiveTvVodSection(
+    val categoryId: String?,
+    val title: String,
+    val items: List<LiveTvVodItem>,
+    val totalCount: Int,
+    val isRecentlyAdded: Boolean = false,
+)
+
+internal const val LIVE_TV_VOD_ROW_MAX_ITEMS = 30
+
+/**
+ * Agrupa por categoria na ordem das categorias, recentes primeiro
+ * (so com data declarada pela fonte) e sem categoria por ultimo.
+ * Fileira corta em [LIVE_TV_VOD_ROW_MAX_ITEMS]; o resto abre na
+ * categoria. Agrupar e O(n) uma vez, fora da composicao das fileiras.
+ */
+internal fun buildLiveTvVodSections(
+    categories: List<LiveTvVodCategory>,
+    items: List<LiveTvVodItem>,
+    recentlyAddedTitle: String,
+    uncategorizedTitle: String,
+): List<LiveTvVodSection> {
+    if (items.isEmpty()) return emptyList()
+    val sections = mutableListOf<LiveTvVodSection>()
+    val recent = items
+        .filter { (it.addedSeconds ?: 0L) > 0L }
+        .sortedByDescending { it.addedSeconds }
+    if (recent.isNotEmpty()) {
+        sections += LiveTvVodSection(
+            categoryId = null,
+            title = recentlyAddedTitle,
+            items = recent.take(LIVE_TV_VOD_ROW_MAX_ITEMS),
+            totalCount = recent.size,
+            isRecentlyAdded = true,
+        )
+    }
+    val byCategory = items.groupBy { it.categoryId }
+    categories.forEach { category ->
+        val categoryItems = byCategory[category.id].orEmpty()
+        if (categoryItems.isNotEmpty()) {
+            sections += LiveTvVodSection(
+                categoryId = category.id,
+                title = category.name,
+                items = categoryItems.take(LIVE_TV_VOD_ROW_MAX_ITEMS),
+                totalCount = categoryItems.size,
+            )
+        }
+    }
+    val knownIds = categories.map { it.id }.toSet()
+    val uncategorized = items.filter { it.categoryId == null || it.categoryId !in knownIds }
+    if (uncategorized.isNotEmpty()) {
+        sections += LiveTvVodSection(
+            categoryId = null,
+            title = uncategorizedTitle,
+            items = uncategorized.take(LIVE_TV_VOD_ROW_MAX_ITEMS),
+            totalCount = uncategorized.size,
+        )
+    }
+    return sections
+}
+
 // ---------------------------------------------------------------------------------------------
 // UI
 // ---------------------------------------------------------------------------------------------
@@ -822,6 +921,162 @@ internal fun LazyListScope.liveTvVodGrid(
     }
 }
 
+
+/**
+ * Fileiras por categoria (visao "Todas"): a LazyColumn de fora so
+ * compoe a fileira visivel e cada LazyRow so o poster visivel, entao
+ * catalogo gigante nao trava a rolagem. Tocar o titulo da categoria
+ * (ou a seta) abre a grade daquela categoria.
+ */
+internal fun LazyListScope.liveTvVodCategoryRows(
+    sections: List<LiveTvVodSection>,
+    onItemClick: (LiveTvVodItem) -> Unit,
+    onCategoryClick: (String) -> Unit,
+) {
+    items(
+        count = sections.size,
+        key = { index ->
+            val section = sections[index]
+            "vod-section:" + (section.categoryId ?: if (section.isRecentlyAdded) "recent" else "uncategorized")
+        },
+    ) { index ->
+        val section = sections[index]
+        LiveTvVodCategoryRow(
+            section = section,
+            onItemClick = onItemClick,
+            onCategoryClick = onCategoryClick,
+        )
+    }
+}
+
+@Composable
+private fun LiveTvVodCategoryRow(
+    section: LiveTvVodSection,
+    onItemClick: (LiveTvVodItem) -> Unit,
+    onCategoryClick: (String) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (section.categoryId != null) {
+                        Modifier.clickable { onCategoryClick(section.categoryId) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = section.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = tokens.colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = section.totalCount.toString(),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.textMuted,
+            )
+            if (section.categoryId != null) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = tokens.colors.textMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(section.items, key = { item -> "vod-row:${section.categoryId}:${item.id}" }) { item ->
+                LiveTvVodPosterCell(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    modifier = Modifier.width(LiveTvVodMinCellWidth),
+                )
+            }
+            if (section.categoryId != null && section.totalCount > section.items.size) {
+                item(key = "vod-row-more:${section.categoryId}") {
+                    Box(
+                        modifier = Modifier
+                            .width(LiveTvVodMinCellWidth)
+                            .aspectRatio(2f / 3f)
+                            .clip(tokens.shapes.compactCard)
+                            .background(tokens.colors.surfaceCard)
+                            .clickable { onCategoryClick(section.categoryId) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = tokens.colors.textSecondary,
+                            )
+                            Text(
+                                text = stringResource(Res.string.live_tv_vod_show_more),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.colors.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Skeleton de fileiras enquanto a primeira fonte nao chegou. */
+internal fun LazyListScope.liveTvVodSkeletonRows() {
+    items(count = 3, key = { index -> "vod-skeleton:$index" }) {
+        val tokens = MaterialTheme.nuvio
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(160.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(tokens.colors.surfaceCard),
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(count = 6, key = { index -> "vod-skeleton-cell:$index" }) {
+                    Box(
+                        modifier = Modifier
+                            .width(LiveTvVodMinCellWidth)
+                            .aspectRatio(2f / 3f)
+                            .clip(tokens.shapes.compactCard)
+                            .background(tokens.colors.surfaceCard),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LiveTvVodPosterCell(
     item: LiveTvVodItem,
@@ -909,7 +1164,7 @@ private fun LiveTvVodPosterCell(
     }
 }
 
-private fun formatVodRating(rating: Double): String {
+internal fun formatVodRating(rating: Double): String {
     val normalized = if (rating > 10.0) rating / 10.0 else rating
     val tenths = (normalized * 10).toInt()
     return "${tenths / 10}.${tenths % 10}"
@@ -922,6 +1177,7 @@ internal fun LiveTvSeriesSheet(
     onEpisodeClick: (LiveTvVodEpisode) -> Unit,
     onEpisodeDownload: (LiveTvVodEpisode) -> Unit,
     onDismiss: () -> Unit,
+    onCorrectMatchClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -994,6 +1250,9 @@ internal fun LiveTvSeriesSheet(
                                 maxLines = 5,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        OutlinedButton(onClick = onCorrectMatchClick) {
+                            Text(text = stringResource(Res.string.live_tv_vod_match_title))
                         }
                     }
                 }
@@ -1145,6 +1404,7 @@ internal fun LiveTvMovieSheet(
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onDismiss: () -> Unit,
+    onCorrectMatchClick: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1245,6 +1505,9 @@ internal fun LiveTvMovieSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(text = stringResource(Res.string.live_tv_vod_download))
                 }
+            }
+            OutlinedButton(onClick = onCorrectMatchClick) {
+                Text(text = stringResource(Res.string.live_tv_vod_match_title))
             }
             Spacer(modifier = Modifier.height(16.dp))
         }

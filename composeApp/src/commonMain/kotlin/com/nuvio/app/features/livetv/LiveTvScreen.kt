@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -116,6 +117,8 @@ import nuvio.composeapp.generated.resources.live_tv_filter_choose_category
 import nuvio.composeapp.generated.resources.live_tv_filter_favorites
 import nuvio.composeapp.generated.resources.live_tv_group_all_channels
 import nuvio.composeapp.generated.resources.live_tv_group_uncategorized
+import nuvio.composeapp.generated.resources.live_tv_on_demand_recently_added
+import nuvio.composeapp.generated.resources.live_tv_vod_show_more
 import nuvio.composeapp.generated.resources.live_tv_last_watched_title
 import nuvio.composeapp.generated.resources.live_tv_load_failed
 import nuvio.composeapp.generated.resources.live_tv_no_matching_channels_message
@@ -224,6 +227,8 @@ fun LiveTvScreen(
     var vodCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var seriesSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
     var movieSheetItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var vodMatchItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var vodGridLimit by rememberSaveable { mutableStateOf(LIVE_TV_VOD_GRID_MAX_ITEMS) }
     LaunchedEffect(Unit) { LiveTvRepository.refreshAddonChannelsIfStale() }
     val sportsState by LiveTvSportsRepository.uiState.collectAsStateWithLifecycle()
     val sportsAddonState by LiveTvSportsAddonRepository.uiState.collectAsStateWithLifecycle()
@@ -866,6 +871,20 @@ fun LiveTvScreen(
     val visibleVod = remember(kidsVodItems, vodCategoryId, searchQuery) {
         filterLiveTvVodItems(kidsVodItems, vodCategoryId, searchQuery)
     }
+    // Visao "Todas" sem busca: fileiras por categoria (recentes
+    // primeiro), igual a aba inicial; categoria/busca volta p/ grade.
+    val recentlyAddedLabel = stringResource(Res.string.live_tv_on_demand_recently_added)
+    val vodSections = remember(kidsVodItems, vodCatalog.catalog.categories, recentlyAddedLabel, uncategorizedLabel) {
+        buildLiveTvVodSections(
+            categories = vodCatalog.catalog.categories,
+            items = kidsVodItems,
+            recentlyAddedTitle = recentlyAddedLabel,
+            uncategorizedTitle = uncategorizedLabel,
+        )
+    }
+    LaunchedEffect(vodKind, vodCategoryId, searchQuery) {
+        vodGridLimit = LIVE_TV_VOD_GRID_MAX_ITEMS
+    }
 
     LaunchedEffect(scrollToTopRequests) {
         scrollToTopRequests.collect {
@@ -1271,7 +1290,7 @@ fun LiveTvScreen(
                         )
                     }
 
-                    vodCatalog.catalog.items.isEmpty() && (vodCatalog.isLoading || !vodCatalog.hasLoaded) -> liveTvLoadingItem()
+                    vodCatalog.catalog.items.isEmpty() && (vodCatalog.isLoading || !vodCatalog.hasLoaded) -> liveTvVodSkeletonRows()
 
                     vodCatalog.catalog.items.isEmpty() && vodCatalog.errorMessage != null -> item {
                         HomeEmptyStateCard(
@@ -1302,32 +1321,71 @@ fun LiveTvScreen(
                                 )
                             }
                         }
-                        // Teto de renderizacao: lista gigante nao trava
-                        // a rolagem; busca/categoria refinam o resto.
-                        val cappedVod = visibleVod.take(LIVE_TV_VOD_GRID_MAX_ITEMS)
-                        liveTvVodGrid(
-                            items = cappedVod,
-                            columns = vodColumns,
-                            gap = LiveTvGridGap,
-                            onItemClick = { item ->
-                                when (item.kind) {
-                                    LiveTvVodKind.Movies -> movieSheetItemId = item.id
-                                    LiveTvVodKind.Series -> seriesSheetItemId = item.id
+                        if (vodCategoryId == null && searchQuery.isBlank()) {
+                            liveTvVodCategoryRows(
+                                sections = vodSections,
+                                onItemClick = { item ->
+                                    when (item.kind) {
+                                        LiveTvVodKind.Movies -> movieSheetItemId = item.id
+                                        LiveTvVodKind.Series -> seriesSheetItemId = item.id
+                                    }
+                                },
+                                onCategoryClick = { categoryId -> vodCategoryId = categoryId },
+                            )
+                            if (vodCatalog.isLoading) {
+                                item(key = "vod-loading-more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 16.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = MaterialTheme.nuvio.colors.accent,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
                                 }
-                            },
-                        )
-                        if (visibleVod.size > cappedVod.size) {
-                            item(key = "vod-grid-capped") {
-                                Text(
-                                    text = stringResource(
-                                        Res.string.live_tv_vod_showing_some,
-                                        cappedVod.size,
-                                        visibleVod.size,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.nuvio.colors.textMuted,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                )
+                            }
+                        } else {
+                            // Grade paginada: renderiza um bloco por
+                            // vez; "mostrar mais" cresce o bloco sem
+                            // compor a lista gigante inteira.
+                            val cappedVod = visibleVod.take(vodGridLimit)
+                            liveTvVodGrid(
+                                items = cappedVod,
+                                columns = vodColumns,
+                                gap = LiveTvGridGap,
+                                onItemClick = { item ->
+                                    when (item.kind) {
+                                        LiveTvVodKind.Movies -> movieSheetItemId = item.id
+                                        LiveTvVodKind.Series -> seriesSheetItemId = item.id
+                                    }
+                                },
+                            )
+                            if (visibleVod.size > cappedVod.size) {
+                                item(key = "vod-grid-capped") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                Res.string.live_tv_vod_showing_some,
+                                                cappedVod.size,
+                                                visibleVod.size,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.nuvio.colors.textMuted,
+                                        )
+                                        Button(onClick = { vodGridLimit += LIVE_TV_VOD_GRID_MAX_ITEMS }) {
+                                            Text(text = stringResource(Res.string.live_tv_vod_show_more))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1518,6 +1576,7 @@ fun LiveTvScreen(
                     NuvioToastController.show(result.toastMessage())
                 },
                 onDismiss = { seriesSheetItemId = null },
+                onCorrectMatchClick = { vodMatchItemId = seriesSheetItem.id },
             )
         }
 
@@ -1547,6 +1606,18 @@ fun LiveTvScreen(
                     NuvioToastController.show(result.toastMessage())
                 },
                 onDismiss = { movieSheetItemId = null },
+                onCorrectMatchClick = { vodMatchItemId = movieSheetItem.id },
+            )
+        }
+
+        val vodMatchItem = vodMatchItemId?.let { id ->
+            onDemandState.movies.catalog.items.firstOrNull { it.id == id }
+                ?: onDemandState.series.catalog.items.firstOrNull { it.id == id }
+        }
+        if (vodMatchItem != null) {
+            LiveTvVodMatchSheet(
+                item = vodMatchItem,
+                onDismiss = { vodMatchItemId = null },
             )
         }
     }

@@ -28,6 +28,7 @@ actual object LiveTvStorage {
     private const val channelSoundBlobKey = "channel_sound_blob"
     private const val recordingRulesBlobKey = "recording_rules_blob"
     private const val selectedChannelSourceKeyKey = "selected_channel_source_key"
+    private const val vodMatchOverridesBlobKey = "vod_match_overrides_blob"
 
     private var preferences: SharedPreferences? = null
 
@@ -269,6 +270,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(selectedChannelSourceKeyKey), key)
+            ?.apply()
+    }
+
+    actual fun loadVodMatchOverridesBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(vodMatchOverridesBlobKey), null)
+
+    actual fun saveVodMatchOverridesBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(vodMatchOverridesBlobKey), blob)
             ?.apply()
     }
 

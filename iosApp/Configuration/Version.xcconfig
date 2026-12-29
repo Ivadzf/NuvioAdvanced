@@ -247,7 +247,13 @@
 // (items + sources pagina a pagina, colecao dentro de colecao),
 // sem detalhe/play/download de filme; franquia TMDB intacta.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10124
+// 10125: lote On Demand progressivo (2026-12-29): cada fonte publica
+// assim que chega (sem esperar todas), visao Todas vira fileiras por
+// categoria (recentes primeiro, skeleton enquanto carrega, grade da
+// categoria paginada com mostrar mais) e corrigir correspondencia
+// manual via TMDB (nome/ano/tipo ou ID IMDb, chave do usuario,
+// guardada por perfil). MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10125
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

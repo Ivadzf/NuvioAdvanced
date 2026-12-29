@@ -489,6 +489,7 @@ object LiveTvRepository {
         restoredEpg = null
         epgGuideCache.clear()
         LiveTvOnDemandRepository.resetAll()
+        LiveTvVodMatchRepository.onProfileChanged()
         ensureLoaded()
         if (channelsWereRequested) ensureChannelsLoaded()
     }

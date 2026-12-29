@@ -1047,6 +1047,16 @@
     <string name="live_tv_on_demand_season">Season %1$d</string>
     <string name="live_tv_on_demand_episode">E%1$d · %2$s</string>
     <string name="live_tv_on_demand_no_episodes">No episodes found</string>
+    <string name="live_tv_on_demand_recently_added">Recently added</string>
+    <string name="live_tv_vod_show_more">Show more</string>
+    <string name="live_tv_vod_match_title">Fix match</string>
+    <string name="live_tv_vod_match_hint">Search TMDB for the right title for “%1$s”. The poster, name and details change; playback stays from your list.</string>
+    <string name="live_tv_vod_match_search">Search</string>
+    <string name="live_tv_vod_match_year">Year</string>
+    <string name="live_tv_vod_match_no_key">No TMDB key set. Add your own key in Settings › TMDB to fix matches.</string>
+    <string name="live_tv_vod_match_no_results">Nothing found. Try a shorter name, change Movies/Series, clear the year or paste the IMDb ID.</string>
+    <string name="live_tv_vod_match_failed">Search failed. Check your connection and TMDB key, then try again.</string>
+    <string name="live_tv_vod_match_saved">Match fixed: %1$s</string>
     <string name="live_tv_filter_choose_category">Choose Category</string>
     <string name="live_tv_categories">Categories</string>
     <string name="live_tv_search_categories_placeholder">Search categories</string>

@@ -51,6 +51,10 @@ internal expect object LiveTvStorage {
     // vazio = todas as fontes. Nao copia na copia de configuracao.
     fun loadSelectedChannelSourceKey(): String?
     fun saveSelectedChannelSourceKey(key: String)
+    // Correspondencia manual do On Demand (TMDB), do perfil; nao
+    // copia na copia de configuracao nem entra em backup/sync.
+    fun loadVodMatchOverridesBlob(): String?
+    fun saveVodMatchOverridesBlob(blob: String)
 
     // Frente 4: copiar a configuracao de TV ao vivo de outro perfil para
     // o perfil ativo. So fontes/guia/interruptores (listas abaixo);

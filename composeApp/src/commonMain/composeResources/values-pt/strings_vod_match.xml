@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_tv_on_demand_recently_added">Adicionados recentemente</string>
+    <string name="live_tv_vod_show_more">Mostrar mais</string>
+    <string name="live_tv_vod_match_title">Corrigir correspondência</string>
+    <string name="live_tv_vod_match_hint">Procura no TMDB o título certo para “%1$s”. O póster, o nome e os detalhes mudam; a reprodução continua da tua lista.</string>
+    <string name="live_tv_vod_match_search">Procurar</string>
+    <string name="live_tv_vod_match_year">Ano</string>
+    <string name="live_tv_vod_match_no_key">Sem chave TMDB definida. Adiciona a tua chave em Definições › TMDB para corrigir correspondências.</string>
+    <string name="live_tv_vod_match_no_results">Nada encontrado. Tenta um nome mais curto, muda Filmes/Séries, limpa o ano ou cola o ID do IMDb.</string>
+    <string name="live_tv_vod_match_failed">A procura falhou. Confirma a ligação e a chave TMDB e tenta de novo.</string>
+    <string name="live_tv_vod_match_saved">Correspondência corrigida: %1$s</string>
+</resources>
