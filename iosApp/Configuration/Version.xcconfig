@@ -258,7 +258,11 @@
 // player girar, catalogos de esportes de addon persistidos entre
 // aberturas e cache de placar ESPN com pausa nomeada em 429.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10126
+// 10127: correcao de build (2026-12-29): actual Android de
+// serveUsenetNzb casa o retorno nullable do expect e o candidato do
+// pulo filler/resumo declara MetaVideo nao-nulo (smart cast nao
+// atravessava o withTimeoutOrNull). MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10127
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

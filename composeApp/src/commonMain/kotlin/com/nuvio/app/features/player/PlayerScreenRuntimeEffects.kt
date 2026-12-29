@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.downloads.SmartDownloadsManager
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
@@ -1031,8 +1032,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val advanced = if (!shuffleSettings.enabled && nextVideo != null &&
             enabledSkipKinds.isNotEmpty() && !isNetworkOffline()
         ) {
+            val skipStart: MetaVideo = nextVideo
             withTimeoutOrNull(SKIP_EPISODE_KIND_RESOLVE_TIMEOUT_MS) {
-                var candidate = nextVideo
+                var candidate = skipStart
                 var skipped = 0
                 while (skipped < MAX_SKIPPED_EPISODES) {
                     val candidateSeason = candidate.season ?: break

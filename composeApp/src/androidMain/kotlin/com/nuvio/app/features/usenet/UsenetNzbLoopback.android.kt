@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 
 internal actual val usenetNzbLoopbackSupported: Boolean = true
 
-internal actual fun serveUsenetNzb(bytes: ByteArray): UsenetNzbServerHandle = LoopbackNzbServer(bytes)
+internal actual fun serveUsenetNzb(bytes: ByteArray): UsenetNzbServerHandle? = LoopbackNzbServer(bytes)
 
 /**
  * Serves one NZB, with its typed archive password inside, to the engine on this device only:
