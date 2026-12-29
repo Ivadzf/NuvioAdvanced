@@ -271,8 +271,8 @@ internal fun parseLiveTvSportsDetails(
         fun first(categoryMap: Map<String, JsonObject>): Pair<String?, String?> {
             val leader = categoryMap[category]?.dArr("leaders").orEmpty().dObjs().firstOrNull()
                 ?: return null to null
-            return leader.dObj("athlete")?.dStr("shortName")
-                ?: leader.dObj("athlete")?.dStr("displayName") to leader.dStr("displayValue")
+            return (leader.dObj("athlete")?.dStr("shortName")
+                ?: leader.dObj("athlete")?.dStr("displayName")) to leader.dStr("displayValue")
         }
         val (homeName, homeValue) = first(homeLeaders)
         val (awayName, awayValue) = first(awayLeaders)

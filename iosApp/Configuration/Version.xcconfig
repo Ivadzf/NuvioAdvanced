@@ -299,7 +299,12 @@
 // credencial. Estatisticas persistidas por indexador/provider ja
 // existiam da base (7/30 dias/total), nada duplicado.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10132
+// 10133: correcao de build do 10131 (2026-12-29): parenteses no
+// Elvis do jogador-chave da folha de esportes -- sem eles o `to`
+// ligava antes do `?:` e o retorno virava Serializable em vez de
+// Pair<String?, String?> (LiveTvSportsDetails.kt:274).
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10133
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
