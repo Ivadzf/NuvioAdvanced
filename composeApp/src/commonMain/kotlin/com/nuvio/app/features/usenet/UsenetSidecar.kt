@@ -9,12 +9,15 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
 import kotlin.concurrent.Volatile
 import kotlin.time.TimeSource
 import kotlin.uuid.ExperimentalUuidApi
@@ -36,6 +39,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.IOException
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -88,6 +92,10 @@ internal class UsenetSidecar(
     private val mutex = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = createUsenetHttpClient(socketTimeoutMillis = 120_000, requestTimeoutMillis = 150_000)
+    /** Downloads an NZB to inject a typed archive password; an NZB is small next to a session open. */
+    private val nzbHttp = createUsenetHttpClient(socketTimeoutMillis = 20_000, requestTimeoutMillis = 30_000)
+    /** The loopback NZB of the live session, when it opened with a typed password. Guarded by mutex. */
+    private var nzbServer: UsenetNzbServerHandle? = null
     private var processProfile: String? = null
     private var endpoint: String? = null
     private var token: String? = null
@@ -119,13 +127,22 @@ internal class UsenetSidecar(
         val nzb: String?, val servers: List<String>, val headers: Map<String, String>,
         val fileIdx: Int?, val selector: String?, val season: Int?, val episode: Int?,
         val configuration: UsenetConfiguration, val profileId: Int?,
+        /** Hash of the archive password this open injects, never the password itself. */
+        val archivePasswordHash: String?,
     )
 
-    private fun preparationKey(stream: StreamItem, season: Int?, episode: Int?, profileId: Int?): PreparationKey {
+    private fun preparationKey(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int?,
+        archivePassword: String? = null,
+    ): PreparationKey {
         val configuration = settings()
         val (engineSeason, engineEpisode) = engineEpisode(stream, season, episode)
         return PreparationKey(stream.nzbUrl, stream.nzbServers, nzbHeaders(stream, configuration), stream.fileIdx,
-            stream.fileMustInclude, engineSeason, engineEpisode, configuration, profileId)
+            stream.fileMustInclude, engineSeason, engineEpisode, configuration, profileId,
+            archivePassword?.let { UsenetText.sha256Hex(it) })
     }
 
     /** The release each recent engine URL plays, so playback outcomes reach its entry. */
@@ -258,11 +275,19 @@ internal class UsenetSidecar(
         }
     }
 
-    suspend fun resolve(stream: StreamItem, season: Int?, episode: Int?, profileId: Int?): StreamItem {
+    suspend fun resolve(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int?,
+        archivePassword: String? = null,
+        injectedCacheScope: String? = null,
+    ): StreamItem {
         var resolved: StreamItem? = null
         try {
             return withContext(Dispatchers.IO) {
-                resolveLocked(stream, season, episode, profileId).also { resolved = it }
+                resolveLocked(stream, season, episode, profileId, archivePassword, injectedCacheScope)
+                    .also { resolved = it }
             }
         } catch (cancelled: CancellationException) {
             // withContext can discard a successful result when its caller is cancelled during
@@ -272,8 +297,15 @@ internal class UsenetSidecar(
         }
     }
 
-    private suspend fun resolveLocked(stream: StreamItem, season: Int?, episode: Int?, profileId: Int?): StreamItem {
-        val key = preparationKey(stream, season, episode, profileId)
+    private suspend fun resolveLocked(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int?,
+        archivePassword: String?,
+        injectedCacheScope: String?,
+    ): StreamItem {
+        val key = preparationKey(stream, season, episode, profileId, archivePassword)
         val pending = synchronized(preparationGuard) {
             if (preparationKey != key) preparationJob?.cancel()
             preparationJob
@@ -293,7 +325,7 @@ internal class UsenetSidecar(
                 return@withLock cached
             }
             if (preparedStream != null) releaseSessionLocked()
-            openLocked(stream, season, episode, profileId)
+            openLocked(stream, season, episode, profileId, archivePassword, injectedCacheScope)
         }
     }
 
@@ -307,23 +339,120 @@ internal class UsenetSidecar(
         else headers + (USER_AGENT to configuration.downloadAgent)
     }
 
-    private suspend fun openLocked(stream: StreamItem, season: Int?, episode: Int?, profileId: Int?): StreamItem {
+    /**
+     * Downloads [stream]'s NZB with the headers the engine would have used, injects [password]
+     * into its head, and serves that copy over loopback for the engine to fetch. The download
+     * counts as the indexer's grab, once. Failures say what happened without the link, which
+     * carries the indexer key, and never carry the password.
+     */
+    private suspend fun downloadInjectedNzb(
+        stream: StreamItem,
+        configuration: UsenetConfiguration,
+        password: String,
+    ): UsenetNzbServerHandle {
+        if (!usenetNzbLoopbackSupported) {
+            throw UsenetPreparationException(
+                "archive-password-unsupported", UsenetPreparationException.Scope.SOURCE,
+                failure = "archive-password-unsupported",
+            )
+        }
+        fun failed(detail: String): Nothing = throw UsenetPreparationException(
+            "nzb-download:$detail", UsenetPreparationException.Scope.SOURCE, failure = "nzb-download",
+        )
+        val link = stream.nzbUrl?.takeIf { it.isNotBlank() } ?: failed("no NZB link")
+        val url = httpUrlOrNull(link) ?: failed("invalid NZB link")
+        if (!url.user.isNullOrEmpty() || !url.password.isNullOrEmpty()) failed("invalid NZB link")
+        val response = try {
+            nzbHttp.get(link) {
+                for ((name, value) in nzbHeaders(stream, configuration)) {
+                    // Host and length are the client's to write; an Accept-Encoding of our own
+                    // would stop the client decoding a gzipped answer transparently.
+                    if (name.equals("Host", true) || name.equals("Content-Length", true) ||
+                        name.equals("Accept-Encoding", true)
+                    ) continue
+                    header(name, value)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed("network error")
+        }
+        if (!response.status.isSuccess()) failed("HTTP ${response.status.value}")
+        if ((response.contentLength() ?: 0) > MAX_NZB_BYTES) failed("NZB too large")
+        val bytes = try {
+            response.bodyAsChannel().readRemaining(MAX_NZB_BYTES + 1L).readByteArray()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed("network error")
+        }
+        if (bytes.size > MAX_NZB_BYTES) failed("NZB too large")
+        // A gzipped file served as itself, not as a content encoding, is not an NZB to inject into.
+        if (bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()) {
+            failed("not an NZB document")
+        }
+        val injected = try {
+            injectNzbPassword(bytes.toLatin1Text(), password).toLatin1Bytes()
+        } catch (_: IllegalArgumentException) {
+            failed("not an NZB document")
+        }
+        stats?.grabbed(stream.nzbUrl)
+        return try {
+            serveUsenetNzb(injected) ?: throw UsenetPreparationException(
+                "archive-password-unsupported", UsenetPreparationException.Scope.SOURCE,
+                failure = "archive-password-unsupported",
+            )
+        } catch (e: UsenetPreparationException) {
+            throw e
+        } catch (_: Exception) {
+            failed("local server failed")
+        }
+    }
+
+    private suspend fun openLocked(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int?,
+        archivePassword: String? = null,
+        injectedCacheScope: String? = null,
+    ): StreamItem {
         val configuration = settings()
         val trace = Trace(configuration.fastMkvStartup, configuration.fastNzbFetch)
         var previousId = sessionId
         var openedId: String? = null
+        // The loopback NZB this open serves, once it has one; the live session's stays up until
+        // this open replaces it, and a failed open closes only its own.
+        var injectedServer: UsenetNzbServerHandle? = null
         return try {
             trace.mark("resolve_lock_acquired")
+            // With a typed password the app downloads the NZB and injects it before the engine is
+            // touched, so a failed download leaves a playing session exactly as it was.
+            val injectedUrl = archivePassword?.let { password ->
+                trace.mark("nzb_download")
+                downloadInjectedNzb(stream, configuration, password).also { injectedServer = it }.url
+            }
             start(trace)
             previousId = sessionId
             trace.mark("engine_ready")
             val request = buildJsonObject {
                 put("keepSessionId", previousId ?: "")
-                // The NZB URL carries the indexer key, so profiles of one account share its cache
-                // entry and a profile switch does not download it again.
-                put("cacheScope", "unscoped")
-                put("legacyCacheScope", profileId?.toString() ?: "unscoped")
-                put("nzbUrl", stream.nzbUrl)
+                if (archivePassword == null) {
+                    // The NZB URL carries the indexer key, so profiles of one account share its cache
+                    // entry and a profile switch does not download it again.
+                    put("cacheScope", "unscoped")
+                    put("legacyCacheScope", profileId?.toString() ?: "unscoped")
+                } else {
+                    // The cached NZB carries the typed password in its index: its scope names the
+                    // link without its key and the password, both hashed, so another password
+                    // never reads this copy and this one is never read for another.
+                    val scope = injectedCacheScope
+                        ?: archivePasswordCacheScope(stream.nzbUrl.orEmpty(), archivePassword)
+                    put("cacheScope", scope)
+                    put("legacyCacheScope", scope)
+                }
+                put("nzbUrl", injectedUrl ?: stream.nzbUrl)
                 put("servers", JsonArray(stream.nzbServers.map(::JsonPrimitive)))
                 stream.fileIdx?.let { put("fileIdx", it) }
                 stream.fileMustInclude?.let { put("fileMustInclude", it) }
@@ -331,7 +460,9 @@ internal class UsenetSidecar(
                 val (engineSeason, engineEpisode) = engineEpisode(stream, season, episode)
                 engineSeason?.let { put("season", it) }
                 engineEpisode?.let { put("episode", it) }
-                put("headers", JsonObject(nzbHeaders(stream, configuration).mapValues { JsonPrimitive(it.value) }))
+                // The loopback copy needs no indexer headers, and none are sent to it.
+                val headers = if (archivePassword == null) nzbHeaders(stream, configuration) else emptyMap()
+                put("headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
                 putJsonObject("config") {
                     put("profile", configuration.profile)
                     put("readAhead", configuration.readAhead)
@@ -339,7 +470,8 @@ internal class UsenetSidecar(
                     put("fastMkvStartup", configuration.fastMkvStartup)
                     put("fastNzbFetch", configuration.fastNzbFetch)
                     put("cacheNzb", configuration.cacheNzb)
-                    put("allowPrivateNetwork", configuration.allowPrivateNetwork)
+                    // Only the loopback copy may come from a private address, and only in this request.
+                    put("allowPrivateNetwork", archivePassword != null || configuration.allowPrivateNetwork)
                     put("holeFilling", configuration.holeFilling)
                     put("maxMissingArticles", configuration.maxMissingArticles)
                     put("maxConsecutiveMissing", configuration.maxConsecutiveMissing)
@@ -386,12 +518,19 @@ internal class UsenetSidecar(
             currentCoroutineContext().ensureActive()
             sessionId = newId
             playbackUrl = url
+            // The new session's loopback NZB replaces the old session's, which is retired below.
+            nzbServer?.takeIf { it !== injectedServer }?.close()
+            nzbServer = injectedServer
+            injectedServer = null
             sessionStats[newId] = SessionStats(stream.nzbServers, if (episode != null) ContentKind.SHOW else ContentKind.MOVIE)
             synchronized(playingLock) { playing[url] = stream }
             trace.engine = result["startup"] as? JsonObject ?: JsonObject(emptyMap())
-            // Only an NZB the engine says it fetched counts as a download from the indexer.
+            // Only an NZB the engine says it fetched counts as a download from the indexer. An
+            // injected copy was already counted when the app downloaded it, never twice.
             val nzbLookup = (trace.engine["nzbCache"] as? JsonObject)?.optString("lookup")
-            if (nzbLookup == "miss" || nzbLookup == "disabled") stats?.grabbed(stream.nzbUrl)
+            if (archivePassword == null && (nzbLookup == "miss" || nzbLookup == "disabled")) {
+                stats?.grabbed(stream.nzbUrl)
+            }
             synchronized(tracesLock) { traces[url] = trace }
             previousId?.let(::retireSessionLocked)
             resolved
@@ -416,6 +555,9 @@ internal class UsenetSidecar(
                         redacted(e.message.orEmpty())
                 }
             }
+            // This open never became the session: its loopback NZB goes with it. The playing
+            // session's own server is untouched while that session is kept.
+            injectedServer?.close()
             if (previousId != null && sessionId == previousId && host.isRunning()) {
                 openedId?.let(::retireSessionLocked)
             } else {
@@ -520,6 +662,8 @@ internal class UsenetSidecar(
                 reportSessionLocked(id, answer)
             }
         } catch (_: Exception) { stopLocked(); return }
+        // The session ending takes its loopback NZB with it.
+        nzbServer?.close(); nzbServer = null
         if (!appForeground) { stopLocked(); return }
         idleStop?.cancel()
         if (settings().prewarmOnLaunch) { idleStop = null; return }
@@ -640,12 +784,15 @@ internal class UsenetSidecar(
         sessionStats.clear()
         idleStop?.cancel(); idleStop = null
         processProfile = null; endpoint = null; token = null; sessionId = null; playbackUrl = null
+        nzbServer?.close(); nzbServer = null
         runCatching { host.stop() }
     }
 
     companion object {
         const val NZB_CACHE_DIR = "usenet-nzb"
         private const val PREPARED_LIFETIME_MS = 120_000L
+        /** Largest NZB the app downloads to inject a password into; the engine's own limit is higher. */
+        private const val MAX_NZB_BYTES = 64 * 1024 * 1024
 
         /** [message] with each URL cut to its scheme and host: no path, query, key or login reaches the log. */
         internal fun redacted(message: String): String = redactUrls(message)

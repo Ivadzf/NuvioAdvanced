@@ -144,9 +144,16 @@ internal actual object UsenetPlatform {
             unplayable::played, availableFirst, unplayable::sibling)
     }
 
-    actual suspend fun prepare(stream: StreamItem, season: Int?, episode: Int?, profileId: Int): StreamItem {
+    actual suspend fun prepare(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int,
+        archivePassword: String?,
+        archivePasswordCacheScope: String?,
+    ): StreamItem {
         return try {
-            sidecar.resolve(stream, season, episode, profileId)
+            sidecar.resolve(stream, season, episode, profileId, archivePassword, archivePasswordCacheScope)
         } catch (e: CancellationException) {
             throw e
         } catch (e: UsenetPreparationException) {

@@ -63,6 +63,11 @@ internal fun UsenetSourceConfiguration.validate() {
     providers.forEach { it.validate() }
     indexers.forEach { it.validate() }
     require(providers.filter { it.enabled }.sumOf { it.connections } <= 4096) { "Total connections exceed 4096" }
+    require(archivePasswords.size <= MAX_ARCHIVE_PASSWORD_ENTRIES) { "Too many remembered archive passwords" }
+    require(archivePasswords.all { (key, password) ->
+        key.length in 1..128 && password.length in 1..MAX_ARCHIVE_PASSWORD_LENGTH &&
+            password.none { it < ' ' && it != '\t' }
+    }) { "Invalid remembered archive password" }
     require(minResolution in listOf(0, 480, 720, 1080, 2160))
     require(
         maxSizeGb in 0..1000 && maxAgeDays in 0..10000 &&

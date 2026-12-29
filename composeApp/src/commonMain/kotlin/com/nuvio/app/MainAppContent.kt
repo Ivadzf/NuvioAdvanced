@@ -169,6 +169,7 @@ import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.activeTorrServerUrl
+import com.nuvio.app.features.usenet.UsenetPasswordPromptHost
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.party.PartyEvent
 import com.nuvio.app.features.party.PartyMedia
@@ -2898,6 +2899,9 @@ internal fun MainAppContent(
                     },
                 )
             }
+
+            // A manual Usenet pick that needs an archive password asks here, over any screen.
+            UsenetPasswordPromptHost()
 
             pendingPrivateAdd?.let { itemToAdd ->
                 PrivateHomePinDialog(

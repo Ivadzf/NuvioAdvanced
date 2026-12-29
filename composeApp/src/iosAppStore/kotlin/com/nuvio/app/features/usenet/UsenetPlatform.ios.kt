@@ -60,8 +60,14 @@ internal actual object UsenetPlatform {
 
     actual fun arrangeOutcomes(groups: List<AddonStreamGroup>, availableFirst: Boolean): List<AddonStreamGroup> = groups
 
-    actual suspend fun prepare(stream: StreamItem, season: Int?, episode: Int?, profileId: Int): StreamItem =
-        throw UsenetPlaybackException("Usenet is not available on this device")
+    actual suspend fun prepare(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int,
+        archivePassword: String?,
+        archivePasswordCacheScope: String?,
+    ): StreamItem = throw UsenetPlaybackException("Usenet is not available on this device")
 
     actual fun release(url: String?) = Unit
 

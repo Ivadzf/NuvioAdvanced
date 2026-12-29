@@ -109,6 +109,8 @@ import nuvio.composeapp.generated.resources.usenet_section_providers
 import nuvio.composeapp.generated.resources.usenet_section_search
 import nuvio.composeapp.generated.resources.usenet_self_hosted
 import nuvio.composeapp.generated.resources.usenet_self_hosted_description
+import nuvio.composeapp.generated.resources.usenet_password_clear
+import nuvio.composeapp.generated.resources.usenet_password_remembered_count
 import nuvio.composeapp.generated.resources.usenet_show_passworded
 import nuvio.composeapp.generated.resources.usenet_show_passworded_description
 import nuvio.composeapp.generated.resources.usenet_show_release_names
@@ -415,9 +417,18 @@ internal fun UsenetReleaseLimitRows(sources: UsenetSourceConfiguration, isTablet
     }
     Switch(stringResource(Res.string.usenet_exclude_full_disc), stringResource(Res.string.usenet_exclude_full_disc_description),
         sources.excludeFullDisc, isTablet) { value -> UsenetRepository.updateSources { it.copy(excludeFullDisc = value) } }
+    val rememberedPasswords = sources.archivePasswords.values.distinct().size
     Switch(stringResource(Res.string.usenet_show_passworded), stringResource(Res.string.usenet_show_passworded_description),
-        sources.showPasswordedReleases, isTablet, last = true) { value ->
+        sources.showPasswordedReleases, isTablet, last = rememberedPasswords == 0) { value ->
         UsenetRepository.updateSources { it.copy(showPasswordedReleases = value) }
+    }
+    if (rememberedPasswords > 0) {
+        SettingsNavigationRow(
+            title = stringResource(Res.string.usenet_password_remembered_count, rememberedPasswords),
+            description = stringResource(Res.string.usenet_password_clear),
+            isTablet = isTablet,
+            onClick = { UsenetRepository.updateSources { it.copy(archivePasswords = emptyMap()) } },
+        )
     }
     UsenetChoiceDialog(choice, sources, UsenetRepository.uiState.value.engine, onDismiss = { choice = null },
         onSources = { change -> UsenetRepository.updateSources(change) })

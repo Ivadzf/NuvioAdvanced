@@ -381,7 +381,7 @@ internal fun StreamDestination(
             streamRouteScope.launch {
                 usenetFallbackMessage = getString(Res.string.usenet_opening)
                 val prepared = try {
-                    UsenetPlayback.prepare(restored, launch.seasonNumber, launch.episodeNumber)
+                    UsenetPlayback.prepare(restored, launch.seasonNumber, launch.episodeNumber, allowPasswordPrompt = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -850,7 +850,7 @@ internal fun StreamDestination(
                 // With Automatic Usenet fallback on, a release that fails gives way to the next one shown.
                 val prepared = try {
                     val session = UsenetPlayback.fallbackSession(stream, streamsUiState.allStreams)
-                    UsenetPlayback.prepareWithFallback(session, stream, launch.seasonNumber, launch.episodeNumber) { message ->
+                    UsenetPlayback.prepareWithFallback(session, stream, launch.seasonNumber, launch.episodeNumber, allowPasswordPrompt = true) { message ->
                         usenetFallbackMessage = message
                     }.also {
                         if (saveForReuse) {

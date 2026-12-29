@@ -140,7 +140,18 @@ data class UsenetSourceConfiguration(
     val addonNameFormat: String = DEFAULT_USENET_ADDON_NAME_FORMAT,
     /** When set, Usenet is one source with this name instead of one per label. */
     val customAddonName: String = "",
+    /**
+     * Archive passwords typed for passworded releases and remembered in this profile, by the
+     * hashed keys of [archivePasswordKeys]. They live only here, in the encrypted sources:
+     * never synced, never exported. Oldest first; capped when one is remembered.
+     */
+    val archivePasswords: Map<String, String> = emptyMap(),
 ) {
+    /** Counts only: providers, indexers and remembered passwords never reach a log through this. */
+    override fun toString(): String =
+        "UsenetSourceConfiguration(enabled=$enabled, providers=${providers.size}, " +
+            "indexers=${indexers.size}, archivePasswords=${archivePasswords.size})"
+
     val audioRules: UsenetFilterRules get() = audioLanguageFilters ?: UsenetFilterRules()
     val subtitleRules: UsenetFilterRules get() = subtitleLanguageFilters ?: UsenetFilterRules()
 

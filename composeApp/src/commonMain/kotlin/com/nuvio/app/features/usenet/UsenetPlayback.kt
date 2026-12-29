@@ -6,7 +6,12 @@ import com.nuvio.app.features.streams.CachedStreamLink
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.usenet_error_damaged_parts
 import nuvio.composeapp.generated.resources.usenet_error_empty_release
@@ -16,6 +21,9 @@ import nuvio.composeapp.generated.resources.usenet_error_provider_login
 import nuvio.composeapp.generated.resources.usenet_error_provider_quota
 import nuvio.composeapp.generated.resources.usenet_failed
 import nuvio.composeapp.generated.resources.usenet_fallback_exhausted
+import nuvio.composeapp.generated.resources.usenet_password_cancelled
+import nuvio.composeapp.generated.resources.usenet_password_nzb_download_failed
+import nuvio.composeapp.generated.resources.usenet_password_unsupported
 import nuvio.composeapp.generated.resources.usenet_preparation_budget_exhausted
 import nuvio.composeapp.generated.resources.usenet_preparation_timed_out
 import nuvio.composeapp.generated.resources.usenet_reason_blank_content
@@ -30,6 +38,27 @@ import nuvio.composeapp.generated.resources.usenet_reason_timed_out
 import nuvio.composeapp.generated.resources.usenet_trying_next
 import nuvio.composeapp.generated.resources.usenet_trying_next_reason
 import org.jetbrains.compose.resources.getString
+
+/** Why the password dialog is asking again, or for the first time. */
+internal enum class UsenetPasswordNotice { FIRST, MISSING, WRONG, REMEMBERED_WRONG }
+
+/** What the user answered in the password dialog. */
+internal sealed interface UsenetPasswordAnswer {
+    data class Entered(val password: String, val remember: Boolean) : UsenetPasswordAnswer {
+        override fun toString(): String = "Entered(remember=$remember)"
+    }
+    data object TryWithout : UsenetPasswordAnswer
+    data object Cancelled : UsenetPasswordAnswer
+}
+
+/** One password dialog waiting for its answer; [releaseTitle] names the release being opened. */
+internal class UsenetPasswordRequest(
+    val id: Int,
+    val releaseTitle: String?,
+    val notice: UsenetPasswordNotice,
+    val allowTryWithout: Boolean,
+    val answer: CompletableDeferred<UsenetPasswordAnswer> = CompletableDeferred(),
+)
 
 /** What the stream screens and the player ask of Usenet playback. */
 object UsenetPlayback {
@@ -49,12 +78,177 @@ object UsenetPlayback {
         return UsenetPlatform.arrangeOutcomes(listOf(group), availableFirst).firstOrNull() ?: group
     }
 
+    private val _passwordRequests = MutableStateFlow<UsenetPasswordRequest?>(null)
+
+    /** The password dialog to show, if a manual open is waiting for one. */
+    internal val passwordRequests: StateFlow<UsenetPasswordRequest?> = _passwordRequests.asStateFlow()
+
+    /** One dialog at a time, however many opens race to ask. */
+    private val passwordPromptMutex = Mutex()
+    private var nextPasswordRequestId = 0
+
+    /** The dialog answered [request]; it closes at once and the waiting open goes on. */
+    internal fun answerPasswordRequest(request: UsenetPasswordRequest, answer: UsenetPasswordAnswer) {
+        if (_passwordRequests.value?.id == request.id) _passwordRequests.value = null
+        request.answer.complete(answer)
+    }
+
     /**
      * Opens [stream] in the engine. The result plays from the engine's local URL, which lives as
      * long as its session: it is never kept for reuse.
+     *
+     * A password remembered in this profile opens it without asking, in every path. Asking is for
+     * manual picks only ([allowPasswordPrompt]): a release the indexer marks passworded asks before
+     * trying, with a way to try without one in case its NZB carries the password itself, and any
+     * release the engine refuses for want of a password asks then, until the user cancels.
+     * Automatic paths — autoplay, prefetch, fallback candidates, the next episode — never ask.
      */
-    suspend fun prepare(stream: StreamItem, season: Int?, episode: Int?): StreamItem =
-        UsenetPlatform.prepare(stream, season, episode, ProfileRepository.activeProfileId)
+    suspend fun prepare(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        allowPasswordPrompt: Boolean = false,
+    ): StreamItem {
+        val profileId = ProfileRepository.activeProfileId
+        val config = UsenetRepository.sources()
+        val keys = archivePasswordKeys(stream.nzbUrl, stream.title, config)
+        val remembered = rememberedArchivePassword(config.archivePasswords, keys)
+        if (remembered != null) {
+            try {
+                return prepareWithArchivePassword(stream, season, episode, profileId, config, remembered)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val failure = usenetPasswordFailure(error.message)
+                if (failure == null || !allowPasswordPrompt) throw error
+                val notice = if (failure == UsenetPasswordFailure.WRONG) {
+                    UsenetPasswordNotice.REMEMBERED_WRONG
+                } else {
+                    UsenetPasswordNotice.MISSING
+                }
+                return preparePrompting(stream, season, episode, profileId, config, keys, notice,
+                    allowTryWithout = false)
+            }
+        }
+        if (allowPasswordPrompt && isPassworded(stream)) {
+            return preparePrompting(stream, season, episode, profileId, config, keys,
+                UsenetPasswordNotice.FIRST, allowTryWithout = true)
+        }
+        try {
+            return UsenetPlatform.prepare(stream, season, episode, profileId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val failure = usenetPasswordFailure(error.message)
+            if (failure == null || !allowPasswordPrompt) throw error
+            val notice = if (failure == UsenetPasswordFailure.WRONG) {
+                UsenetPasswordNotice.WRONG
+            } else {
+                UsenetPasswordNotice.MISSING
+            }
+            return preparePrompting(stream, season, episode, profileId, config, keys, notice,
+                allowTryWithout = false)
+        }
+    }
+
+    /** Opens [stream] with [password] injected into its NZB; see [UsenetPlatform.prepare]. */
+    private suspend fun prepareWithArchivePassword(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int,
+        config: UsenetSourceConfiguration,
+        password: String,
+    ): StreamItem = UsenetPlatform.prepare(
+        stream, season, episode, profileId,
+        archivePassword = password,
+        archivePasswordCacheScope = archivePasswordCacheScope(
+            UsenetKeptLinks.withoutApiKeys(stream.nzbUrl.orEmpty(), config), password,
+        ),
+    )
+
+    /**
+     * Asks for the archive password and opens [stream] with it, asking again while the engine
+     * refuses the password that was typed. A password is remembered only once it has opened the
+     * release, and only in the profile that asked.
+     */
+    private suspend fun preparePrompting(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int,
+        config: UsenetSourceConfiguration,
+        keys: List<String>,
+        firstNotice: UsenetPasswordNotice,
+        allowTryWithout: Boolean,
+    ): StreamItem {
+        var notice = firstNotice
+        var canTryWithout = allowTryWithout
+        while (true) {
+            when (val answer = requestArchivePassword(stream.title, notice, canTryWithout)) {
+                UsenetPasswordAnswer.Cancelled -> throw UsenetPlaybackException(
+                    "archive-password-cancelled", failure = "archive-password-cancelled",
+                )
+                UsenetPasswordAnswer.TryWithout -> {
+                    canTryWithout = false
+                    try {
+                        return UsenetPlatform.prepare(stream, season, episode, profileId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val failure = usenetPasswordFailure(error.message) ?: throw error
+                        notice = if (failure == UsenetPasswordFailure.WRONG) {
+                            UsenetPasswordNotice.WRONG
+                        } else {
+                            UsenetPasswordNotice.MISSING
+                        }
+                    }
+                }
+                is UsenetPasswordAnswer.Entered -> {
+                    canTryWithout = false
+                    try {
+                        val prepared = prepareWithArchivePassword(
+                            stream, season, episode, profileId, config, answer.password,
+                        )
+                        if (answer.remember && ProfileRepository.activeProfileId == profileId) {
+                            UsenetRepository.updateSources { sources ->
+                                sources.copy(
+                                    archivePasswords = withRememberedArchivePassword(
+                                        sources.archivePasswords, keys, answer.password,
+                                    ),
+                                )
+                            }
+                        }
+                        return prepared
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val failure = usenetPasswordFailure(error.message) ?: throw error
+                        notice = if (failure == UsenetPasswordFailure.WRONG) {
+                            UsenetPasswordNotice.WRONG
+                        } else {
+                            UsenetPasswordNotice.MISSING
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Shows the password dialog and waits for its answer; cancelling the open closes it. */
+    private suspend fun requestArchivePassword(
+        releaseTitle: String?,
+        notice: UsenetPasswordNotice,
+        allowTryWithout: Boolean,
+    ): UsenetPasswordAnswer = passwordPromptMutex.withLock {
+        val request = UsenetPasswordRequest(++nextPasswordRequestId, releaseTitle, notice, allowTryWithout)
+        _passwordRequests.value = request
+        try {
+            request.answer.await()
+        } finally {
+            if (_passwordRequests.value?.id == request.id) _passwordRequests.value = null
+        }
+    }
 
     /** Ends the session of [url] when the player that played it goes away. */
     fun release(url: String?) {
@@ -172,19 +366,37 @@ object UsenetPlayback {
      * [onNextAttempt] receives the message to show before each following release. The opened
      * stream's session is handed to the player, so a release that fails there falls back too.
      * Throws when nothing opened, with the message to show.
+     *
+     * [allowPasswordPrompt] is for the release the user picked: it may ask for an archive
+     * password, outside the fallback time budget, since typing is not preparation. Fallback
+     * candidates never ask, though a remembered password still opens one.
      */
     internal suspend fun prepareWithFallback(
         session: UsenetFallbackSession,
         stream: StreamItem,
         season: Int?,
         episode: Int?,
+        allowPasswordPrompt: Boolean = false,
         onNextAttempt: suspend (String) -> Unit,
     ): StreamItem {
         val prepared = try {
-            session.prepareCandidate(stream) { prepare(stream, season, episode) }
+            if (allowPasswordPrompt) {
+                try {
+                    prepare(stream, season, episode, allowPasswordPrompt = true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    session.recordFailure(stream, error)
+                    throw error
+                }
+            } else {
+                session.prepareCandidate(stream) { prepare(stream, season, episode) }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            // Cancelling the password dialog is the user's intent, never a reason to fall back.
+            if ((error as? UsenetPlaybackException)?.failure == "archive-password-cancelled") throw error
             if (!session.canAdvance) throw error
             session.resolveNext { candidate, attempt ->
                 onNextAttempt(nextReleaseMessage(attempt, session.lastFailureReason))
@@ -225,6 +437,8 @@ object UsenetPlayback {
             "provider-quota" to getString(Res.string.usenet_reason_provider_quota),
             "provider" to getString(Res.string.usenet_reason_provider),
             "blank-content" to getString(Res.string.usenet_reason_blank_content),
+            "archive-password-cancelled" to getString(Res.string.usenet_password_cancelled),
+            "archive-password-unsupported" to getString(Res.string.usenet_password_unsupported),
         ),
     )
 
@@ -249,10 +463,13 @@ object UsenetPlayback {
         if (error is UsenetFallbackExhaustedException) return error.message.orEmpty()
         val failure = (error as? UsenetPlaybackException)?.failure
         failureExplanation(failure)?.let { return getString(it) }
-        // The engine opens a passworded archive only with the password the NZB itself carries;
-        // there is nowhere to type one, so say that plainly instead of the engine's wording.
-        val engineMessage = error.message.orEmpty()
-        if ("needs a password" in engineMessage || "does not open this" in engineMessage) {
+        if (failure == "nzb-download") {
+            val detail = error.message.orEmpty().substringAfter("nzb-download:", "network error")
+            return getString(Res.string.usenet_password_nzb_download_failed, detail)
+        }
+        // A passworded archive no password opened, in an automatic path or after cancelling:
+        // say that plainly instead of the engine's wording.
+        if (isUsenetPasswordFailure(error.message)) {
             return getString(Res.string.usenet_error_password)
         }
         return getString(Res.string.usenet_failed, error.message.orEmpty().ifBlank { error::class.simpleName.orEmpty() })
@@ -264,6 +481,8 @@ object UsenetPlayback {
         "provider-authentication" -> Res.string.usenet_error_provider_login
         "provider-quota" -> Res.string.usenet_error_provider_quota
         "blank-content" -> Res.string.usenet_error_empty_release
+        "archive-password-cancelled" -> Res.string.usenet_password_cancelled
+        "archive-password-unsupported" -> Res.string.usenet_password_unsupported
         else -> null
     }
 }

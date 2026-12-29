@@ -93,7 +93,8 @@ internal class UsenetFallbackSession(
         lastFailureReason = messages.playbackFailed
     }
 
-    private fun recordFailure(stream: StreamItem, error: Throwable) {
+    /** Records a failure prepared outside [prepareCandidate], such as a manual password prompt. */
+    internal fun recordFailure(stream: StreamItem, error: Throwable) {
         lastFailure = error
         lastFailureReason = messages.reason(error)
         when ((error as? UsenetPlaybackException)?.scope) {
@@ -185,6 +186,8 @@ internal data class UsenetFallbackMessages(
         "provider-quota" to "Provider quota reached",
         "provider" to "Provider unavailable",
         "blank-content" to "Empty release",
+        "archive-password-cancelled" to "No archive password was entered",
+        "archive-password-unsupported" to "Typing an archive password is not available here",
     ),
 ) {
     /** The engine's kind when it sent a known one, else the first line of the message without URLs. */

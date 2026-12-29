@@ -117,8 +117,20 @@ internal expect object UsenetPlatform {
     /** Labels and orders the built-in group by how its releases last went; other groups are unchanged. */
     fun arrangeOutcomes(groups: List<AddonStreamGroup>, availableFirst: Boolean): List<AddonStreamGroup>
 
-    /** Opens [stream] in the engine; the returned stream plays from the engine's local URL. */
-    suspend fun prepare(stream: StreamItem, season: Int?, episode: Int?, profileId: Int): StreamItem
+    /**
+     * Opens [stream] in the engine; the returned stream plays from the engine's local URL. With an
+     * [archivePassword] typed or remembered for it, the NZB is downloaded, the password injected
+     * into its head, and that copy served to the engine over loopback under
+     * [archivePasswordCacheScope]; without one, the engine fetches the NZB as before.
+     */
+    suspend fun prepare(
+        stream: StreamItem,
+        season: Int?,
+        episode: Int?,
+        profileId: Int,
+        archivePassword: String? = null,
+        archivePasswordCacheScope: String? = null,
+    ): StreamItem
 
     /** Ends the engine session that plays [url], if it still owns it. */
     fun release(url: String?)

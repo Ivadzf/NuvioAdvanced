@@ -1,7 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="usenet_show_passworded">Mostrar releases com palavra-passe</string>
-    <string name="usenet_show_passworded_description">Desligado: releases que o indexador diz terem palavra-passe ficam ocultas. Ligado: aparecem por último, com selo, e só reproduzem quando os escolhe manualmente. O leitor só abre quando o próprio NZB traz a palavra-passe; não há onde escrever uma.</string>
+    <string name="usenet_show_passworded_description">Desligado: releases que o indexador diz terem palavra-passe ficam ocultos. Ligado: aparecem por último, com selo, e só reproduzem quando os escolhe manualmente. Ao escolher um, a palavra-passe do arquivo é pedida, a menos que o NZB a traga ou esteja lembrada neste perfil.</string>
+    <string name="usenet_password_title">Palavra-passe do arquivo</string>
+    <string name="usenet_password_body">Este release tem palavra-passe. Escreva a palavra-passe do arquivo para o abrir.</string>
+    <string name="usenet_password_label">Palavra-passe do arquivo</string>
+    <string name="usenet_password_remember">Lembrar neste perfil</string>
+    <string name="usenet_password_open">Abrir</string>
+    <string name="usenet_password_try_without">Tentar sem palavra-passe</string>
+    <string name="usenet_password_missing">Este release precisa de uma palavra-passe e o NZB dele não traz nenhuma.</string>
+    <string name="usenet_password_wrong">Essa palavra-passe não abriu este release. Tente outra vez.</string>
+    <string name="usenet_password_remembered_wrong">A palavra-passe lembrada não abriu este release. Escreva a atual.</string>
+    <string name="usenet_password_cancelled">Abertura cancelada: nenhuma palavra-passe do arquivo foi escrita.</string>
+    <string name="usenet_password_nzb_download_failed">Não foi possível transferir o NZB para juntar a palavra-passe (%1$s). Tente outra vez.</string>
+    <string name="usenet_password_unsupported">Escrever a palavra-passe do arquivo ainda não está disponível nesta plataforma.</string>
+    <string name="usenet_password_remembered_count">Palavras-passe de arquivo lembradas: %1$d</string>
+    <string name="usenet_password_clear">Limpar as palavras-passe lembradas neste perfil</string>
     <string name="usenet_badge_password">COM PALAVRA-PASSE</string>
-    <string name="usenet_error_password">Este release tem palavra-passe e o NZB dele não traz uma que abra o ficheiro. Não há onde escrever uma, por isso tente outro release.</string>
+    <string name="usenet_error_password">Este release tem palavra-passe e não foi escrita uma que abra o ficheiro. Escolha-o manualmente e escreva a palavra-passe do arquivo, ou tente outro release.</string>
 </resources>
