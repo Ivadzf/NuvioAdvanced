@@ -222,6 +222,7 @@ internal actual object UsenetPlatform {
     }
 
     actual val statsRevision: StateFlow<Int> get() = sourceStats.revision
+    actual val liveMonitor: StateFlow<UsenetLiveMonitor?> get() = sidecar.liveMonitor
 
     actual fun stats(indexers: List<UsenetIndexer>, providers: List<UsenetProvider>): UsenetStatsSnapshot {
         sourceStats.load()

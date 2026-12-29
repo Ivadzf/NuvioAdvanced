@@ -18,4 +18,16 @@
     <string name="usenet_password_clear">Limpar as palavras-passe lembradas neste perfil</string>
     <string name="usenet_badge_password">COM PALAVRA-PASSE</string>
     <string name="usenet_error_password">Este release tem palavra-passe e não foi escrita uma que abra o ficheiro. Escolha-o manualmente e escreva a palavra-passe do arquivo, ou tente outro release.</string>
+    <string name="usenet_live_title">Monitor Usenet ao vivo</string>
+    <string name="usenet_live_state">Sessão</string>
+    <string name="usenet_live_state_live">Ao vivo</string>
+    <string name="usenet_live_state_ended">Terminada</string>
+    <string name="usenet_live_indexer">Indexador</string>
+    <string name="usenet_live_speed">Velocidade de artigos</string>
+    <string name="usenet_live_downloaded">Transferido nesta sessão</string>
+    <string name="usenet_live_filled">Artigos completados por outro provedor</string>
+    <string name="usenet_live_articles">%1$d artigos</string>
+    <string name="usenet_live_missing">%1$d em falta</string>
+    <string name="usenet_live_errors">%1$d erros</string>
+    <string name="usenet_live_first_byte">primeiro byte %1$d ms</string>
 </resources>

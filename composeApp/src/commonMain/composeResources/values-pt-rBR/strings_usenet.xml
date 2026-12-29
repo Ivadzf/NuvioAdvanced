@@ -504,4 +504,16 @@
     <string name="usenet_provider_tune_test_data">Não foi possível baixar os dados de teste. Verifique a conexão com a internet e tente de novo.</string>
     <string name="usenet_provider_tune_missing">Este provedor não tem os artigos de teste, então a velocidade não pôde ser medida.</string>
     <string name="usenet_provider_tune_too_slow">Chegou pouco demais para medir a velocidade. Tente de novo mais tarde.</string>
+    <string name="usenet_live_title">Monitor Usenet ao vivo</string>
+    <string name="usenet_live_state">Sessão</string>
+    <string name="usenet_live_state_live">Ao vivo</string>
+    <string name="usenet_live_state_ended">Encerrada</string>
+    <string name="usenet_live_indexer">Indexador</string>
+    <string name="usenet_live_speed">Velocidade de artigos</string>
+    <string name="usenet_live_downloaded">Baixado nesta sessão</string>
+    <string name="usenet_live_filled">Artigos completados por outro provedor</string>
+    <string name="usenet_live_articles">%1$d artigos</string>
+    <string name="usenet_live_missing">%1$d faltando</string>
+    <string name="usenet_live_errors">%1$d erros</string>
+    <string name="usenet_live_first_byte">primeiro byte %1$d ms</string>
 </resources>

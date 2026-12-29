@@ -41,6 +41,7 @@ import com.nuvio.app.features.usenet.StatsBar
 import com.nuvio.app.features.usenet.StatsBarSource
 import com.nuvio.app.features.usenet.StatsContent
 import com.nuvio.app.features.usenet.StatsPeriod
+import com.nuvio.app.features.usenet.UsenetLiveMonitorRows
 import com.nuvio.app.features.usenet.UsenetPlatform
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.UsenetStatsSnapshot
@@ -54,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.usenet_cancel
+import nuvio.composeapp.generated.resources.usenet_live_title
 import nuvio.composeapp.generated.resources.usenet_stats_articles
 import nuvio.composeapp.generated.resources.usenet_stats_completion
 import nuvio.composeapp.generated.resources.usenet_stats_completion_value
@@ -110,6 +112,7 @@ internal fun LazyListScope.usenetStatsContent(isTablet: Boolean) {
             UsenetRepository.uiState
         }.collectAsStateWithLifecycle()
         val revision by UsenetPlatform.statsRevision.collectAsStateWithLifecycle()
+        val liveMonitor by UsenetPlatform.liveMonitor.collectAsStateWithLifecycle()
         val indexers = uiState.sources.indexers
         val providers = uiState.sources.providers
         var snapshot by remember { mutableStateOf(UsenetStatsSnapshot()) }
@@ -117,6 +120,15 @@ internal fun LazyListScope.usenetStatsContent(isTablet: Boolean) {
         var confirmReset by remember { mutableStateOf(false) }
         LaunchedEffect(revision, indexers, providers) {
             snapshot = withContext(Dispatchers.Default) { UsenetPlatform.stats(indexers, providers) }
+        }
+
+        liveMonitor?.let { monitor ->
+            SettingsSection(title = stringResource(Res.string.usenet_live_title), isTablet = isTablet) {
+                SettingsGroup(isTablet = isTablet) {
+                    StatsColumn(isTablet) { UsenetLiveMonitorRows(monitor) }
+                }
+            }
+            Spacer(modifier = Modifier.height(NuvioTokens.Space.s16))
         }
 
         SettingsSection(title = stringResource(Res.string.usenet_stats_filters), isTablet = isTablet) {

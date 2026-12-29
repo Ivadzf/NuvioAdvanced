@@ -79,6 +79,8 @@ internal actual object UsenetPlatform {
 
     actual val statsRevision: StateFlow<Int> = MutableStateFlow(0).asStateFlow()
 
+    actual val liveMonitor: StateFlow<UsenetLiveMonitor?> = MutableStateFlow(null).asStateFlow()
+
     actual fun stats(indexers: List<UsenetIndexer>, providers: List<UsenetProvider>): UsenetStatsSnapshot = UsenetStatsSnapshot()
 
     actual fun setStatsPeriod(period: StatsPeriod) = Unit

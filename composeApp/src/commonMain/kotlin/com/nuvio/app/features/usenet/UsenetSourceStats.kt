@@ -209,6 +209,13 @@ internal class UsenetSourceStats(
     private fun providerId(server: String?): String? =
         server?.let { providerIds[it] ?: providerAccount(it)?.let(accountIds::get) }
 
+    /** The configured provider behind a session server, for the live monitor's display name. */
+    fun providerKeyFor(server: String?): String? = synchronized(lock) { providerId(server) }
+
+    /** The indexer that listed this release, when a built-in search did; for the live monitor. */
+    fun indexerKeyFor(nzbUrl: String?): String? =
+        synchronized(lock) { nzbUrl?.let { attributions[it]?.indexer } }
+
     /** Remembers that [indexerKey] listed these releases, so their downloads and playback count for it. */
     fun remember(nzbUrls: Collection<String>, indexerKey: String, kind: ContentKind?): Unit = synchronized(lock) {
         nzbUrls.forEach { url ->

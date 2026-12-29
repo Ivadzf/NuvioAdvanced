@@ -289,7 +289,17 @@
 // momentos, barras, jogadores-chave, escalacao/formacao, ultimos 5,
 // local/publico, tabela com zonas/conferencias e times destacados).
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10131
+// 10132: Usenet observavel (2026-12-29, go do Davi, ideia do Live
+// Monitor da ArcNuvio, desenho proprio): monitor ao vivo da sessao
+// no modal de informacoes do player e no topo das estatisticas --
+// indexador que listou o release, estado, velocidade de artigos e
+// linha por provider (artigos/bytes/faltando/erros/primeiro byte),
+// lido do diagnostics do motor a cada 2s e fechado com o relatorio
+// da sessao; so nomes de exibicao e contadores, sem URL/host/
+// credencial. Estatisticas persistidas por indexador/provider ja
+// existiam da base (7/30 dias/total), nada duplicado.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10132
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

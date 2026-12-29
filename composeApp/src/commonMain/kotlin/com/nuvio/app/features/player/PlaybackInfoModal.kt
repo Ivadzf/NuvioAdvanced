@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,10 @@ import nuvio.composeapp.generated.resources.player_info_selected_quality
 import nuvio.composeapp.generated.resources.player_info_transfer_function
 import nuvio.composeapp.generated.resources.player_info_unknown
 import nuvio.composeapp.generated.resources.player_info_video_stream
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.features.usenet.UsenetLiveMonitorRows
+import com.nuvio.app.features.usenet.UsenetPlayback
+import nuvio.composeapp.generated.resources.usenet_live_title
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 
@@ -100,6 +105,7 @@ internal fun PlaybackInfoModal(
             ?.takeIf { it.isNotEmpty() }
     }
     val hasSelectedQuality = selectedQualityVariant != null
+    val liveMonitor by UsenetPlayback.liveMonitor.collectAsStateWithLifecycle()
 
     AnimatedVisibility(
         visible = visible,
@@ -180,7 +186,7 @@ internal fun PlaybackInfoModal(
 
                         HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
 
-                        if (parsed == null && !hasSelectedQuality) {
+                        if (parsed == null && !hasSelectedQuality && liveMonitor == null) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -197,6 +203,7 @@ internal fun PlaybackInfoModal(
                         } else {
                             PlaybackInfoContent(
                                 parsed = parsed,
+                                liveMonitor = liveMonitor,
                                 selectedQualityVariant = selectedQualityVariant,
                                 selectedQualityIsAuto = selectedQualityIsAuto,
                                 modifier = Modifier
@@ -214,6 +221,7 @@ internal fun PlaybackInfoModal(
 @Composable
 private fun PlaybackInfoContent(
     parsed: JsonObject?,
+    liveMonitor: com.nuvio.app.features.usenet.UsenetLiveMonitor?,
     selectedQualityVariant: PlayerQualityVariant?,
     selectedQualityIsAuto: Boolean,
     modifier: Modifier = Modifier,
@@ -246,6 +254,15 @@ private fun PlaybackInfoContent(
             if (variant.codecs.isNotBlank()) {
                 InfoRow(label = stringResource(Res.string.player_info_declared_codecs), value = variant.codecs)
             }
+        }
+
+        liveMonitor?.let { monitor ->
+            SectionHeader(title = stringResource(Res.string.usenet_live_title))
+            UsenetLiveMonitorRows(
+                monitor = monitor,
+                labelColor = Color.White.copy(alpha = 0.55f),
+                valueColor = Color.White,
+            )
         }
 
         val playbackInfo = parsed ?: return@Column

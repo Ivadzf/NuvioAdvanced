@@ -36,6 +36,7 @@ internal actual object UsenetPlatform {
     private val statsStorage by lazy { SharedPreferencesUsenetStatsStorage(appContext) }
     private val sourceStats by lazy { UsenetSourceStats(statsStorage) }
     private val noStats = MutableStateFlow(0)
+    private val noMonitor = MutableStateFlow<UsenetLiveMonitor?>(null)
     private val client by lazy { NewznabClient(indexerStateStorage, sourceStats) { UsenetRepository.engineSettings().searchAgent } }
     private val tester by lazy { NntpProviderTester() }
     private val tuner by lazy { NntpProviderTuner(tester) }
@@ -226,6 +227,7 @@ internal actual object UsenetPlatform {
     }
 
     actual val statsRevision: StateFlow<Int> get() = if (ready) sourceStats.revision else noStats.asStateFlow()
+    actual val liveMonitor: StateFlow<UsenetLiveMonitor?> get() = if (ready) sidecar.liveMonitor else noMonitor.asStateFlow()
 
     actual fun stats(indexers: List<UsenetIndexer>, providers: List<UsenetProvider>): UsenetStatsSnapshot {
         if (!ready) return UsenetStatsSnapshot()

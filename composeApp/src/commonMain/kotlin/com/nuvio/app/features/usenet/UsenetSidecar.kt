@@ -33,6 +33,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,6 +113,18 @@ internal class UsenetSidecar(
 
     /** By session id; the engine reports each session's providers when it closes. Guarded by mutex. */
     private val sessionStats = mutableMapOf<String, SessionStats>()
+
+    private val _liveMonitor = MutableStateFlow<UsenetLiveMonitor?>(null)
+
+    /**
+     * The live session for the monitor (player info and statistics page), updated from the
+     * engine's diagnostics while it plays and kept as its summary once it ends. Display names
+     * and counts only: no server URL, host or credential is ever put in it.
+     */
+    val liveMonitor: StateFlow<UsenetLiveMonitor?> = _liveMonitor.asStateFlow()
+    private var monitorJob: Job? = null
+    private var monitorSessionId: String? = null
+    private var monitorProviderNames: List<String> = emptyList()
     private var retirementJob: Job? = null
     private val preparationGuard = SynchronizedObject()
     private var preparationJob: Job? = null
@@ -523,6 +539,7 @@ internal class UsenetSidecar(
             nzbServer = injectedServer
             injectedServer = null
             sessionStats[newId] = SessionStats(stream.nzbServers, if (episode != null) ContentKind.SHOW else ContentKind.MOVIE)
+            startMonitorLocked(stream, newId)
             synchronized(playingLock) { playing[url] = stream }
             trace.engine = result["startup"] as? JsonObject ?: JsonObject(emptyMap())
             // Only an NZB the engine says it fetched counts as a download from the indexer. An
@@ -674,8 +691,75 @@ internal class UsenetSidecar(
 
     /** Adds what a closed session's providers did, as the engine answered its close, to their statistics. */
     private fun reportSessionLocked(id: String, answer: String) {
+        if (id == monitorSessionId) endMonitorLocked(answer)
         val session = sessionStats.remove(id) ?: return
         runCatching { stats?.providerSession(session.servers, session.kind, answer) }
+    }
+
+    /**
+     * Starts the live monitor for [id]: the indexer that listed the release and each provider's
+     * display name are resolved once, from the profile's own sources; an addon's servers, which
+     * are no configured provider's, are plain numbered providers. Then the engine's diagnostics
+     * are polled while the session lives. Guarded by mutex.
+     */
+    private fun startMonitorLocked(stream: StreamItem, id: String) {
+        monitorJob?.cancel()
+        val sources = runCatching { UsenetRepository.sources() }.getOrNull()
+        val indexerName = stats?.indexerKeyFor(stream.nzbUrl)
+            ?.let { key -> sources?.indexers?.firstOrNull { it.id == key }?.name }
+            ?.takeIf { it.isNotBlank() }
+        monitorProviderNames = stream.nzbServers.mapIndexed { index, server ->
+            val provider = stats?.providerKeyFor(server)
+                ?.let { key -> sources?.providers?.firstOrNull { it.id == key } }
+            provider?.name?.takeIf { it.isNotBlank() } ?: "Provider ${index + 1}"
+        }
+        monitorSessionId = id
+        val now = epochMs()
+        _liveMonitor.value = UsenetLiveMonitor(
+            indexerName = indexerName,
+            providers = monitorProviderNames.map { UsenetLiveProvider(name = it) },
+            startedAtMs = now,
+            updatedAtMs = now,
+        )
+        monitorJob = cleanup.launch {
+            while (isActive) {
+                delay(MONITOR_POLL_MS)
+                val target = mutex.withLock {
+                    if (monitorSessionId != id || sessionId != id) return@withLock null
+                    val base = endpoint ?: return@withLock null
+                    val secret = token ?: return@withLock null
+                    base to secret
+                } ?: break
+                // Diagnostics are optional: a slow or missing answer keeps the last counts.
+                val body = runCatching {
+                    withTimeoutOrNull(5_000L) {
+                        val response = http.get("${target.first}/sessions/$id/diagnostics") {
+                            header("Authorization", "Bearer ${target.second}")
+                            timeout { requestTimeoutMillis = 5_000 }
+                        }
+                        if (response.status.isSuccess()) response.bodyAsText() else null
+                    }
+                }.getOrNull() ?: continue
+                mutex.withLock {
+                    if (monitorSessionId != id) return@withLock
+                    val current = _liveMonitor.value ?: return@withLock
+                    _liveMonitor.value = mergeUsenetDiagnostics(
+                        current, parseUsenetDiagnostics(body), monitorProviderNames, epochMs(),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The session ended: fold its close report in and keep the counts as its summary. Guarded by mutex. */
+    private fun endMonitorLocked(answer: String? = null) {
+        monitorJob?.cancel(); monitorJob = null
+        monitorSessionId = null
+        val current = _liveMonitor.value ?: return
+        val merged = answer?.let {
+            mergeUsenetDiagnostics(current, parseUsenetDiagnostics(it), monitorProviderNames, epochMs())
+        } ?: current
+        _liveMonitor.value = merged.copy(live = false, bytesPerSecond = 0, updatedAtMs = epochMs())
     }
 
     fun onAppBackgrounded() {
@@ -783,6 +867,7 @@ internal class UsenetSidecar(
         // A stopped engine reports nothing more for its sessions.
         sessionStats.clear()
         idleStop?.cancel(); idleStop = null
+        endMonitorLocked()
         processProfile = null; endpoint = null; token = null; sessionId = null; playbackUrl = null
         nzbServer?.close(); nzbServer = null
         runCatching { host.stop() }
@@ -791,6 +876,8 @@ internal class UsenetSidecar(
     companion object {
         const val NZB_CACHE_DIR = "usenet-nzb"
         private const val PREPARED_LIFETIME_MS = 120_000L
+        /** How often the live monitor asks the engine what its providers have done. */
+        private const val MONITOR_POLL_MS = 2_000L
         /** Largest NZB the app downloads to inject a password into; the engine's own limit is higher. */
         private const val MAX_NZB_BYTES = 64 * 1024 * 1024
 

@@ -65,6 +65,9 @@ object UsenetPlayback {
     /** Increments when a release failed for good or played, so shown lists can be arranged again. */
     val outcomeChanges: StateFlow<Int> get() = UsenetPlatform.outcomeChanges
 
+    /** The live Usenet session for the monitor; names and counts only, never a URL or credential. */
+    val liveMonitor: StateFlow<UsenetLiveMonitor?> get() = UsenetPlatform.liveMonitor
+
     /** [groups] with the built-in group arranged again; the same list when nothing changed. */
     fun arrangeOutcomes(groups: List<AddonStreamGroup>): List<AddonStreamGroup> {
         val arranged = groups.map(::arrangeOutcomes)
