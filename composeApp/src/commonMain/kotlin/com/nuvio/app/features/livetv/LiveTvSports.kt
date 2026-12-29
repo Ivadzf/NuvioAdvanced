@@ -78,7 +78,6 @@ import nuvio.composeapp.generated.resources.live_tv_reminder_action
 import nuvio.composeapp.generated.resources.live_tv_reminder_action_remove
 import nuvio.composeapp.generated.resources.live_tv_sports_epg_match
 import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
-import nuvio.composeapp.generated.resources.live_tv_sports_my_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_no_channels
 import nuvio.composeapp.generated.resources.live_tv_sports_rate_limited
 import nuvio.composeapp.generated.resources.live_tv_sports_unfollow_team
@@ -199,7 +198,7 @@ object LiveTvSportsRepository {
             when (event.state) {
                 LiveTvSportsState.Live -> nowMillis - event.startMillis <= 12 * HOUR_MILLIS
                 LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 7 * 24 * HOUR_MILLIS
-                LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 18 * HOUR_MILLIS
+                LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 4 * 24 * HOUR_MILLIS
             }
         }
         if (events.isEmpty() && rateLimitedUntilMillis <= nowMillis) return
@@ -282,7 +281,7 @@ object LiveTvSportsRepository {
                     when (event.state) {
                         LiveTvSportsState.Live -> true
                         LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 7 * 24 * HOUR_MILLIS
-                        LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 18 * HOUR_MILLIS
+                        LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 4 * 24 * HOUR_MILLIS
                     }
                 }
                 .distinctBy { "${it.league.id}:${it.id}" }
@@ -558,7 +557,7 @@ private val liveTvSportsEventOrder = Comparator<LiveTvSportsEvent> { a, b ->
 internal class LiveTvSportsDates(val range: String, val days: List<String>)
 
 /**
- * ESPN scoreboards are keyed by US Eastern calendar days. Covers yesterday through a week ahead
+ * ESPN scoreboards are keyed by US Eastern calendar days. Covers three days back through a week ahead
  * (hoje/amanhã/semana), in Eastern time (fixed UTC-5; the one-hour DST error only shifts the
  * window edges). One request per day per league, leagues in parallel.
  */
@@ -568,7 +567,7 @@ private fun espnDates(nowMillis: Long): LiveTvSportsDates {
         val date = Instant.fromEpochMilliseconds(millis + easternOffsetMillis).toLocalDateTime(TimeZone.UTC).date
         return "${date.year}${date.monthNumber.toString().padStart(2, '0')}${date.dayOfMonth.toString().padStart(2, '0')}"
     }
-    val days = (-1..7).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
+    val days = (-3..7).map { offset -> ymd(nowMillis + offset * 24 * HOUR_MILLIS) }
     return LiveTvSportsDates(range = "${days.first()}-${days.last()}", days = days)
 }
 
@@ -804,65 +803,6 @@ internal fun matchSportsEpgChannelsBatch(
 // UI
 // ---------------------------------------------------------------------------------------------
 
-@Composable
-internal fun LiveTvSportsControls(
-    allLabel: String,
-    liveLabel: String,
-    leagues: List<LiveTvSportsLeague>,
-    hasLive: Boolean,
-    hasFollowedTeams: Boolean = false,
-    followedCount: Int = 0,
-    selectedFilter: String,
-    counts: Map<String, Int>,
-    onFilterSelected: (String) -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
-        ) {
-            LiveTvPanelFilterChip(
-                label = allLabel,
-                selected = selectedFilter == LIVE_TV_SPORTS_FILTER_ALL,
-                onClick = { onFilterSelected(LIVE_TV_SPORTS_FILTER_ALL) },
-                count = counts[LIVE_TV_SPORTS_FILTER_ALL],
-            )
-            if (hasFollowedTeams) {
-                LiveTvPanelFilterChip(
-                    label = stringResource(Res.string.live_tv_sports_my_teams),
-                    selected = selectedFilter == LIVE_TV_SPORTS_FILTER_MY_TEAMS,
-                    onClick = { onFilterSelected(LIVE_TV_SPORTS_FILTER_MY_TEAMS) },
-                    count = followedCount,
-                )
-            }
-            if (hasLive) {
-                LiveTvPanelFilterChip(
-                    label = liveLabel,
-                    selected = selectedFilter == LIVE_TV_SPORTS_FILTER_LIVE,
-                    onClick = { onFilterSelected(LIVE_TV_SPORTS_FILTER_LIVE) },
-                    count = counts[LIVE_TV_SPORTS_FILTER_LIVE],
-                )
-            }
-            leagues.forEach { league ->
-                LiveTvPanelFilterChip(
-                    label = league.label,
-                    selected = selectedFilter == league.id,
-                    onClick = { onFilterSelected(league.id) },
-                    count = counts[league.id],
-                )
-            }
-        }
-    }
-}
-
 internal const val LIVE_TV_SPORTS_FILTER_ALL = "all"
 internal const val LIVE_TV_SPORTS_FILTER_LIVE = "live"
 internal const val LIVE_TV_SPORTS_FILTER_MY_TEAMS = "my-teams"
@@ -874,6 +814,8 @@ internal fun LazyListScope.liveTvSportsList(
     nowMillis: Long,
     followedTeamKeys: Set<String> = emptySet(),
     reminderEventKeys: Set<String> = emptySet(),
+    hideScores: Boolean = false,
+    onEventClick: (LiveTvSportsEvent) -> Unit = {},
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit = {},
@@ -887,6 +829,8 @@ internal fun LazyListScope.liveTvSportsList(
             nowMillis = nowMillis,
             followedTeamKeys = followedTeamKeys,
             hasReminder = liveTvSportsEventKey(event) in reminderEventKeys,
+            hideScores = hideScores,
+            onEventClick = onEventClick,
             onChannelClick = onChannelClick,
             onAddonEventClick = onAddonEventClick,
             onToggleFollowTeam = onToggleFollowTeam,
@@ -899,13 +843,15 @@ internal fun liveTvSportsEventKey(event: LiveTvSportsEvent): String =
     "${event.league.id}:${event.id}"
 
 @Composable
-private fun LiveTvSportsEventCard(
+internal fun LiveTvSportsEventCard(
     event: LiveTvSportsEvent,
     channels: List<LiveTvSportsChannelMatch>,
     addonEvents: List<LiveTvSportsAddonEvent>,
     nowMillis: Long,
     followedTeamKeys: Set<String>,
     hasReminder: Boolean,
+    hideScores: Boolean = false,
+    onEventClick: (LiveTvSportsEvent) -> Unit = {},
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
     onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
@@ -914,11 +860,9 @@ private fun LiveTvSportsEventCard(
     val tokens = MaterialTheme.nuvio
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        onClick = {
-            channels.firstOrNull()?.channel?.let(onChannelClick)
-                ?: addonEvents.firstOrNull()?.let(onAddonEventClick)
-        },
-        enabled = channels.isNotEmpty() || addonEvents.isNotEmpty(),
+        // Tocar abre a folha do jogo (Watch agrupado, seguir,
+        // lembrete); assistir direto pelos chips continua valendo.
+        onClick = { onEventClick(event) },
         color = tokens.colors.surface,
         shape = tokens.shapes.compactCard,
     ) {
@@ -964,8 +908,8 @@ private fun LiveTvSportsEventCard(
                 event.competitors.forEach { competitor ->
                     LiveTvSportsCompetitorRow(
                         competitor = competitor,
-                        showScore = event.state != LiveTvSportsState.Upcoming,
-                        dimmed = event.state == LiveTvSportsState.Finished &&
+                        showScore = !hideScores && event.state != LiveTvSportsState.Upcoming,
+                        dimmed = !hideScores && event.state == LiveTvSportsState.Finished &&
                             event.competitors.any { it.isWinner } && !competitor.isWinner,
                         isFollowed = liveTvSportsTeamKey(competitor) in followedTeamKeys,
                         onToggleFollow = { onToggleFollowTeam(competitor) },
@@ -1056,7 +1000,7 @@ private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
     }
 }
 
-private fun formatSportsStart(startMillis: Long, nowMillis: Long): String {
+internal fun formatSportsStart(startMillis: Long, nowMillis: Long): String {
     val zone = TimeZone.currentSystemDefault()
     val start = Instant.fromEpochMilliseconds(startMillis).toLocalDateTime(zone)
     val today = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(zone).date
@@ -1069,12 +1013,12 @@ private fun formatSportsStart(startMillis: Long, nowMillis: Long): String {
 }
 
 @Composable
-private fun LiveTvSportsCompetitorRow(
+internal fun LiveTvSportsCompetitorRow(
     competitor: LiveTvSportsCompetitor,
     showScore: Boolean,
     dimmed: Boolean,
     isFollowed: Boolean = false,
-    onToggleFollow: () -> Unit = {},
+    onToggleFollow: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val textColor = if (dimmed) tokens.colors.textMuted else tokens.colors.textPrimary
@@ -1119,7 +1063,7 @@ private fun LiveTvSportsCompetitorRow(
                 fontWeight = FontWeight.Bold,
             )
         }
-        IconButton(onClick = onToggleFollow, modifier = Modifier.size(32.dp)) {
+        if (onToggleFollow != null) IconButton(onClick = onToggleFollow, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = if (isFollowed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                 contentDescription = stringResource(

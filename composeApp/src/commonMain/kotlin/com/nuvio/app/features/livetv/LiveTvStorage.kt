@@ -36,6 +36,10 @@ internal expect object LiveTvStorage {
     fun saveProgramRemindersBlob(blob: String)
     fun loadSportsFollowedTeamsBlob(): String?
     fun saveSportsFollowedTeamsBlob(blob: String)
+    // Preferencias do SportsHub (liga favorita/recolhida, esconder
+    // placar), do perfil; nao copia na copia de configuracao.
+    fun loadSportsHubPrefsBlob(): String?
+    fun saveSportsHubPrefsBlob(blob: String)
     fun loadVodSourcesBlob(): String?
     fun saveVodSourcesBlob(blob: String)
     // Organizador de canais, som por canal e regras de gravacao:

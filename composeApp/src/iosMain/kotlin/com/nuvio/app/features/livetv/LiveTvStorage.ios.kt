@@ -22,6 +22,7 @@ actual object LiveTvStorage {
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val programRemindersBlobKey = "program_reminders_blob"
     private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
+    private const val sportsHubPrefsBlobKey = "sports_hub_prefs_blob"
     private const val vodSourcesBlobKey = "vod_sources_blob"
     private const val channelOrganizerBlobKey = "channel_organizer_blob"
     private const val channelSoundBlobKey = "channel_sound_blob"
@@ -185,6 +186,13 @@ actual object LiveTvStorage {
 
     actual fun saveSportsFollowedTeamsBlob(blob: String) {
         NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(sportsFollowedTeamsBlobKey))
+    }
+
+    actual fun loadSportsHubPrefsBlob(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(sportsHubPrefsBlobKey))
+
+    actual fun saveSportsHubPrefsBlob(blob: String) {
+        NSUserDefaults.standardUserDefaults.setObject(blob, forKey = ProfileScopedKey.of(sportsHubPrefsBlobKey))
     }
 
     actual fun loadEpgOverridesBlob(): String? =

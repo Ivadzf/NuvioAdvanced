@@ -23,6 +23,7 @@ actual object LiveTvStorage {
     private const val groupDuplicatesEnabledKey = "group_duplicates_enabled"
     private const val programRemindersBlobKey = "program_reminders_blob"
     private const val sportsFollowedTeamsBlobKey = "sports_followed_teams_blob"
+    private const val sportsHubPrefsBlobKey = "sports_hub_prefs_blob"
     private const val vodSourcesBlobKey = "vod_sources_blob"
     private const val channelOrganizerBlobKey = "channel_organizer_blob"
     private const val channelSoundBlobKey = "channel_sound_blob"
@@ -210,6 +211,16 @@ actual object LiveTvStorage {
         preferences
             ?.edit()
             ?.putString(ProfileScopedKey.of(sportsFollowedTeamsBlobKey), blob)
+            ?.apply()
+    }
+
+    actual fun loadSportsHubPrefsBlob(): String? =
+        preferences?.getString(ProfileScopedKey.of(sportsHubPrefsBlobKey), null)
+
+    actual fun saveSportsHubPrefsBlob(blob: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(sportsHubPrefsBlobKey), blob)
             ?.apply()
     }
 

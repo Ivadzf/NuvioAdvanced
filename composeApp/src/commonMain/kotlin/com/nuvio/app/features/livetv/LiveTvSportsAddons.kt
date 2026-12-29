@@ -371,7 +371,7 @@ internal fun matchSportsAddonEvents(
             val (teamA, teamB) = candidate.teams
             (first.matches(teamA) && second.matches(teamB)) || (first.matches(teamB) && second.matches(teamA))
         }
-        .distinctBy { it.addonName }
+        .distinctBy { "${it.addonName}|${it.type}|${it.id}" }
 }
 
 /**

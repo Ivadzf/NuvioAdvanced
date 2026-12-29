@@ -262,7 +262,15 @@
 // serveUsenetNzb casa o retorno nullable do expect e o candidato do
 // pulo filler/resumo declara MetaVideo nao-nulo (smart cast nao
 // atravessava o withTimeoutOrNull). MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10127
+// 10128: lote SportsHub (2026-12-29, go do Davi antes dos grupos):
+// hub de esportes sem playlist (aba TV sempre visivel), faixa de
+// dias -3..+7, chips Todos/Meus times/Da pra assistir/Ao vivo N/
+// por esporte, Live now so em hoje, ligas recolhiveis favoritas
+// (BR no topo), anti-spoiler na lista/carrossel/folha, seletor de
+// times esporte->liga->busca e folha do jogo com Watch agrupado
+// por canal/addon. Adaptado do modelo do Enhanced, sem cherry-pick.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10128
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
