@@ -49,6 +49,8 @@ data class LiveTvSportsAddonCatalog(
 
 data class LiveTvSportsAddonEvent(
     val addonName: String,
+    /** Manifest do addon que listou o jogo (10134: buscar as streams dele no painel). */
+    val manifestUrl: String = "",
     val type: String,
     val id: String,
     val name: String,
@@ -275,6 +277,7 @@ internal fun parseSportsAddonCatalog(payload: String, catalog: LiveTvSportsAddon
         if (teams.size < 2) return@mapNotNull null
         LiveTvSportsAddonEvent(
             addonName = catalog.addonName,
+            manifestUrl = catalog.manifestUrl,
             type = item.text("type") ?: catalog.type,
             id = id,
             name = name.replace(leadingNoise, "").trim().ifBlank { name },
@@ -393,6 +396,9 @@ internal fun encodeLiveTvSportsAddonSnapshot(
                 JsonObject(
                     buildMap {
                         put("addonName", JsonPrimitive(event.addonName))
+                        if (event.manifestUrl.isNotBlank()) {
+                            put("manifestUrl", JsonPrimitive(event.manifestUrl))
+                        }
                         put("type", JsonPrimitive(event.type))
                         put("id", JsonPrimitive(event.id))
                         put("name", JsonPrimitive(event.name))
@@ -416,6 +422,7 @@ internal fun decodeLiveTvSportsAddonSnapshot(
             val item = element as? JsonObject ?: return@mapNotNull null
             LiveTvSportsAddonEvent(
                 addonName = item.text("addonName").orEmpty(),
+                manifestUrl = item.text("manifestUrl").orEmpty(),
                 type = item.text("type") ?: return@mapNotNull null,
                 id = item.text("id") ?: return@mapNotNull null,
                 name = item.text("name").orEmpty(),

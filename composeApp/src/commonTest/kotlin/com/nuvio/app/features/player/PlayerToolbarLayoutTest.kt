@@ -7,6 +7,27 @@ import kotlin.test.assertTrue
 
 class PlayerToolbarLayoutTest {
     @Test
+    fun liveChannelsAndMatchDetailsButtonsJoinSavedLayouts() {
+        // Layout salvo antes do 10134 ganha os botoes novos na barra;
+        // esconder um deles persiste no round-trip.
+        val saved = PlayerToolbarLayout.decode("speed:h,subtitles:v,audio:o;v2;align=center")
+        assertTrue(PlayerToolbarButton.LIVE_CHANNELS in saved.visibleButtons)
+        assertTrue(PlayerToolbarButton.MATCH_DETAILS in saved.visibleButtons)
+        assertTrue(PlayerToolbarButton.SPEED in saved.hiddenButtons)
+        assertTrue(PlayerToolbarButton.AUDIO in saved.overflowButtons)
+        assertEquals(PlayerControlBarAlignment.CENTER, saved.alignment)
+
+        val hidden = saved.withPlacement(
+            PlayerToolbarButton.MATCH_DETAILS,
+            PlayerToolbarPlacement.HIDDEN,
+        )
+        assertTrue(
+            PlayerToolbarButton.MATCH_DETAILS in
+                PlayerToolbarLayout.decode(hidden.encode()).hiddenButtons,
+        )
+    }
+
+    @Test
     fun toolbarLayoutRoundTripsThreeStatePlacementAlignmentAndOrder() {
         assertTrue(PlayerToolbarLayout.Default.showOverflowArrow)
         assertTrue(PlayerToolbarButton.EPISODES in PlayerToolbarLayout.Default.overflowButtons)

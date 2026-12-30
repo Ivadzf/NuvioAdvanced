@@ -912,7 +912,7 @@ internal fun LiveTvSportsGameSheet(
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun LiveTvSportsSpoilerNotice() {
+internal fun LiveTvSportsSpoilerNotice() {
     Text(
         text = stringResource(Res.string.live_tv_sports_spoiler_hidden),
         style = MaterialTheme.typography.bodyMedium,
@@ -921,7 +921,7 @@ private fun LiveTvSportsSpoilerNotice() {
 }
 
 @Composable
-private fun LiveTvSportsDetailsBody(
+internal fun LiveTvSportsDetailsBody(
     result: LiveTvSportsDetailsResult?,
     onRetry: () -> Unit,
     content: @Composable (LiveTvSportsGameDetails) -> Unit,
@@ -989,7 +989,7 @@ private fun liveTvSportsStatLabel(stat: LiveTvSportsTeamStat): String = when (st
 }
 
 @Composable
-private fun LiveTvSportsStatsSections(
+internal fun LiveTvSportsStatsSections(
     event: LiveTvSportsEvent,
     details: LiveTvSportsGameDetails,
 ) {
@@ -1248,7 +1248,7 @@ private fun LiveTvSportsStatsSections(
 }
 
 @Composable
-private fun LiveTvSportsStandingsTable(
+internal fun LiveTvSportsStandingsTable(
     event: LiveTvSportsEvent,
     groups: List<LiveTvSportsStandingGroup>,
 ) {

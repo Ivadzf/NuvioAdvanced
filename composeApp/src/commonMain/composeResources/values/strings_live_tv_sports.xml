@@ -70,4 +70,13 @@
     <string name="live_tv_sports_sport_golf">Golf</string>
     <string name="live_tv_sports_sport_racing">Racing</string>
     <string name="live_tv_sports_sport_cricket">Cricket</string>
+    <string name="player_match_details">Match details</string>
+    <string name="player_sports_reconnecting">Stream stopped. Reconnecting…</string>
+    <string name="player_sports_switching_source">Stream stopped. Switching to %1$s</string>
+    <string name="live_tv_sports_highlights">Highlights</string>
+    <string name="live_tv_sports_video_full">Full replay</string>
+    <string name="live_tv_sports_video_condensed">Condensed game</string>
+    <string name="live_tv_sports_video_recap">Recap</string>
+    <string name="live_tv_sports_video_clip">Clip</string>
+    <string name="live_tv_sports_replay_failed">Could not open this replay.</string>
 </resources>

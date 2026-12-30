@@ -55,7 +55,14 @@ internal fun PlayerScreenRuntime.playReplacementSource(
     saveDirectStreamForReuse(stream, url, videoId, activeSeasonNumber, activeEpisodeNumber)
     if (activeSourceUrl == autoSelectedSourceUrl) autoSelectedSourceUrl = url
     // Mantem a posicao: a do snapshot quando ja tocou, senao a retomada pendente.
-    val positionMs = maxOf(playbackSnapshot.positionMs, if (initialLoadCompleted) 0L else activeInitialPositionMs)
+    // SportsHub 10134: ao vivo/highlights recomeca do zero, replay mantem.
+    val sportsPositionMs = sourceSwitchPositionMs(stream)
+    val positionMs = if (sportsSession != null) {
+        sportsPositionMs ?: 0L
+    } else {
+        maxOf(playbackSnapshot.positionMs, if (initialLoadCompleted) 0L else activeInitialPositionMs)
+    }
+    activeSportsChannelId = null
     if (positionMs > 0L) {
         activeInitialPositionMs = positionMs
         activeInitialProgressFraction = null
@@ -105,6 +112,8 @@ internal fun PlayerScreenRuntime.playReplacementSource(
 internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?) {
     if (tryLiveChannelFailoverAfterError(message)) return
     if (tryNextUsenetReleaseAfterError(message)) return
+    // SportsHub 10134: fonte do jogo troca pra outra casada (canal/addon).
+    if (trySportsFallbackAfterError(message)) return
     if (tryFallbackToNextSourceAfterError(message)) return
     errorMessage = message
     controlsVisible = !playerControlsLocked

@@ -809,6 +809,19 @@ fun LiveTvScreen(
             ),
         )
     }
+    // SportsHub 10134: tocar canal/evento casado registra a sessao do
+    // jogo sob o id que o player conhece -- e ela que alimenta painel
+    // trocar fonte, troca automatica e detalhes da partida no player.
+    val rememberSportsSession: (LiveTvSportsEvent, String) -> Unit = { event, playbackId ->
+        LiveTvSportsSessions.remember(
+            playbackId,
+            LiveTvSportsSession(
+                event = event,
+                items = sportsAddonMatches[liveTvSportsEventKey(event)].orEmpty(),
+                matches = sportsMatches[liveTvSportsEventKey(event)].orEmpty(),
+            ),
+        )
+    }
     val sportsCanWatchKeys = remember(sportsState.events, sportsMatches, sportsAddonMatches) {
         liveTvSportsCanWatchKeys(sportsState.events, sportsMatches, sportsAddonMatches)
     }
@@ -1464,8 +1477,14 @@ fun LiveTvScreen(
                                     onEventClick = { event ->
                                         sportsGameSheetKey = liveTvSportsEventKey(event)
                                     },
-                                    onChannelClick = playFromAllChannels,
-                                    onAddonEventClick = openSportsAddonEvent,
+                                    onChannelClick = { event, channel ->
+                                        rememberSportsSession(event, channel.id)
+                                        playFromAllChannels(channel)
+                                    },
+                                    onAddonEventClick = { event, addonEvent ->
+                                        rememberSportsSession(event, addonEvent.id)
+                                        openSportsAddonEvent(addonEvent)
+                                    },
                                     onToggleFollowTeam = toggleFollowTeam,
                                     onToggleReminder = toggleGameReminder,
                                 )
@@ -1808,10 +1827,12 @@ fun LiveTvScreen(
                 hasReminder = liveTvSportsEventKey(sportsSheetEvent) in reminderEventKeys,
                 onDismiss = { sportsGameSheetKey = null },
                 onChannelClick = { channel ->
+                    rememberSportsSession(sportsSheetEvent, channel.id)
                     sportsGameSheetKey = null
                     playFromAllChannels(channel)
                 },
                 onAddonEventClick = { addonEvent ->
+                    rememberSportsSession(sportsSheetEvent, addonEvent.id)
                     sportsGameSheetKey = null
                     openSportsAddonEvent(addonEvent)
                 },

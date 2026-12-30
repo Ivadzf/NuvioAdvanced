@@ -275,6 +275,14 @@ internal class PlayerScreenRuntime(
     var showChaptersPanel by mutableStateOf(false)
     var showDiscTitlesPanel by mutableStateOf(false)
     var showLiveChannelsPanel by mutableStateOf(false)
+    var showMatchPanel by mutableStateOf(false)
+    // SportsHub 10134: canal casado tocando agora (null = fonte de
+    // addon/video ou canal fora do jogo) e a troca automatica de fonte.
+    var activeSportsChannelId by mutableStateOf<String?>(null)
+    val sportsFallbackTriedKeys = mutableSetOf<String>()
+    val sportsFallbackRenewedKeys = mutableSetOf<String>()
+    var sportsFallbackAttempts = 0
+    var sportsFallbackJob: Job? = null
     /** The file's chapters, sorted; empty when it has fewer than two. */
     var chapters by mutableStateOf<List<PlayerChapter>>(emptyList())
     /** The source whose chapters [chapters] holds, so a rebuffer does not read them again. */
@@ -417,7 +425,7 @@ internal class PlayerScreenRuntime(
         get() = showAudioModal || showSubtitleModal || showVideoSettingsModal || showVideoColorPanel || showToolbarCustomizer ||
             showStreamInfo || showPartyPanel || showSourcesPanel || showEpisodesPanel || showSubmitIntroModal ||
             // Fork panels
-            showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showSleepTimerPanel ||
+            showChaptersPanel || showQualityPanel || showSpeedPanel || showLiveChannelsPanel || showMatchPanel || showSleepTimerPanel ||
             showClipDownloadPanel || showLiveRecordingPanel ||
             showDiscTitlesPanel || showStreamInfoModal || showUserRatingSheet
     var partyBehind by mutableStateOf(false)
@@ -513,6 +521,7 @@ internal class PlayerScreenRuntime(
             showEpisodesPanel ||
             showChaptersPanel ||
             showDiscTitlesPanel ||
+            showMatchPanel ||
             showLiveChannelsPanel ||
             showSleepTimerPanel ||
             showClipDownloadPanel ||

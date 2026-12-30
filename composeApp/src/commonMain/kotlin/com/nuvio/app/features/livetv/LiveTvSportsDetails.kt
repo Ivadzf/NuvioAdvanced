@@ -91,6 +91,8 @@ internal data class LiveTvSportsGameDetails(
     val lineups: List<LiveTvSportsLineup> = emptyList(),
     val lastFive: List<LiveTvSportsLastFive> = emptyList(),
     val standings: List<LiveTvSportsStandingGroup> = emptyList(),
+    /** Videos que a ESPN declara no summary (highlights/replay, 10134). */
+    val videos: List<LiveTvSportsVideo> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = venue == null && stats.isEmpty() && moments.isEmpty() &&
@@ -358,6 +360,7 @@ internal fun parseLiveTvSportsDetails(
         lineups = lineups,
         lastFive = lastFive,
         standings = parseLiveTvSportsStandings(standingsRoot, summary),
+        videos = parseEspnSportsVideos(summary),
     )
 }
 

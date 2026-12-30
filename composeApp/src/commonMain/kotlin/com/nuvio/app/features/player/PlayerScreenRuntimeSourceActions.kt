@@ -301,7 +301,9 @@ internal fun PlayerScreenRuntime.switchToP2pSourceStream(stream: StreamItem) {
         return
     }
     val leavingPlaceholder = isShortPlaceholderDuration(playbackSnapshot.durationMs)
-    val reachedPositionMs = reachedPositionMs()
+    // SportsHub: ao vivo/highlights comeca do zero; replay mantem.
+    val reachedPositionMs = sourceSwitchPositionMs(stream)
+    activeSportsChannelId = null
     flushWatchProgress()
     stopActiveP2pStream()
     // A newer engine session has already replaced it; otherwise the source it played is left.
@@ -461,7 +463,7 @@ internal fun PlayerScreenRuntime.zapToPreviousLiveChannel() {
     switchToLiveChannel(target)
 }
 
-private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChannel) {
+internal fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChannel) {
     LiveTvRepository.markChannelWatched(channel)
 
     if (channel.streamUrl == activeSourceUrl) {
@@ -470,7 +472,9 @@ private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChann
         activeStreamSubtitle = channel.group
         activeLogo = channel.logoUrl
         activeVideoId = channel.id
+        activeSportsChannelId = channel.id.takeIf { sportsSession?.channel(it) != null }
         showLiveChannelsPanel = false
+        showSourcesPanel = false
         controlsVisible = true
         return
     }
@@ -488,6 +492,15 @@ private fun PlayerScreenRuntime.switchToPreparedLiveChannel(channel: LiveTvChann
     activeStreamSubtitle = channel.group
     activeProviderName = "Live TV"
     activeProviderAddonId = null
+    // SportsHub 10134: canal casado do jogo; zap pra fora limpa no
+    // switchToLiveChannel quando o canal nao e da sessao.
+    activeSportsChannelId = channel.id.takeIf { sportsSession?.channel(it) != null }
+    activeStream = null
+    activeSourceIdentityKey = null
+    activeSourceFilename = null
+    externalSubtitles = emptyList()
+    currentStreamFilename = null
+    currentStreamInfoHash = null
     activeLogo = channel.logoUrl
     currentStreamBingeGroup = null
     activeSeasonNumber = null
@@ -525,6 +538,14 @@ internal fun PlayerScreenRuntime.switchToSource(
     stream: StreamItem,
     saveForReuse: Boolean = true,
 ) {
+    // SportsHub 10134: canal casado do painel toca como canal ao vivo
+    // (prepara a lista/header), nao como VOD na posicao atual.
+    sportsSession?.channel(stream)?.let { channel ->
+        resetSportsFallback()
+        switchToLiveChannel(channel)
+        return
+    }
+    if (renewSportsLinkForPlayer(stream) { switchToSource(it, saveForReuse = false) }) return
     // An engine link ends with its session, so it is never kept for reuse.
     val shownSources = PlayerStreamsRepository.sourceState.value.allStreams
     if (prepareUsenetForPlayer(stream, activeSeasonNumber, activeEpisodeNumber, shownSources, allowPasswordPrompt = true) { switchToSource(it, saveForReuse = false) }) return
@@ -569,7 +590,9 @@ internal fun PlayerScreenRuntime.switchToSource(
         return
     }
     val leavingPlaceholder = isShortPlaceholderDuration(playbackSnapshot.durationMs)
-    val reachedPositionMs = reachedPositionMs()
+    // SportsHub: ao vivo/highlights comeca do zero; replay mantem.
+    val reachedPositionMs = sourceSwitchPositionMs(stream)
+    activeSportsChannelId = null
     // Escolha manual vence um fallback em andamento e ganha tentativas
     // novas; as fontes ja tentadas na sessao continuam fora (sem loop).
     sourceFallbackJob?.cancel()
@@ -905,7 +928,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
 }
 
 internal fun PlayerScreenRuntime.openSourcesPanel() {
-    val vid = activeVideoId ?: return
+    val vid = sourcesVideoId ?: return
     InAppLogger.info(
         "Player/Source",
         "open sources panel videoId=$vid type=${contentType ?: parentMetaType} s=${activeSeasonNumber ?: -1} e=${activeEpisodeNumber ?: -1}",
@@ -921,6 +944,7 @@ internal fun PlayerScreenRuntime.openSourcesPanel() {
     showEpisodesPanel = false
     showLiveChannelsPanel = false
     showChaptersPanel = false
+    showMatchPanel = false
     controlsVisible = false
 }
 
@@ -942,6 +966,7 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
     showSourcesPanel = false
     showLiveChannelsPanel = false
     showChaptersPanel = false
+    showMatchPanel = false
     controlsVisible = false
 }
 
@@ -1020,7 +1045,7 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
     season: Int?,
     episode: Int?,
 ) {
-    if (stream.serverTarget != null || UsenetPlayback.isEngineUrl(url)) return
+    if (stream.serverTarget != null || UsenetPlayback.isEngineUrl(url) || sportsSession != null) return
     val cacheKey = StreamLinkCacheRepository.contentKey(
         type = contentType ?: parentMetaType,
         videoId = videoId,

@@ -887,8 +887,8 @@ internal fun LazyListScope.liveTvSportsList(
     reminderEventKeys: Set<String> = emptySet(),
     hideScores: Boolean = false,
     onEventClick: (LiveTvSportsEvent) -> Unit = {},
-    onChannelClick: (LiveTvChannel) -> Unit,
-    onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
+    onChannelClick: (LiveTvSportsEvent, LiveTvChannel) -> Unit,
+    onAddonEventClick: (LiveTvSportsEvent, LiveTvSportsAddonEvent) -> Unit,
     onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit = {},
     onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit = { _, _ -> },
 ) {
@@ -923,8 +923,8 @@ internal fun LiveTvSportsEventCard(
     hasReminder: Boolean,
     hideScores: Boolean = false,
     onEventClick: (LiveTvSportsEvent) -> Unit = {},
-    onChannelClick: (LiveTvChannel) -> Unit,
-    onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
+    onChannelClick: (LiveTvSportsEvent, LiveTvChannel) -> Unit,
+    onAddonEventClick: (LiveTvSportsEvent, LiveTvSportsAddonEvent) -> Unit,
     onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
     onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit,
 ) {
@@ -1015,10 +1015,10 @@ internal fun LiveTvSportsEventCard(
                     horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8),
                 ) {
                     addonEvents.forEach { addonEvent ->
-                        LiveTvSportsAddonChip(addonEvent = addonEvent, onClick = { onAddonEventClick(addonEvent) })
+                        LiveTvSportsAddonChip(addonEvent = addonEvent, onClick = { onAddonEventClick(event, addonEvent) })
                     }
                     channels.forEach { match ->
-                        LiveTvSportsChannelChip(match = match, onClick = { onChannelClick(match.channel) })
+                        LiveTvSportsChannelChip(match = match, onClick = { onChannelClick(event, match.channel) })
                     }
                 }
             } else if (event.state != LiveTvSportsState.Finished) {

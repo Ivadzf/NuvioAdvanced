@@ -79,4 +79,13 @@
     <string name="live_tv_sports_sport_golf">Golfe</string>
     <string name="live_tv_sports_sport_racing">Automobilismo</string>
     <string name="live_tv_sports_sport_cricket">Críquete</string>
+    <string name="player_match_details">Detalhes do jogo</string>
+    <string name="player_sports_reconnecting">A transmissão parou. A reconectar…</string>
+    <string name="player_sports_switching_source">A transmissão parou. A mudar para %1$s</string>
+    <string name="live_tv_sports_highlights">Melhores momentos</string>
+    <string name="live_tv_sports_video_full">Jogo completo</string>
+    <string name="live_tv_sports_video_condensed">Jogo condensado</string>
+    <string name="live_tv_sports_video_recap">Resumo</string>
+    <string name="live_tv_sports_video_clip">Vídeo</string>
+    <string name="live_tv_sports_replay_failed">Não foi possível abrir esta reprise.</string>
 </resources>

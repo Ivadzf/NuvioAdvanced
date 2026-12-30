@@ -169,6 +169,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         showEpisodesPanel = false
         showChaptersPanel = false
         showDiscTitlesPanel = false
+        showMatchPanel = false
         chapters = emptyList()
         chaptersLoadedForSourceUrl = null
         clearChapterSkipState()
@@ -221,10 +222,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 activeSourceUrl == startupClockUrl &&
                 (switchNow || elapsedMs >= limitMs)
             if (stillHung) {
-                val started = tryFallbackToNextSourceAfterError(
-                    getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
-                    startupTimeout = true,
+                val timeoutMessage = getString(
+                    Res.string.player_error_source_startup_timeout,
+                    startupTimeoutSeconds,
                 )
+                val started = tryFallbackToNextSourceAfterError(
+                    timeoutMessage,
+                    startupTimeout = true,
+                ) || trySportsFallbackAfterError(timeoutMessage)
                 if (!started && errorMessage == null && !initialLoadCompleted) {
                     // Sem tentativa restante: tela de erro em vez de pendurar pra sempre.
                     errorMessage = getString(
@@ -586,6 +591,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         initialSeekApplied = true
     }
 
+    BindSportsFallbackEffects(isLoading = playbackSnapshot.isLoading)
     BindPlayerUiVisibilityEffects()
     BindPlayerMetadataAndSkipEffects()
     BindPartyEffects()
@@ -1308,6 +1314,7 @@ private fun firstNonBlankUrl(vararg values: String?): String? =
     values.firstOrNull { !it.isNullOrBlank() }?.trim()
 
 internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
+    if (sportsSession != null) return
     val currentVideoId = activeVideoId ?: return
     val cacheKey = StreamLinkCacheRepository.contentKey(
         type = contentType ?: parentMetaType,

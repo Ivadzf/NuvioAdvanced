@@ -230,7 +230,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             activeSourceAudioUrl == null &&
             cachedQualityState == null &&
             activeSourceUrl.contains(".m3u8", ignoreCase = true)
-        val waitForQuality = shouldInspectHls && !isLiveTvPlayback
+        val waitForQuality = shouldInspectHls && !isLiveSource
         activePlaybackSourceUrl = when {
             waitForQuality -> null
             cachedQualityState != null -> resolvedQualityPlaybackUrl
@@ -463,7 +463,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     playbackEngine = playbackEngineOverride ?: resolvedAutoEngine,
                     animeContent = animeContentState.value,
                     discPlaybackEnabled = !isLiveTvPlayback && !parentMetaType.equals("live", ignoreCase = true),
-                    liveStream = isLiveTvPlayback,
+                    liveStream = isLiveSource,
                     knownDurationMs = knownDurationMs.takeIf { activeSourceUrl == sourceUrl },
                     controlsVisible = playerSettingsUiState.liftSubtitlesWithControls &&
                         controlsVisible && !playerControlsLocked && !isInPip && fold == null,
@@ -500,7 +500,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             }
                         }
                         if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
-                        if (snapshot.isEnded) {
+                        if (snapshot.isEnded && !trySportsFallbackAfterEnd()) {
                             shouldPlay = false
                             controlsVisible = !playerControlsLocked
                         }
@@ -548,6 +548,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             classifySourceFallbackError(message, activeStream) ==
                             SourceFallbackErrorKind.DEVICE_CODEC
                         if (deviceCodecError && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
+                            return@PlatformPlayerSurface
+                        }
+                        // SportsHub 10134: fonte do jogo troca pra outra casada.
+                        if (message != null && trySportsFallbackAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
                         if (message != null && tryFallbackToNextSourceAfterError(message)) {
@@ -1091,7 +1095,10 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 showVideoColorPanel = true
                 controlsVisible = true
             },
-            onSourcesClick = if (!isLiveTvPlayback && activeVideoId != null) {
+            onSourcesClick = if (
+                (!isLiveTvPlayback || sportsSession?.hasSources == true) &&
+                sourcesVideoId != null
+            ) {
                 {
                     openSourcesPanel()
                 }
@@ -1117,9 +1124,15 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                     openDiscTitlesPanel()
                 }
             } else null,
-            onLiveChannelsClick = if (isLiveTvPlayback) {
+            onLiveChannelsClick = if (isLiveSource) {
                 {
                     showLiveChannelsPanel = true
+                    showMatchPanel = false
+                }
+            } else null,
+            onMatchDetailsClick = if (sportsSession != null) {
+                {
+                    openMatchPanel()
                 }
             } else null,
             qualityLabel = playerQualityControlLabel(),
@@ -1496,6 +1509,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             controlsVisible = true
         },
     )
+    sportsSession?.let { session ->
+        PlayerMatchPanel(
+            visible = showMatchPanel,
+            session = session,
+            onDismiss = {
+                showMatchPanel = false
+                controlsVisible = true
+            },
+        )
+    }
     PlayerScreenModalHosts(
         pendingP2pSwitch = pendingP2pSwitch,
         onPendingP2pSwitchChanged = { pendingP2pSwitch = it },
@@ -1642,13 +1665,16 @@ private fun PlayerScreenRuntime.RenderPlayerModals() {
             controlsVisible = true
         },
         onSourceFilterSelected = PlayerStreamsRepository::selectSourceFilter,
-        onSourceStreamSelected = { stream -> switchToSource(stream) },
+        onSourceStreamSelected = { stream ->
+            resetSportsFallback()
+            switchToSource(stream)
+        },
         audioSourceUrl = activeSourceAudioUrl,
         audioSourceLabel = activeAudioStreamLabel,
         onAudioStreamSelected = { stream -> useStreamAsAudio(stream) },
         onClearAudioSource = { clearExternalAudioSource() },
         onReloadSources = {
-            val vid = activeVideoId
+            val vid = sourcesVideoId
             if (vid != null) {
                 PlayerStreamsRepository.loadSources(
                     type = contentType ?: parentMetaType,

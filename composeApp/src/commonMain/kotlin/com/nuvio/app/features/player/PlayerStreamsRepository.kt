@@ -13,6 +13,10 @@ import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DebridStreamPresentation
 import com.nuvio.app.features.debrid.DirectDebridStreamPreparer
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.livetv.LiveTvSportsSession
+import com.nuvio.app.features.livetv.LiveTvSportsSessions
+import com.nuvio.app.features.livetv.LiveTvSportsVideoKind
+import com.nuvio.app.features.livetv.liveTvSportsEventKey
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.plugins.PluginsUiState
@@ -50,6 +54,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.live_tv_section_channels
+import nuvio.composeapp.generated.resources.live_tv_sports_highlights
+import nuvio.composeapp.generated.resources.live_tv_sports_video_clip
+import nuvio.composeapp.generated.resources.live_tv_sports_video_condensed
+import nuvio.composeapp.generated.resources.live_tv_sports_video_full
+import nuvio.composeapp.generated.resources.live_tv_sports_video_recap
+import org.jetbrains.compose.resources.getString
 
 /**
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
@@ -96,6 +108,15 @@ object PlayerStreamsRepository {
         forceRefresh: Boolean = false,
         parentMetaId: String? = null,
     ) {
+        // SportsHub 10134: jogando um jogo casado, o painel lista as
+        // fontes da sessao (todos os eventos casados + canais +
+        // highlights/replay), nao so as streams deste meta.
+        val sportsSession = LiveTvSportsSessions.find(parentMetaId)
+            ?: LiveTvSportsSessions.find(videoId)
+        if (sportsSession != null) {
+            loadSportsSources(sportsSession, forceRefresh)
+            return
+        }
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -111,6 +132,50 @@ object PlayerStreamsRepository {
             badgesHolder = { sourceBadges },
             setBadges = { sourceBadges = it },
         )
+    }
+
+    private fun loadSportsSources(session: LiveTvSportsSession, forceRefresh: Boolean) {
+        val requestKey = "sports::${liveTvSportsEventKey(session.event)}"
+        if (!forceRefresh && sourceRequestKey == requestKey && sourceJob?.isActive == true) return
+        sourceRequestKey = requestKey
+        sourceJob?.cancel()
+        sourceBadges?.cancel()
+        sourceBadges = null
+        sourceJob = scope.launch(Dispatchers.Main.immediate) {
+            session.load(
+                forceRefresh = forceRefresh,
+                channelsName = getString(Res.string.live_tv_section_channels),
+                videosName = getString(Res.string.live_tv_sports_highlights),
+                kindLabels = mapOf(
+                    LiveTvSportsVideoKind.Full to
+                        getString(Res.string.live_tv_sports_video_full),
+                    LiveTvSportsVideoKind.Condensed to
+                        getString(Res.string.live_tv_sports_video_condensed),
+                    LiveTvSportsVideoKind.Recap to
+                        getString(Res.string.live_tv_sports_video_recap),
+                    LiveTvSportsVideoKind.Highlights to
+                        getString(Res.string.live_tv_sports_highlights),
+                    LiveTvSportsVideoKind.Clip to
+                        getString(Res.string.live_tv_sports_video_clip),
+                ),
+                onChange = { groups, isLoading ->
+                    _sourceState.update { current ->
+                        StreamsUiState(
+                            groups = groups,
+                            activeAddonIds = groups.mapTo(mutableSetOf()) { it.addonId },
+                            selectedFilter = current.selectedFilter?.takeIf { filter ->
+                                groups.any { it.addonId == filter }
+                            },
+                            isAnyLoading = isLoading,
+                            emptyStateReason =
+                                com.nuvio.app.features.streams.StreamsEmptyStateReason
+                                    .NoStreamsFound
+                                    .takeIf { !isLoading && groups.isEmpty() },
+                        )
+                    }
+                },
+            )
+        }
     }
 
     fun loadEpisodeStreams(

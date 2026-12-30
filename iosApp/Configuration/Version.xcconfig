@@ -304,7 +304,19 @@
 // ligava antes do `?:` e o retorno virava Serializable em vez de
 // Pair<String?, String?> (LiveTvSportsDetails.kt:274).
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10133
+// 10134: painel trocar fonte do SportsHub + troca automatica
+// (2026-12-30, go do Davi, commits novos do Enhanced adaptados):
+// sessao do jogo no player alimenta o painel de fontes (streams de
+// todos os eventos de addon casados + canais ao vivo casados +
+// highlights/replay ESPN/YouTube rotulados, so depois do fim --
+// folha continua sem Watch p/ encerrado), troca automatica em falha
+// dura/fim precoce/pendurada (link novo primeiro, depois proxima
+// casada), botao detalhes da partida (estatisticas/tabela da folha,
+// anti-spoiler vale), botao canais ao vivo no layout novo do player
+// e popup iOS pos-rotacao. Cricket de varios dias ja casava (sem
+// janela de tempo no casamento por times), teste puro novo prova.
+// MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10134
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
