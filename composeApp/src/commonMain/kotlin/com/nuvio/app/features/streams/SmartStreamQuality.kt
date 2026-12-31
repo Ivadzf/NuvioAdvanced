@@ -143,6 +143,11 @@ internal object SmartStreamQuality {
     private val instantMarkers = Regex("(\\+]|⚡|${B}(instant|cached)$E)")
     private val notInstantMarkers = Regex("(⬇|⏳|${B}(download|uncached|not cached)$E)")
     private val sizePattern = Regex("(\\d+(?:[.,]\\d+)?)\\s?(tb|gb|gib|mb|mib)$E")
+    // Contadores de seeds/downloads ("⇩ 3.4K", "👤 4K", "14,4K") nao sao
+    // resolucao: sem tirar antes, o "4K" do contador virava UHD4K.
+    private val counters = Regex(
+        "(?<![a-z0-9.,])\d{1,3}[.,]\d{1,2}k$E|(?:⇩|⬇|↓|📥|👤|👥|🌱|⭐)\uFE0F?\s*\d{1,3}k$E",
+    )
     private val separators = Regex("[._\\-\\[\\]()|/,:]+")
 
     private const val CACHE_LIMIT = 3000
@@ -184,7 +189,7 @@ internal object SmartStreamQuality {
             addAll(candidates)
             stream.badges.forEach { add(it.name) }
         }.joinToString(" ").lowercase()
-        val text = raw.replace(separators, " ")
+        val text = searchText(raw)
         val parsed = stream.clientResolve?.stream?.raw?.parsed
         // KE #9: video + separate audio file is dual audio by construction,
         // whatever the card text says. The declared audio language joins
@@ -216,6 +221,11 @@ internal object SmartStreamQuality {
             externalAudioLanguage = externalAudioLanguage,
         )
     }
+
+    internal fun searchText(raw: String): String = raw.replace(counters, " ").replace(separators, " ")
+
+    internal fun resolutionOf(raw: String): SmartResolution? =
+        readResolution(searchText(raw.lowercase()), parsed = null)
 
     private fun readResolution(text: String, parsed: String?): SmartResolution? {
         val p = parsed?.lowercase().orEmpty()

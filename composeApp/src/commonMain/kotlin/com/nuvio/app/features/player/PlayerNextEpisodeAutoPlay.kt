@@ -8,6 +8,7 @@ import com.nuvio.app.features.streams.SmartWaitMode
 import com.nuvio.app.features.streams.autoPlayRulesActive
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import com.nuvio.app.features.streams.formatAutoPlayCapMbps
+import com.nuvio.app.features.streams.smartRuntimeSeconds
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.autoplay_connection_cap_exceeded
 import org.jetbrains.compose.resources.getString
@@ -260,6 +261,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         val connectionRulesActive = effectiveMode != StreamAutoPlayMode.REGEX_MATCH &&
             smartSettings.autoPlayRulesActive(ConnectionSpeedStore.measuredMbps())
         var capNoticeShown = false
+        val smartRuntime = smartRuntimeSeconds(type, parentMetaId, nextVideo.id, nextVideo.season, nextVideo.episode)
 
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
             if (smartSettings.autoPlay || connectionRulesActive) {
@@ -268,7 +270,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     settings = smartSettings,
                     device = currentSmartDeviceProfile(),
                     debridEnabled = debridSettings.canResolvePlayableLinks,
-                    isEpisode = true,
+                    runtimeSeconds = smartRuntime,
                     preferredBingeGroup = currentStreamBingeGroup,
                 )
                 val picked = ranking.ranked.firstOrNull()?.stream
@@ -331,7 +333,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     settings = smartSettings,
                     device = currentSmartDeviceProfile(),
                     debridEnabled = debridSettings.canResolvePlayableLinks,
-                    isEpisode = true,
+                    runtimeSeconds = smartRuntime,
                     preferredBingeGroup = currentStreamBingeGroup,
                 )
                 if (ranking.goodEnough) ranking.ranked.firstOrNull()?.stream else null
@@ -460,7 +462,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                         triedKeys = triedKeys,
                         failedAddonId = failed.addonId,
                         failedInfoHash = failed.p2pInfoHash,
-                        isEpisode = true,
+                        runtimeSeconds = smartRuntime,
                     )
                 },
             )

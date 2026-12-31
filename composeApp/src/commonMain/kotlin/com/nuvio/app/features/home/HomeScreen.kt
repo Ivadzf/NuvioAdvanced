@@ -145,6 +145,12 @@ import kotlin.time.TimeSource
 import com.nuvio.app.features.home.components.continueWatchingHeroViewportReserveHeight
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
+import com.nuvio.app.features.livetv.LiveTvSportsHomeActions
+import com.nuvio.app.features.livetv.LiveTvSportsHomeRowReserveHeight
+import com.nuvio.app.features.livetv.LiveTvSportsHomeRowState
+import com.nuvio.app.features.livetv.LiveTvSportsHomeSection
+import com.nuvio.app.features.livetv.LiveTvSportsHomeSheet
+import com.nuvio.app.features.livetv.rememberLiveTvSportsHomeRow
 import kotlinx.coroutines.CancellationException
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -163,6 +169,7 @@ fun HomeScreen(
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onInitialContentRendered: (() -> Unit)? = null,
     onOpenTmdbSettings: (() -> Unit)? = null,
+    sportsActions: LiveTvSportsHomeActions = LiveTvSportsHomeActions(),
 ) {
     TmdbKeyNoticeHost(onOpenTmdbSettings = onOpenTmdbSettings)
     LaunchedEffect(Unit) {
@@ -457,6 +464,14 @@ fun HomeScreen(
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    // Fileira My teams: nativa (oculta/reordena nas Configuracoes da
+    // Home), fora no modo infantil, so busca com a Home ativa.
+    val myTeamsRow = rememberLiveTvSportsHomeRow(
+        homeListState = homeListState,
+        profileId = activeProfileId,
+        enabled = HomeBuiltinRow.MY_TEAMS !in homeSettingsUiState.hiddenBuiltinRows &&
+            !kidsState.isActive,
+    )
     // Fileiras "Para você": só com chave TMDB pessoal do perfil (sem chave,
     // sem fileira; o aviso de primeira vez já é o TmdbKeyNoticeHost acima).
     // No modo infantil somem, como as coleções.
@@ -1240,6 +1255,7 @@ fun HomeScreen(
         homeSettingsUiState.builtinRowOrder,
         homeSettingsUiState.hiddenBuiltinRows,
         continueWatchingPreferences.isVisible,
+        myTeamsRow.events.isNotEmpty(),
         continueWatchingItems.isNotEmpty(),
         upcomingItems.isNotEmpty(),
         pickedForYou.isNotEmpty(),
@@ -1255,6 +1271,8 @@ fun HomeScreen(
                 .filter { it !in homeSettingsUiState.hiddenBuiltinRows }
                 .firstNotNullOfOrNull { builtinRow ->
                     when (builtinRow) {
+                        HomeBuiltinRow.MY_TEAMS ->
+                            if (myTeamsRow.isVisible) "my_teams" else null
                         HomeBuiltinRow.CONTINUE_WATCHING ->
                             if (continueWatchingPreferences.isVisible && continueWatchingItems.isNotEmpty()) {
                                 "continue"
@@ -1314,7 +1332,7 @@ fun HomeScreen(
         }
     }
     val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows ||
-        forYouRows.isNotEmpty() || pickedForYou.isNotEmpty()
+        forYouRows.isNotEmpty() || pickedForYou.isNotEmpty() || myTeamsRow.isVisible
     val showHeroSlot = shouldShowHomeHeroSlot(
         heroEnabled = homeSettingsUiState.heroEnabled,
         hasHeroItems = homeUiState.heroItems.isNotEmpty(),
@@ -1349,6 +1367,8 @@ fun HomeScreen(
         onInitialContentRendered?.invoke()
     }
 
+    LiveTvSportsHomeSheet(row = myTeamsRow, actions = sportsActions)
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
         val posterCardStyle = rememberPosterCardStyleUiState()
@@ -1367,6 +1387,7 @@ fun HomeScreen(
             continueWatchingLayout,
             posterCardStyle.widthDp,
             nativeBottomNavigationOverlayHeight,
+            myTeamsRow.isVisible,
         ) {
             if (
                 maxWidth.value < 600f &&
@@ -1378,6 +1399,8 @@ fun HomeScreen(
                     layout = continueWatchingLayout,
                     basePosterWidthDp = posterCardStyle.widthDp,
                 ) + nativeBottomNavigationOverlayHeight
+            } else if (maxWidth.value < 600f && myTeamsRow.isVisible) {
+                LiveTvSportsHomeRowReserveHeight + nativeBottomNavigationOverlayHeight
             } else {
                 null
             }
@@ -1457,9 +1480,10 @@ fun HomeScreen(
 
                 when {
                     isInitialHomeContentLoading -> {
-                        homeContinueWatchingSections(
-                            showContinueWatching = HomeBuiltinRow.CONTINUE_WATCHING !in homeSettingsUiState.hiddenBuiltinRows,
-                            showUpcoming = HomeBuiltinRow.UPCOMING !in homeSettingsUiState.hiddenBuiltinRows,
+                        homeInitialBuiltinSections(
+                            builtinRowOrder = homeSettingsUiState.builtinRowOrder,
+                            hiddenBuiltinRows = homeSettingsUiState.hiddenBuiltinRows,
+                            myTeamsRow = myTeamsRow,
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
                             upcomingItems = upcomingItems,
@@ -1482,9 +1506,10 @@ fun HomeScreen(
                     }
 
                     showNoSources -> {
-                        homeContinueWatchingSections(
-                            showContinueWatching = HomeBuiltinRow.CONTINUE_WATCHING !in homeSettingsUiState.hiddenBuiltinRows,
-                            showUpcoming = HomeBuiltinRow.UPCOMING !in homeSettingsUiState.hiddenBuiltinRows,
+                        homeInitialBuiltinSections(
+                            builtinRowOrder = homeSettingsUiState.builtinRowOrder,
+                            hiddenBuiltinRows = homeSettingsUiState.hiddenBuiltinRows,
+                            myTeamsRow = myTeamsRow,
                             preferences = continueWatchingPreferences,
                             continueWatchingItems = continueWatchingItems,
                             upcomingItems = upcomingItems,
@@ -1540,7 +1565,7 @@ fun HomeScreen(
                         (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows ||
                             (HomeBuiltinRow.CONTINUE_WATCHING in homeSettingsUiState.hiddenBuiltinRows &&
                                 HomeBuiltinRow.UPCOMING in homeSettingsUiState.hiddenBuiltinRows)) &&
-                        !hasRenderableCollectionRows &&
+                        !hasRenderableCollectionRows && !myTeamsRow.isVisible &&
                         ((forYouRows.isEmpty() && pickedForYou.isEmpty()) ||
                             HomeBuiltinRow.FOR_YOU in homeSettingsUiState.hiddenBuiltinRows) -> {
                         item {
@@ -1586,6 +1611,12 @@ fun HomeScreen(
                         homeSettingsUiState.builtinRowOrder.forEach { builtinRow ->
                             if (builtinRow in homeSettingsUiState.hiddenBuiltinRows) return@forEach
                             when (builtinRow) {
+                                HomeBuiltinRow.MY_TEAMS -> homeMyTeamsSection(
+                                    row = myTeamsRow,
+                                    sectionPadding = homeSectionPadding,
+                                    tvInitialFocusFirstItem = tvInitialRowKey == "my_teams",
+                                )
+
                                 HomeBuiltinRow.CONTINUE_WATCHING -> homeContinueWatchingSections(
                                     showUpcoming = false,
                                     preferences = continueWatchingPreferences,
@@ -1731,6 +1762,93 @@ fun HomeScreen(
     }
 }
 
+
+private fun LazyListScope.homeMyTeamsSection(
+    row: LiveTvSportsHomeRowState,
+    sectionPadding: Dp,
+    tvInitialFocusFirstItem: Boolean,
+) {
+    if (!row.isVisible) return
+    item(key = HOME_MY_TEAMS_SECTION_KEY, contentType = HOME_MY_TEAMS_SECTION_KEY) {
+        LiveTvSportsHomeSection(
+            row = row,
+            sectionPadding = sectionPadding,
+            tvInitialFocusFirstItem = tvInitialFocusFirstItem,
+            modifier = Modifier.padding(bottom = HomeContinueWatchingSectionBottomPadding),
+        )
+    }
+}
+
+/**
+ * Blocos nativos dos estados inicial/sem-fontes, na ordem do perfil
+ * (My teams pode estar antes, entre ou depois de Continuar/Em breve).
+ */
+private fun LazyListScope.homeInitialBuiltinSections(
+    builtinRowOrder: List<HomeBuiltinRow>,
+    hiddenBuiltinRows: Set<HomeBuiltinRow>,
+    myTeamsRow: LiveTvSportsHomeRowState,
+    preferences: ContinueWatchingPreferencesUiState,
+    continueWatchingItems: List<ContinueWatchingItem>,
+    upcomingItems: List<ContinueWatchingItem>,
+    dataSourceKey: WatchProgressSource,
+    sectionPadding: Dp,
+    layout: ContinueWatchingLayout,
+    continueWatchingListState: LazyListState,
+    upcomingListState: LazyListState,
+    onItemClick: ((ContinueWatchingItem) -> Unit)?,
+    onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
+    disintegrationRequest: DisintegrationRequest<String>?,
+    tvInitialRowKey: String?,
+    onItemFocused: ((ContinueWatchingItem) -> Unit)?,
+) {
+    builtinRowOrder.forEach { builtinRow ->
+        if (builtinRow in hiddenBuiltinRows) return@forEach
+        when (builtinRow) {
+            HomeBuiltinRow.MY_TEAMS -> homeMyTeamsSection(
+                row = myTeamsRow,
+                sectionPadding = sectionPadding,
+                tvInitialFocusFirstItem = tvInitialRowKey == "my_teams",
+            )
+
+            HomeBuiltinRow.CONTINUE_WATCHING -> homeContinueWatchingSections(
+                showUpcoming = false,
+                preferences = preferences,
+                continueWatchingItems = continueWatchingItems,
+                upcomingItems = upcomingItems,
+                dataSourceKey = dataSourceKey,
+                sectionPadding = sectionPadding,
+                layout = layout,
+                continueWatchingListState = continueWatchingListState,
+                upcomingListState = upcomingListState,
+                onItemClick = onItemClick,
+                onItemLongPress = onItemLongPress,
+                disintegrationRequest = disintegrationRequest,
+                tvInitialRowKey = tvInitialRowKey,
+                onItemFocused = onItemFocused,
+            )
+
+            HomeBuiltinRow.UPCOMING -> homeContinueWatchingSections(
+                showContinueWatching = false,
+                preferences = preferences,
+                continueWatchingItems = continueWatchingItems,
+                upcomingItems = upcomingItems,
+                dataSourceKey = dataSourceKey,
+                sectionPadding = sectionPadding,
+                layout = layout,
+                continueWatchingListState = continueWatchingListState,
+                upcomingListState = upcomingListState,
+                onItemClick = onItemClick,
+                onItemLongPress = onItemLongPress,
+                disintegrationRequest = disintegrationRequest,
+                tvInitialRowKey = tvInitialRowKey,
+                onItemFocused = onItemFocused,
+            )
+
+            HomeBuiltinRow.FOR_YOU, HomeBuiltinRow.CATALOGS -> Unit
+        }
+    }
+}
+
 private fun LazyListScope.homeContinueWatchingSections(
     showContinueWatching: Boolean = true,
     showUpcoming: Boolean = true,
@@ -1795,6 +1913,7 @@ private fun LazyListScope.homeContinueWatchingSections(
 }
 
 private const val HOME_CATALOG_PREVIEW_LIMIT = 18
+private const val HOME_MY_TEAMS_SECTION_KEY = "home_my_teams"
 private const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
 private const val HOME_UPCOMING_SECTION_KEY = "home_upcoming"
 

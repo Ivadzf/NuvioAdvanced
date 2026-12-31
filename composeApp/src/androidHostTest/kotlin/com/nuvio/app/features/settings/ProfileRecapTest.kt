@@ -57,12 +57,36 @@ class ProfileRecapTest {
         assertEquals(HomeBuiltinRow.defaultOrder, normalizeHomeBuiltinRowOrder(emptyList()))
         assertEquals(
             listOf(
+                HomeBuiltinRow.MY_TEAMS,
                 HomeBuiltinRow.CATALOGS,
                 HomeBuiltinRow.FOR_YOU,
                 HomeBuiltinRow.CONTINUE_WATCHING,
                 HomeBuiltinRow.UPCOMING,
             ),
             normalizeHomeBuiltinRowOrder(listOf("catalogs", "for_you", "catalogs", "bogus")),
+        )
+        // A stored order from before My teams existed gets it right
+        // before Continue Watching, keeping the user's own order.
+        assertEquals(
+            listOf(
+                HomeBuiltinRow.CATALOGS,
+                HomeBuiltinRow.MY_TEAMS,
+                HomeBuiltinRow.CONTINUE_WATCHING,
+                HomeBuiltinRow.UPCOMING,
+                HomeBuiltinRow.FOR_YOU,
+            ),
+            normalizeHomeBuiltinRowOrder(listOf("catalogs", "continue_watching")),
+        )
+        // Once stored, My teams stays where the user moved it.
+        assertEquals(
+            listOf(
+                HomeBuiltinRow.CONTINUE_WATCHING,
+                HomeBuiltinRow.MY_TEAMS,
+                HomeBuiltinRow.UPCOMING,
+                HomeBuiltinRow.FOR_YOU,
+                HomeBuiltinRow.CATALOGS,
+            ),
+            normalizeHomeBuiltinRowOrder(listOf("continue_watching", "my_teams")),
         )
         // Catalogs block can never be hidden.
         assertEquals(

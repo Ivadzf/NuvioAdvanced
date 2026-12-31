@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_anime_mode_title">Modos de realce das linhas</string>
+    <string name="player_anime_mode_a_desc">Modo A (Restaurar): restaura linhas de tinta nítidas e limpas e remove um ligeiro desfoque. Melhor para anime limpo em 1080p.</string>
+    <string name="player_anime_mode_b_desc">Modo B (Suave): reconstrói as linhas com suavidade, anti-aliasing mais macio e menos halo. Melhor para anime em 720p ou de linhas suaves.</string>
+    <string name="player_anime_mode_c_desc">Modo C (Reduzir ruído): usa a ampliação com redução de ruído para limpar o ruído de compressão e manter as arestas nítidas. Melhor para vídeo com grão ou bitrate baixo.</string>
+    <string name="player_anime_mode_aa_desc">Modo A+A (Restaurar duplo): reconstrói e reforça as linhas duas vezes — antes e depois da ampliação — para a máxima nitidez de linhas em fontes limpas.</string>
+    <string name="player_anime_mode_bb_desc">Modo B+B (Suave duplo): aplica a restauração suave de linhas duas vezes para firmar contornos desfocados mantendo curvas suaves e sem halos duros.</string>
+    <string name="player_anime_mode_ca_desc">Modo C+A (Reduzir ruído + Restaurar): primeiro limpa o ruído do vídeo durante a ampliação e depois executa uma passagem de restauração de linhas para realçar as arestas de tinta.</string>
+
+    <string name="player_anime_sharpen_mode_title">Nível de processamento</string>
+    <string name="player_anime_sharpen_mode_desc">Escolha o equilíbrio entre qualidade das linhas e fluidez da reprodução.</string>
+    <string name="player_anime_sharpen_mode_performance">Desempenho</string>
+    <string name="player_anime_sharpen_mode_performance_desc">O mais rápido, para telemóveis e tablets que engasgam. Executa uma passagem leve de realce e amplia no máximo até à resolução do ecrã.</string>
+    <string name="player_anime_sharpen_mode_balanced">Equilibrado</string>
+    <string name="player_anime_sharpen_mode_balanced_desc">Recomendado para a maioria dos dispositivos. Restaura as linhas antes do realce e amplia para pelo menos 1440p.</string>
+    <string name="player_anime_sharpen_mode_quality">Qualidade</string>
+    <string name="player_anime_sharpen_mode_quality_desc">Também escurece as linhas e adiciona os modos duplos (A+A, B+B, C+A). Melhor em dispositivos topo de gama.</string>
+</resources>

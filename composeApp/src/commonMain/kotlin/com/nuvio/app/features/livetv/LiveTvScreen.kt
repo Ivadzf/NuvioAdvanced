@@ -735,8 +735,8 @@ fun LiveTvScreen(
         LiveTvSportsHubPrefsRepository.ensureLoaded()
         LiveTvSportsHubPrefsRepository.prefs
     }.collectAsStateWithLifecycle()
-    val toggleFollowTeam: (LiveTvSportsCompetitor) -> Unit = { competitor ->
-        val nowFollowing = LiveTvSportsTeamsRepository.toggle(competitor)
+    val toggleFollowTeam: (LiveTvSportsCompetitor, String?) -> Unit = { competitor, leagueId ->
+        val nowFollowing = LiveTvSportsTeamsRepository.toggle(competitor, leagueId)
         reminderScope.launch {
             NuvioToastController.show(
                 getString(
@@ -1442,6 +1442,7 @@ fun LiveTvScreen(
                                 LiveTvSportsLiveNow(
                                     events = liveNowSports,
                                     hideScores = sportsHubPrefs.hideScores,
+                                    nowMillis = epgNowMillis,
                                     onEventClick = { event ->
                                         sportsGameSheetKey = liveTvSportsEventKey(event)
                                     },

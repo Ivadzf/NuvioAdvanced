@@ -104,7 +104,11 @@ internal fun rememberSmartStreams(
     listState: StreamsUiState,
     allState: StreamsUiState,
     debridEnabled: Boolean,
-    isEpisode: Boolean,
+    type: String,
+    metaId: String?,
+    videoId: String?,
+    season: Int?,
+    episode: Int?,
 ): SmartStreamsState {
     val settings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
     val onWifi by DownloadNetworkGuard.transportState.collectAsStateWithLifecycle()
@@ -120,18 +124,20 @@ internal fun rememberSmartStreams(
     val probeBitrates by StreamQualityProbe.bitrates.collectAsStateWithLifecycle()
     val computed by produceState<Pair<String?, SmartStreamsResult>?>(
         initialValue = null,
-        listState, allState, settings, device, debridEnabled, isEpisode, probeResults, probeBitrates,
+        listState, allState, settings, device, debridEnabled,
+        type, metaId, videoId, season, episode, probeResults, probeBitrates,
     ) {
         if (allState.isAnyLoading) delay(SmartStreamsLoadingDebounceMs)
         if (probeResults.isNotEmpty()) delay(200)
         value = withContext(SmartStreamRanking.dispatcher) {
+            // Duracao real resolvida aqui dentro (peek no cache), fora da
+            // composicao: a lista recomputa quando o meta ja esta quente.
             listState.selectedFilter to SmartStreamRanking.compute(
                 listState = listState,
-                allState = allState,
                 settings = settings,
                 device = device,
                 debridEnabled = debridEnabled,
-                isEpisode = isEpisode,
+                runtimeSeconds = smartRuntimeSeconds(type, metaId, videoId, season, episode),
             )
         }
     }
@@ -1266,6 +1272,8 @@ internal fun SmartStreamPreferencesSheet(onDismiss: () -> Unit) {
             }
         }
         GroupCard {
+            QualityProfileRow(settings.qualityProfile)
+            GroupDivider()
             SettingSegmentRow(title = stringResource(Res.string.smart_streams_highest_resolution)) {
                 Segmented(
                     options = SmartResolutionLimit.entries,
@@ -1642,6 +1650,8 @@ private fun SmartBestSheet(
         }
 
         GroupCard {
+            QualityProfileRow(state.settings.qualityProfile)
+            GroupDivider()
             SettingSegmentRow(title = stringResource(Res.string.smart_streams_highest_resolution)) {
                 Segmented(
                     options = SmartResolutionLimit.entries,
@@ -1691,6 +1701,44 @@ private fun InfoRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.textPrimary,
+        )
+    }
+}
+
+@Composable
+private fun QualityProfileRow(selected: SmartQualityProfile) {
+    val colors = MaterialTheme.nuvio.colors
+    val names = mapOf(
+        SmartQualityProfile.EFFICIENCY to stringResource(Res.string.smart_streams_quality_efficiency),
+        SmartQualityProfile.BALANCED to stringResource(Res.string.smart_streams_quality_balanced),
+        SmartQualityProfile.MAXIMUM to stringResource(Res.string.smart_streams_quality_maximum),
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.smart_streams_quality_title),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.textPrimary,
+        )
+        Segmented(
+            options = SmartQualityProfile.entries,
+            selected = selected,
+            label = { names.getValue(it) },
+            onSelect = { value -> SmartStreamSettingsRepository.update { it.copy(qualityProfile = value) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = stringResource(
+                when (selected) {
+                    SmartQualityProfile.EFFICIENCY -> Res.string.smart_streams_quality_efficiency_description
+                    SmartQualityProfile.BALANCED -> Res.string.smart_streams_quality_balanced_description
+                    SmartQualityProfile.MAXIMUM -> Res.string.smart_streams_quality_maximum_description
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textMuted,
         )
     }
 }

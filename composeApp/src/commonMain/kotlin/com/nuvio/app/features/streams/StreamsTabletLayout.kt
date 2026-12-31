@@ -60,6 +60,9 @@ import com.nuvio.app.core.i18n.localizedEpisodeTitle
 
 @Composable
 internal fun TabletStreamsLayout(
+    type: String,
+    metaId: String?,
+    videoId: String?,
     isEpisode: Boolean,
     showSearchField: Boolean,
     searchQuery: String,
@@ -227,7 +230,11 @@ internal fun TabletStreamsLayout(
                                     listState = listUiState.uiState,
                                     allState = uiState,
                                     debridEnabled = debridEnabled,
-                                    isEpisode = isEpisode,
+                                    type = type,
+                                    metaId = metaId,
+                                    videoId = videoId,
+                                    season = seasonNumber,
+                                    episode = episodeNumber,
                                 )
                             } else {
                                 null

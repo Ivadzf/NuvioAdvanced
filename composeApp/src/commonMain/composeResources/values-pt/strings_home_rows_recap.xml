@@ -2,6 +2,7 @@
 <resources>
     <string name="settings_home_rows_section">Fileiras da página inicial</string>
     <string name="settings_home_rows_description">Reordene as fileiras fixas da página inicial ou oculte-as neste perfil. Os catálogos mantêm a sua própria ordem e visibilidade.</string>
+    <string name="settings_home_row_my_teams">As minhas equipas</string>
     <string name="settings_home_row_continue">Continuar a ver</string>
     <string name="settings_home_row_upcoming">Próximos episódios</string>
     <string name="settings_home_row_for_you">Para si</string>

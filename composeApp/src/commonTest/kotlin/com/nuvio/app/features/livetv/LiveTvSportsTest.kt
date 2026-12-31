@@ -107,13 +107,129 @@ class LiveTvSportsTest {
     @Test
     fun followedTeamsRoundTripAndKey() {
         val teams = listOf(
-            LiveTvFollowedTeam("espn:10", "Flamengo"),
+            LiveTvFollowedTeam("espn:10", "Flamengo", leagueId = "bra.1"),
             LiveTvFollowedTeam("name:sao paulo", "São Paulo"),
         )
         assertEquals(teams, decodeLiveTvFollowedTeams(encodeLiveTvFollowedTeams(teams)))
+        // Blob antigo (sem liga) continua lendo, leagueId nulo.
+        val old = decodeLiveTvFollowedTeams("espn:10\u001FFlamengo")
+        assertEquals(listOf(LiveTvFollowedTeam("espn:10", "Flamengo")), old)
         assertEquals("espn:10", liveTvSportsTeamKey(event().competitors.first()))
         assertTrue(event().hasFollowedTeam(setOf("espn:20")))
         assertFalse(event().hasFollowedTeam(setOf("espn:99")))
+    }
+
+    @Test
+    fun followedTeamLeagueBackfillsFromEvents() {
+        val teams = listOf(
+            LiveTvFollowedTeam("espn:10", "Flamengo"),
+            LiveTvFollowedTeam("espn:99", "Outro", leagueId = "nba"),
+        )
+        val updated = liveTvFollowedTeamsWithLeagueBackfill(teams, listOf(event()))
+        assertEquals("bra.1", updated[0].leagueId)
+        assertEquals("nba", updated[1].leagueId)
+        // Sem jogo do time, nada muda.
+        assertEquals(
+            listOf(LiveTvFollowedTeam("espn:77", "Sem jogo")),
+            liveTvFollowedTeamsWithLeagueBackfill(
+                listOf(LiveTvFollowedTeam("espn:77", "Sem jogo")),
+                listOf(event()),
+            ),
+        )
+    }
+
+    @Test
+    fun followedFetchPlanWideFirstThenNarrowGates() {
+        val leagues = setOf("bra.1", "eng.1")
+        // Primeira vez: liga seguida busca largo, a de jogo perto estreito.
+        val first = liveTvSportsFollowedFetchPlan(
+            leagueIds = leagues,
+            followedLeagueIds = setOf("bra.1"),
+            attemptAtMillis = emptyMap(),
+            wideFetchedAtMillis = emptyMap(),
+            wideFailedAtMillis = emptyMap(),
+            liveLeagueIds = emptySet(),
+            nowMillis = start,
+        )
+        assertEquals(setOf("bra.1"), first.wideLeagueIds)
+        assertEquals(setOf("eng.1"), first.narrowLeagueIds)
+        // Logo depois, portao fechado p/ as duas (5min sem ao vivo).
+        val gated = liveTvSportsFollowedFetchPlan(
+            leagueIds = leagues,
+            followedLeagueIds = setOf("bra.1"),
+            attemptAtMillis = mapOf("bra.1" to start, "eng.1" to start),
+            wideFetchedAtMillis = mapOf("bra.1" to start),
+            wideFailedAtMillis = emptyMap(),
+            liveLeagueIds = emptySet(),
+            nowMillis = start + 60_000L,
+        )
+        assertTrue(gated.wideLeagueIds.isEmpty() && gated.narrowLeagueIds.isEmpty())
+        // Com jogo ao vivo, o estreito abre em 60s.
+        val live = liveTvSportsFollowedFetchPlan(
+            leagueIds = leagues,
+            followedLeagueIds = setOf("bra.1"),
+            attemptAtMillis = mapOf("bra.1" to start, "eng.1" to start),
+            wideFetchedAtMillis = mapOf("bra.1" to start),
+            wideFailedAtMillis = emptyMap(),
+            liveLeagueIds = setOf("bra.1"),
+            nowMillis = start + 60_000L,
+        )
+        assertEquals(setOf("bra.1"), live.narrowLeagueIds)
+        // Largo de novo so apos ~6h; falha do largo espera 15min.
+        val wideAgain = liveTvSportsFollowedFetchPlan(
+            leagueIds = leagues,
+            followedLeagueIds = setOf("bra.1"),
+            attemptAtMillis = mapOf("bra.1" to start, "eng.1" to start),
+            wideFetchedAtMillis = mapOf("bra.1" to start),
+            wideFailedAtMillis = emptyMap(),
+            liveLeagueIds = emptySet(),
+            nowMillis = start + 6 * hour,
+        )
+        assertEquals(setOf("bra.1"), wideAgain.wideLeagueIds)
+        val wideFailed = liveTvSportsFollowedFetchPlan(
+            leagueIds = leagues,
+            followedLeagueIds = setOf("bra.1"),
+            attemptAtMillis = mapOf("bra.1" to start, "eng.1" to start),
+            wideFetchedAtMillis = emptyMap(),
+            wideFailedAtMillis = mapOf("bra.1" to start),
+            liveLeagueIds = emptySet(),
+            nowMillis = start + 5 * 60_000L,
+        )
+        assertTrue(wideFailed.wideLeagueIds.isEmpty())
+        assertEquals(setOf("bra.1", "eng.1"), wideFailed.narrowLeagueIds)
+    }
+
+    @Test
+    fun mergeBandReplacesOnlyFetchedLeagueAndBand() {
+        fun game(id: String, leagueId: String, startMillis: Long) = LiveTvSportsEvent(
+            id = id,
+            league = LiveTvSportsLeague(leagueId, leagueId, "soccer/$leagueId"),
+            name = id,
+            startMillis = startMillis,
+            state = LiveTvSportsState.Upcoming,
+            statusDetail = "",
+            competitors = emptyList(),
+            broadcasts = emptyList(),
+        )
+        val band = liveTvSportsEasternBandMillis(start, firstOffset = -1, lastOffset = 1)
+        val current = listOf(
+            game("stale", "bra.1", start),
+            game("outside", "bra.1", start + 5 * 24 * hour),
+            game("other-league", "eng.1", start),
+        )
+        val fetched = listOf(game("fresh", "bra.1", start + hour))
+        val merged = mergeLiveTvSportsBand(
+            current = current,
+            fetched = fetched,
+            leagueIds = setOf("bra.1"),
+            bandStartMillis = band.first,
+            bandEndMillis = band.second,
+            nowMillis = start,
+        )
+        assertEquals(
+            setOf("fresh", "outside", "other-league"),
+            merged.map { it.id }.toSet(),
+        )
     }
 
     @Test

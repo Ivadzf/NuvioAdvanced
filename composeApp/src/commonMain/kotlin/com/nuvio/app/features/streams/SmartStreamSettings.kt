@@ -74,6 +74,19 @@ internal enum class SmartMobileData {
     BEST_QUALITY,
 }
 
+/**
+ * Perfil de qualidade (Enhanced): quanto a compressao pesa dentro do score.
+ * EFFICIENCY = sweet-spot antigo; BALANCED (padrao) = qualidade plena sem
+ * arquivo gigante; MAXIMUM = bonus por bitrate acima do pleno. So mexe no
+ * score: nunca cruza grupo de audio, compatibilidade, prova nem o modo
+ * Maior qualidade.
+ */
+internal enum class SmartQualityProfile {
+    EFFICIENCY,
+    BALANCED,
+    MAXIMUM,
+}
+
 internal enum class SmartHdrFilter(val label: String) {
     DOLBY_VISION("Dolby Vision"),
     HDR10("HDR10 / HDR10+"),
@@ -101,6 +114,8 @@ internal data class SmartStreamSettings(
     val filters: SmartStreamFilters = SmartStreamFilters(),
     val resolutionLimit: SmartResolutionLimit = SmartResolutionLimit.AUTO,
     val mobileData: SmartMobileData = SmartMobileData.SAVE_DATA,
+    /** Perfil de qualidade; preferencia fixa igual limit/mobile. */
+    val qualityProfile: SmartQualityProfile = SmartQualityProfile.BALANCED,
     val autoPlay: Boolean = false,
     val smartSorting: Boolean = true,
     /** Sondar a resolução real das primeiras fontes (Lote 3). */
@@ -225,6 +240,7 @@ internal object SmartStreamSettingsRepository {
             "remember=${if (settings.rememberChoices) 1 else 0}",
             "limit=${settings.resolutionLimit.name}",
             "mobile=${settings.mobileData.name}",
+            "quality=${settings.qualityProfile.name}",
             "auto=${if (settings.autoPlay) 1 else 0}",
             "smartsort=${if (settings.smartSorting) 1 else 0}",
             "verifyq=${if (settings.verifyRealQuality) 1 else 0}",
@@ -267,6 +283,8 @@ internal object SmartStreamSettingsRepository {
             rememberChoices = map["remember"] != "0",
             resolutionLimit = enumOr(map["limit"], SmartResolutionLimit.AUTO),
             mobileData = enumOr(map["mobile"], SmartMobileData.SAVE_DATA),
+            // Payload antigo sem quality= cai no padrao BALANCED.
+            qualityProfile = enumOr(map["quality"], SmartQualityProfile.BALANCED),
             autoPlay = map["auto"] == "1",
             smartSorting = map["smartsort"] != "0",
             verifyRealQuality = map["verifyq"] != "0",

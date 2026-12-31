@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="live_tv_sports_home_title">Mostrar as minhas equipas na página inicial</string>
+    <string name="live_tv_sports_home_description">Resultados ao vivo e próximos jogos das equipas que segue.</string>
     <string name="live_tv_sports_my_teams">As minhas equipas</string>
     <string name="live_tv_sports_follow_team">Seguir %1$s</string>
     <string name="live_tv_sports_unfollow_team">Deixar de seguir %1$s</string>

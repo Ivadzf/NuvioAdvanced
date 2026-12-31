@@ -30,6 +30,7 @@ internal fun MpvShaderPlan.toAnimeEnhancementStatus(
     input: MpvTextureSize,
     sharpenPasses: List<MpvUserShaderPass>,
     upscalePasses: List<MpvUserShaderPass>,
+    modeLabel: String? = null,
 ): AnimeEnhancementStatus? {
     val lineSharpen = passes.any { it.pass in sharpenPasses }
     val upscale = passes.any { it.pass in upscalePasses }
@@ -41,5 +42,8 @@ internal fun MpvShaderPlan.toAnimeEnhancementStatus(
         sourceHeight = input.height,
         outputWidth = outputSize.width,
         outputHeight = outputSize.height,
+        // Modo C/C+A é denoise no upscaler: sem upscale rodando, o
+        // rótulo não entra no badge.
+        modeLabel = modeLabel?.takeIf { upscale || !it.startsWith("C") },
     )
 }

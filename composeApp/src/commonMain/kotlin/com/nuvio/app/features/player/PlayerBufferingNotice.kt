@@ -37,6 +37,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.smartRuntimeSeconds
 import com.nuvio.app.features.usenet.UsenetPlayback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -174,7 +175,13 @@ private fun PlayerScreenRuntime.offerBufferingNoticeCandidate() {
         triedKeys = tried,
         failedAddonId = activeProviderAddonId,
         failedInfoHash = activeStream?.p2pInfoHash ?: currentStreamInfoHash,
-        isEpisode = activeSeasonNumber != null,
+        runtimeSeconds = smartRuntimeSeconds(
+            contentType ?: parentMetaType,
+            parentMetaId,
+            activeVideoId,
+            activeSeasonNumber,
+            activeEpisodeNumber,
+        ),
     ) ?: return
     bufferingNoticeCandidate = candidate
 }

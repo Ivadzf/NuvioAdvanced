@@ -2,6 +2,7 @@
 <resources>
     <string name="settings_home_rows_section">Fileiras da home</string>
     <string name="settings_home_rows_description">Reordene as fileiras fixas da home ou esconda elas neste perfil. Os catálogos mantêm a ordem e a visibilidade próprias.</string>
+    <string name="settings_home_row_my_teams">Meus times</string>
     <string name="settings_home_row_continue">Continuar assistindo</string>
     <string name="settings_home_row_upcoming">Próximos episódios</string>
     <string name="settings_home_row_for_you">Para você</string>

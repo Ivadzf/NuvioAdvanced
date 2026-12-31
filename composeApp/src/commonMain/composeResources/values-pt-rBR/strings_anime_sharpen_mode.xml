@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="player_anime_sharpen_mode_title">Modo de nitidez das linhas</string>
-    <string name="player_anime_sharpen_mode_desc">Escolha o equilíbrio entre qualidade de imagem e fluidez da reprodução.</string>
+    <string name="player_anime_mode_title">Modos de nitidez das linhas</string>
+    <string name="player_anime_mode_a_desc">Modo A (Restaurar): restaura linhas de tinta nítidas e limpas e remove um leve borrão. Melhor para anime limpo em 1080p.</string>
+    <string name="player_anime_mode_b_desc">Modo B (Suave): reconstrói as linhas com suavidade, anti-aliasing mais macio e menos halo. Melhor para anime em 720p ou de linhas suaves.</string>
+    <string name="player_anime_mode_c_desc">Modo C (Reduzir ruído): usa o upscale com redução de ruído para limpar o ruído de compressão e manter as bordas nítidas. Melhor para vídeo com grão ou bitrate baixo.</string>
+    <string name="player_anime_mode_aa_desc">Modo A+A (Restaurar duplo): reconstrói e reforça as linhas duas vezes — antes e depois do upscale — para a máxima nitidez de linhas em fontes limpas.</string>
+    <string name="player_anime_mode_bb_desc">Modo B+B (Suave duplo): aplica a restauração suave de linhas duas vezes para firmar contornos borrados mantendo curvas suaves e sem halos duros.</string>
+    <string name="player_anime_mode_ca_desc">Modo C+A (Reduzir ruído + Restaurar): primeiro limpa o ruído do vídeo durante o upscale e depois roda uma passagem de restauração de linhas para afiar as bordas de tinta.</string>
+
+    <string name="player_anime_sharpen_mode_title">Nível de processamento</string>
+    <string name="player_anime_sharpen_mode_desc">Escolha o equilíbrio entre qualidade das linhas e fluidez da reprodução.</string>
     <string name="player_anime_sharpen_mode_performance">Desempenho</string>
+    <string name="player_anime_sharpen_mode_performance_desc">O mais rápido, para celulares e tablets que travam. Roda uma passagem leve de nitidez e amplia no máximo até a resolução da tela.</string>
     <string name="player_anime_sharpen_mode_balanced">Equilibrado</string>
+    <string name="player_anime_sharpen_mode_balanced_desc">Recomendado para a maioria dos aparelhos. Restaura as linhas antes de afiar e amplia para pelo menos 1440p.</string>
     <string name="player_anime_sharpen_mode_quality">Qualidade</string>
+    <string name="player_anime_sharpen_mode_quality_desc">Também escurece as linhas e adiciona os modos duplos (A+A, B+B, C+A). Melhor em aparelhos topo de linha.</string>
 </resources>

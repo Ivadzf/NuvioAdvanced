@@ -3,6 +3,12 @@ package com.nuvio.app.features.player.anime
 import android.app.Application
 import android.content.Context
 import com.nuvio.app.core.sync.encodeSyncBoolean
+import com.nuvio.app.features.player.AnimeModeA
+import com.nuvio.app.features.player.AnimeModeB
+import com.nuvio.app.features.player.AnimeModeCA
+import com.nuvio.app.features.player.AnimeSharpenModeBalanced
+import com.nuvio.app.features.player.AnimeSharpenModePerformance
+import com.nuvio.app.features.player.AnimeSharpenModeQuality
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import kotlinx.serialization.json.buildJsonObject
@@ -36,15 +42,35 @@ class AnimeSettingsDeviceLocalTest {
     fun animeSettingsAreNotExportedToProfileSync() {
         PlayerSettingsStorage.saveAndroidAnimeUpscaleEnabled(true)
         PlayerSettingsStorage.saveAndroidAnimeLineSharpenEnabled(true)
+        PlayerSettingsStorage.saveAndroidAnimeSharpenMode(AnimeSharpenModeQuality)
+        PlayerSettingsStorage.saveAndroidAnimeMode(AnimeModeCA)
         val payload = PlayerSettingsStorage.exportToSyncPayload()
         assertFalse(payload.containsKey("android_anime_upscale_enabled"))
         assertFalse(payload.containsKey("android_anime_line_sharpen_enabled"))
+        assertFalse(payload.containsKey("android_anime_sharpen_mode"))
+        assertFalse(payload.containsKey("android_anime_mode"))
+    }
+
+    @Test
+    fun unsavedTierDefaultsToBalancedAndSavedValuesAreKept() {
+        PlayerSettingsRepository.ensureLoaded()
+        assertEquals(AnimeSharpenModeBalanced, PlayerSettingsRepository.uiState.value.androidAnimeSharpenMode)
+        assertEquals(AnimeModeA, PlayerSettingsRepository.uiState.value.androidAnimeMode)
+
+        PlayerSettingsStorage.saveAndroidAnimeSharpenMode(AnimeSharpenModePerformance)
+        PlayerSettingsStorage.saveAndroidAnimeMode(AnimeModeB)
+        PlayerSettingsRepository.clearLocalState()
+        PlayerSettingsRepository.ensureLoaded()
+        assertEquals(AnimeSharpenModePerformance, PlayerSettingsRepository.uiState.value.androidAnimeSharpenMode)
+        assertEquals(AnimeModeB, PlayerSettingsRepository.uiState.value.androidAnimeMode)
     }
 
     @Test
     fun profileSyncPullKeepsTheLocalAnimeSettings() {
         PlayerSettingsStorage.saveAndroidAnimeUpscaleEnabled(true)
         PlayerSettingsStorage.saveAndroidAnimeLineSharpenEnabled(false)
+        PlayerSettingsStorage.saveAndroidAnimeSharpenMode(AnimeSharpenModeQuality)
+        PlayerSettingsStorage.saveAndroidAnimeMode(AnimeModeCA)
         PlayerSettingsStorage.saveAndroidLibmpvYuv420pEnabled(false)
         PlayerSettingsStorage.replaceFromSyncPayload(
             buildJsonObject {
@@ -56,9 +82,13 @@ class AnimeSettingsDeviceLocalTest {
         assertEquals(true, PlayerSettingsStorage.loadAndroidLibmpvYuv420pEnabled())
         assertEquals(true, PlayerSettingsStorage.loadAndroidAnimeUpscaleEnabled())
         assertEquals(false, PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled())
+        assertEquals(AnimeSharpenModeQuality, PlayerSettingsStorage.loadAndroidAnimeSharpenMode())
+        assertEquals(AnimeModeCA, PlayerSettingsStorage.loadAndroidAnimeMode())
 
         PlayerSettingsStorage.replaceFromSyncPayload(buildJsonObject {})
         assertEquals(true, PlayerSettingsStorage.loadAndroidAnimeUpscaleEnabled())
         assertEquals(false, PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled())
+        assertEquals(AnimeSharpenModeQuality, PlayerSettingsStorage.loadAndroidAnimeSharpenMode())
+        assertEquals(AnimeModeCA, PlayerSettingsStorage.loadAndroidAnimeMode())
     }
 }

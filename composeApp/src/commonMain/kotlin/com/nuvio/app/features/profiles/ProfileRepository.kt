@@ -18,6 +18,8 @@ import com.nuvio.app.features.downloads.BatchDownloadCoordinator
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.livetv.LiveTvRecordingRulesRepository
 import com.nuvio.app.features.livetv.LiveTvRepository
+import com.nuvio.app.features.livetv.LiveTvSportsHubPrefsRepository
+import com.nuvio.app.features.livetv.LiveTvSportsTeamsRepository
 import com.nuvio.app.features.downloads.SmartDownloadsManager
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
@@ -259,6 +261,12 @@ object ProfileRepository {
         profileStep("CollectionMobileSettingsRepository") { CollectionMobileSettingsRepository.onProfileChanged() }
         profileStep("DownloadsRepository") { DownloadsRepository.onProfileChanged() }
         profileStep("LiveTvRepository") { LiveTvRepository.onProfileChanged() }
+        profileStep("LiveTvSportsTeamsRepository") {
+            LiveTvSportsTeamsRepository.onProfileChanged()
+        }
+        profileStep("LiveTvSportsHubPrefsRepository") {
+            LiveTvSportsHubPrefsRepository.onProfileChanged()
+        }
         profileStep("LiveTvRecordingRulesRepository") {
             LiveTvRecordingRulesRepository.onProfileChanged()
         }

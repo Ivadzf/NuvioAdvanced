@@ -117,6 +117,68 @@ class LiveTvSportsHubTest {
     }
 
     @Test
+    fun homeRowShowsLiveThenRecentThenUpcomingGames() {
+        fun game(
+            id: String,
+            startMillis: Long,
+            state: LiveTvSportsState = LiveTvSportsState.Upcoming,
+            teamId: String = "10",
+            league: LiveTvSportsLeague = brasileirao,
+        ) = LiveTvSportsEvent(
+            id = id,
+            league = league,
+            name = "Flamengo vs Palmeiras",
+            startMillis = startMillis,
+            state = state,
+            statusDetail = "",
+            competitors = listOf(
+                LiveTvSportsCompetitor(teamId, "Flamengo", "Flamengo", null, null, true, false),
+                LiveTvSportsCompetitor("20", "Palmeiras", "Palmeiras", null, null, false, false),
+            ),
+            broadcasts = emptyList(),
+        )
+        val events = listOf(
+            game("next", now + 24 * hour),
+            game("old", now - 13 * hour, LiveTvSportsState.Finished),
+            game("done", now - 5 * hour, LiveTvSportsState.Finished),
+            game("live", now - hour, LiveTvSportsState.Live),
+            game("far", now + 8 * 24 * hour),
+            game("other", now + hour, teamId = "99"),
+        ) + (2..6).map { game("later$it", now + it * 24 * hour) }
+        val shown = liveTvSportsHomeEvents(events, setOf("espn:10"), now).map { it.id }
+        // Ao vivo, encerrado <=12h, proximos <=+7d com teto de 3/time.
+        assertEquals(listOf("live", "done", "next", "later2", "later3"), shown)
+        assertEquals(emptyList(), liveTvSportsHomeEvents(events, emptySet(), now))
+    }
+
+    @Test
+    fun homeRowRefreshesFollowedAndNearbyEventLeagues() {
+        val team = LiveTvFollowedTeam("espn:10", "Flamengo", leagueId = "bra.1")
+        fun game(id: String, league: LiveTvSportsLeague, startMillis: Long) =
+            LiveTvSportsEvent(
+                id = id,
+                league = league,
+                name = "Flamengo vs Palmeiras",
+                startMillis = startMillis,
+                state = LiveTvSportsState.Upcoming,
+                statusDetail = "",
+                competitors = listOf(
+                    LiveTvSportsCompetitor("10", "Flamengo", "Flamengo", null, null, true, false),
+                    LiveTvSportsCompetitor("20", "Palmeiras", "Palmeiras", null, null, false, false),
+                ),
+                broadcasts = emptyList(),
+            )
+        val events = listOf(
+            game("cup", premier, now + 5 * hour),
+            game("later", nba, now + 5 * 24 * hour),
+        )
+        assertEquals(
+            setOf("bra.1", "eng.1"),
+            liveTvSportsFollowedLeagueIds(listOf(team), events, now),
+        )
+    }
+
+    @Test
     fun sportComesFromLeaguePath() {
         assertEquals("soccer", liveTvSportsSportOf(brasileirao))
         assertEquals("basketball", liveTvSportsSportOf(nba))

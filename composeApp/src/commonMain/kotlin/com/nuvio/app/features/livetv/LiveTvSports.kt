@@ -230,13 +230,19 @@ object LiveTvSportsRepository {
     private val log = Logger.withTag("LiveTvSports")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val headers = mapOf(
-        "Accept" to "application/json",
-        "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
-    )
+    // Sem User-Agent de navegador: com UA Chrome a ESPN passou a
+    // recusar os pedidos de placar (Enhanced 7a8bc39). So o Accept.
+    private val espnHeaders = mapOf("Accept" to "application/json")
     private val _uiState = MutableStateFlow(LiveTvSportsUiState())
     val uiState: StateFlow<LiveTvSportsUiState> = _uiState.asStateFlow()
     private var job: Job? = null
+    private var followJob: Job? = null
+    // Portoes do refresh parcial (Home): ultima tentativa por liga,
+    // ultimo fetch largo completo e ultima falha do largo. Em memoria
+    // de proposito -- reiniciar o app refaz o largo uma vez.
+    private val leagueAttemptAtMillis = mutableMapOf<String, Long>()
+    private val leagueWideFetchedAtMillis = mutableMapOf<String, Long>()
+    private val leagueWideFailedAtMillis = mutableMapOf<String, Long>()
     private var cacheRestored = false
     @Volatile
     private var rateLimitedUntilMillis = 0L
@@ -269,6 +275,7 @@ object LiveTvSportsRepository {
             }
         }
         if (events.isEmpty() && rateLimitedUntilMillis <= nowMillis) return
+        LiveTvSportsTeamsRepository.backfillLeagueIds(events)
         _uiState.value = LiveTvSportsUiState(
             isLoading = false,
             hasLoaded = events.isNotEmpty(),
@@ -311,7 +318,10 @@ object LiveTvSportsRepository {
         // Pausa nomeada em rate limit: nem o retry manual fura, senao
         // cada toque vira outra rajada de pedidos na ESPN.
         if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) return
+        // Single-flight: o refresh completo cancela o parcial da Home
+        // (e o parcial nunca comeca com um completo em voo).
         job?.cancel()
+        followJob?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         job = scope.launch {
           try {
@@ -343,7 +353,7 @@ object LiveTvSportsRepository {
             }
             val nowMillis = now.toEpochMilliseconds()
             val events = results
-                .flatMap { it.getOrNull().orEmpty() }
+                .flatMap { it.getOrNull()?.events.orEmpty() }
                 .filter { event ->
                     when (event.state) {
                         LiveTvSportsState.Live -> true
@@ -358,7 +368,19 @@ object LiveTvSportsRepository {
             val failures = results.mapIndexedNotNull { index, result ->
                 result.exceptionOrNull()?.let { "${liveTvSportsLeagues[index].label}: ${it.message ?: it::class.simpleName}" }
             }
-            val rawCount = results.sumOf { it.getOrNull()?.size ?: 0 }
+            val rawCount = results.sumOf { it.getOrNull()?.events?.size ?: 0 }
+            // Portoes do parcial: tentativa registrada p/ toda liga; a
+            // principal que completou a janela cheia conta como largo.
+            val finishedAtMillis = Clock.System.now().toEpochMilliseconds()
+            results.forEachIndexed { index, result ->
+                val league = liveTvSportsLeagues[index]
+                leagueAttemptAtMillis[league.id] = finishedAtMillis
+                val fetch = result.getOrNull()
+                if (fetch != null && fetch.complete && league.fetchWindowDays >= 11) {
+                    leagueWideFetchedAtMillis[league.id] = finishedAtMillis
+                    leagueWideFailedAtMillis.remove(league.id)
+                }
+            }
             InAppLogger.info(
                 SPORTS_LOG_TAG,
                 "ESPN refresh: ${events.size} shown, $rawCount parsed, ${failures.size} leagues failed, range=${range.range}",
@@ -392,6 +414,7 @@ object LiveTvSportsRepository {
                 rateLimitedUntilMillis = rateLimitedUntilMillis,
                 isStaleCache = shownEvents.isNotEmpty() && !fresh,
             )
+            LiveTvSportsTeamsRepository.backfillLeagueIds(shownEvents)
           } catch (error: CancellationException) {
             throw error
           } catch (error: Throwable) {
@@ -406,7 +429,170 @@ object LiveTvSportsRepository {
         }
     }
 
-    private suspend fun fetchLeague(league: LiveTvSportsLeague, dates: LiveTvSportsDates): List<LiveTvSportsEvent> {
+
+    /**
+     * Refresh parcial da fileira My teams da Home: so as ligas dos
+     * times seguidos (mais a liga de jogo seguido perto, ex.: copa),
+     * nunca o catalogo inteiro. Liga seguida busca a janela cheia
+     * (-3..+7) na primeira vez e depois a cada ~6h; entre isso, so
+     * hoje+-1, com portao de 60s se ha jogo ao vivo na liga e 5min
+     * senao. O merge troca so a faixa buscada de cada liga e nao
+     * avanca o updatedAt global -- abrir Esportes continua fazendo o
+     * refresh completo pelo refreshIfStale. Respeita a pausa do 429
+     * e e single-flight com o refresh completo.
+     */
+    internal fun refreshFollowed(teams: List<LiveTvFollowedTeam>) {
+        if (teams.isEmpty()) return
+        restoreCacheIfNeeded()
+        val nowMillis = Clock.System.now().toEpochMilliseconds()
+        if (nowMillis < rateLimitedUntilMillis) return
+        if (job?.isActive == true || followJob?.isActive == true) return
+        followJob = scope.launch {
+            try {
+                val currentEvents = _uiState.value.events
+                val followedLeagueIds = teams.mapNotNull { it.leagueId }.toSet()
+                val leagueIds = liveTvSportsFollowedLeagueIds(teams, currentEvents, nowMillis)
+                val leagues = liveTvSportsLeagues.filter { it.id in leagueIds }
+                if (leagues.isEmpty()) return@launch
+                val liveLeagueIds = currentEvents
+                    .filter { event ->
+                        event.state == LiveTvSportsState.Live ||
+                            (event.state == LiveTvSportsState.Upcoming &&
+                                event.startMillis <= nowMillis &&
+                                event.startMillis >= nowMillis - 3 * HOUR_MILLIS)
+                    }
+                    .mapTo(mutableSetOf()) { it.league.id }
+                val plan = liveTvSportsFollowedFetchPlan(
+                    leagueIds = leagues.mapTo(mutableSetOf()) { it.id },
+                    followedLeagueIds = followedLeagueIds,
+                    attemptAtMillis = leagueAttemptAtMillis,
+                    wideFetchedAtMillis = leagueWideFetchedAtMillis,
+                    wideFailedAtMillis = leagueWideFailedAtMillis,
+                    liveLeagueIds = liveLeagueIds,
+                    nowMillis = nowMillis,
+                )
+                if (plan.wideLeagueIds.isEmpty() && plan.narrowLeagueIds.isEmpty()) return@launch
+                val dates = espnDates(nowMillis)
+                val leagueGate = Semaphore(4)
+                val selected = leagues.filter {
+                    it.id in plan.wideLeagueIds || it.id in plan.narrowLeagueIds
+                }
+                val results = withContext(Dispatchers.Default) {
+                    selected.map { league ->
+                        async {
+                            leagueGate.withPermit {
+                                val isWide = league.id in plan.wideLeagueIds
+                                val result = try {
+                                    if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) {
+                                        error("ESPN rate limited")
+                                    }
+                                    Result.success(
+                                        fetchLeagueWindow(
+                                            league = league,
+                                            dates = dates,
+                                            dayIndices = if (isWide) 0..10 else 2..4,
+                                            allowBaseFallback = false,
+                                        ),
+                                    )
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Throwable) {
+                                    log.w { "ESPN followed ${league.id} failed: ${error.message}" }
+                                    Result.failure(error)
+                                }
+                                Triple(league, isWide, result)
+                            }
+                        }
+                    }.awaitAll()
+                }
+                val finishedAtMillis = Clock.System.now().toEpochMilliseconds()
+                val previous = _uiState.value
+                var merged = previous.events
+                results.forEach { (league, isWide, result) ->
+                    leagueAttemptAtMillis[league.id] = finishedAtMillis
+                    val fetch = result.getOrNull()
+                    if (fetch != null && fetch.complete) {
+                        val band = if (isWide) {
+                            liveTvSportsEasternBandMillis(nowMillis, firstOffset = -3, lastOffset = 7)
+                        } else {
+                            liveTvSportsEasternBandMillis(nowMillis, firstOffset = -1, lastOffset = 1)
+                        }
+                        merged = mergeLiveTvSportsBand(
+                            current = merged,
+                            fetched = fetch.events,
+                            leagueIds = setOf(league.id),
+                            bandStartMillis = band.first,
+                            bandEndMillis = band.second,
+                            nowMillis = finishedAtMillis,
+                        )
+                        if (isWide) {
+                            leagueWideFetchedAtMillis[league.id] = finishedAtMillis
+                            leagueWideFailedAtMillis.remove(league.id)
+                        }
+                    } else if (isWide) {
+                        // Largo incompleto nao faz merge (apagaria jogo
+                        // do dia que falhou); tenta de novo apos a
+                        // espera curta, o estreito segue atualizando.
+                        leagueWideFailedAtMillis[league.id] = finishedAtMillis
+                    }
+                }
+                LiveTvSportsTeamsRepository.backfillLeagueIds(merged)
+                if (merged != previous.events) {
+                    persistSnapshot(merged, previous.updatedAtMillis)
+                }
+                _uiState.value = previous.copy(
+                    events = merged,
+                    hasLoaded = previous.hasLoaded || merged.isNotEmpty(),
+                    rateLimitedUntilMillis = rateLimitedUntilMillis,
+                    isStaleCache = previous.isStaleCache && merged.isNotEmpty(),
+                )
+                InAppLogger.info(
+                    SPORTS_LOG_TAG,
+                    "ESPN followed refresh: wide=${plan.wideLeagueIds.size} " +
+                        "narrow=${plan.narrowLeagueIds.size} events=${merged.size}",
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                log.w { "ESPN followed refresh failed: ${error.message}" }
+            }
+        }
+    }
+
+    private data class LeagueFetch(
+        val events: List<LiveTvSportsEvent>,
+        /** Todos os dias pedidos responderam (merge da faixa e seguro). */
+        val complete: Boolean,
+    )
+
+    private suspend fun fetchLeague(league: LiveTvSportsLeague, dates: LiveTvSportsDates): LeagueFetch =
+        fetchLeagueWindow(
+            league = league,
+            dates = dates,
+            dayIndices = leagueDayIndices(league),
+            allowBaseFallback = true,
+        )
+
+    /**
+     * Dias da liga na faixa -3..+7 (hoje = indice 3): principal a
+     * janela cheia, secundaria hoje+-1. O calculo antigo por raio
+     * (subList(3-5, 4+5)) lancava IndexOutOfBounds p/ liga principal
+     * e ela falhava inteira no refresh completo.
+     */
+    private fun leagueDayIndices(league: LiveTvSportsLeague): IntRange =
+        if (league.fetchWindowDays >= 11) {
+            0..10
+        } else {
+            val radius = ((league.fetchWindowDays - 1) / 2).coerceIn(0, 3)
+            (3 - radius)..(3 + radius)
+        }
+
+    private suspend fun fetchLeagueWindow(
+        league: LiveTvSportsLeague,
+        dates: LiveTvSportsDates,
+        dayIndices: IntRange,
+        allowBaseFallback: Boolean,
+    ): LeagueFetch {
         val base = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard"
         var lastError: Throwable? = null
         suspend fun attempt(url: String): List<LiveTvSportsEvent>? = try {
@@ -433,28 +619,36 @@ object LiveTvSportsRepository {
         // por dia e o caminho que responde, p/ todas as ligas.
         val perDay = mutableListOf<LiveTvSportsEvent>()
         var anyDaySucceeded = false
-        // Janela da liga centrada em hoje (indice 3 da faixa -3..+7):
-        // principal busca os 11 dias, secundaria so -1..+1.
-        val radius = ((league.fetchWindowDays - 1) / 2).coerceIn(0, 5)
-        val leagueDays = dates.days.subList(3 - radius, 4 + radius)
-        for (day in leagueDays) {
-            if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) break
-            attempt("$base?dates=$day&limit=200")?.let { events ->
+        var allDaysSucceeded = true
+        for (index in dayIndices) {
+            val day = dates.days[index]
+            if (Clock.System.now().toEpochMilliseconds() < rateLimitedUntilMillis) {
+                allDaysSucceeded = false
+                break
+            }
+            val events = attempt("$base?dates=$day&limit=200")
+            if (events == null) {
+                allDaysSucceeded = false
+            } else {
                 anyDaySucceeded = true
                 perDay += events
             }
         }
-        if (perDay.isNotEmpty()) return perDay
+        if (perDay.isNotEmpty()) return LeagueFetch(perDay, complete = allDaysSucceeded)
 
-        if (Clock.System.now().toEpochMilliseconds() >= rateLimitedUntilMillis) {
-            attempt(base)?.let { return it }
+        if (allowBaseFallback &&
+            Clock.System.now().toEpochMilliseconds() >= rateLimitedUntilMillis
+        ) {
+            // Scoreboard de hoje sem dates: cobre so hoje, entao nao
+            // conta como janela completa p/ merge de faixa.
+            attempt(base)?.let { return LeagueFetch(it, complete = false) }
         }
-        if (anyDaySucceeded) return emptyList()
+        if (anyDaySucceeded) return LeagueFetch(emptyList(), complete = allDaysSucceeded)
         throw lastError ?: IllegalStateException("No scoreboard response")
     }
 
     private suspend fun fetchScoreboard(league: LiveTvSportsLeague, url: String): List<LiveTvSportsEvent> {
-        val text = httpGetTextWithHeaders(url, headers)
+        val text = httpGetTextWithHeaders(url, espnHeaders)
         val root = json.parseToJsonElement(text) as? JsonObject ?: return emptyList()
         val raw = root.arr("events")
         var firstFailure: String? = null
@@ -523,6 +717,126 @@ object LiveTvSportsRepository {
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Refresh parcial da Home (puro, testavel)
+// ---------------------------------------------------------------------------------------------
+
+private const val FOLLOWED_WIDE_INTERVAL_MILLIS = 6L * 60L * 60L * 1000L
+private const val FOLLOWED_WIDE_RETRY_MILLIS = 15L * 60L * 1000L
+private const val FOLLOWED_LIVE_GATE_MILLIS = 60_000L
+private const val FOLLOWED_NARROW_GATE_MILLIS = 5L * 60L * 1000L
+
+/**
+ * Ligas do refresh parcial: a liga guardada de cada time seguido,
+ * mais a liga de jogo seguido perto (hoje+-1) -- o time pode jogar a
+ * copa no meio da semana e e esse jogo que a fileira mostra.
+ */
+internal fun liveTvSportsFollowedLeagueIds(
+    teams: List<LiveTvFollowedTeam>,
+    events: List<LiveTvSportsEvent>,
+    nowMillis: Long,
+): Set<String> {
+    val followedKeys = teams.mapTo(mutableSetOf()) { it.key }
+    val fromEvents = events
+        .filter { event ->
+            event.startMillis in (nowMillis - 24 * HOUR_MILLIS)..(nowMillis + 24 * HOUR_MILLIS) &&
+                event.hasFollowedTeam(followedKeys)
+        }
+        .map { it.league.id }
+    return teams.mapNotNullTo(mutableSetOf()) { it.leagueId } + fromEvents
+}
+
+internal data class LiveTvSportsFollowedFetchPlan(
+    val wideLeagueIds: Set<String>,
+    val narrowLeagueIds: Set<String>,
+)
+
+/**
+ * Quem busca o que agora. Largo (janela cheia) so p/ liga de time
+ * seguido, na primeira vez ou apos ~6h, com espera curta apos falha;
+ * o primeiro largo nao espera o portao do estreito. Estreito
+ * (hoje+-1) p/ o resto, portao de 60s com jogo ao vivo na liga e
+ * 5min senao, contados da ultima tentativa.
+ */
+internal fun liveTvSportsFollowedFetchPlan(
+    leagueIds: Set<String>,
+    followedLeagueIds: Set<String>,
+    attemptAtMillis: Map<String, Long>,
+    wideFetchedAtMillis: Map<String, Long>,
+    wideFailedAtMillis: Map<String, Long>,
+    liveLeagueIds: Set<String>,
+    nowMillis: Long,
+): LiveTvSportsFollowedFetchPlan {
+    val wide = mutableSetOf<String>()
+    val narrow = mutableSetOf<String>()
+    leagueIds.forEach { leagueId ->
+        val gate = if (leagueId in liveLeagueIds) {
+            FOLLOWED_LIVE_GATE_MILLIS
+        } else {
+            FOLLOWED_NARROW_GATE_MILLIS
+        }
+        val attemptAt = attemptAtMillis[leagueId]
+        val gatePassed = attemptAt == null || nowMillis - attemptAt >= gate
+        val wideFetchedAt = wideFetchedAtMillis[leagueId]
+        val wideFailedAt = wideFailedAtMillis[leagueId]
+        val wideDue = leagueId in followedLeagueIds &&
+            (wideFetchedAt == null || nowMillis - wideFetchedAt >= FOLLOWED_WIDE_INTERVAL_MILLIS) &&
+            (wideFailedAt == null || nowMillis - wideFailedAt >= FOLLOWED_WIDE_RETRY_MILLIS) &&
+            (wideFetchedAt == null || gatePassed)
+        when {
+            wideDue -> wide += leagueId
+            gatePassed -> narrow += leagueId
+        }
+    }
+    return LiveTvSportsFollowedFetchPlan(wideLeagueIds = wide, narrowLeagueIds = narrow)
+}
+
+/** Faixa [inicio, fim) dos dias ESPN (fuso leste fixo UTC-5, igual espnDates). */
+internal fun liveTvSportsEasternBandMillis(
+    nowMillis: Long,
+    firstOffset: Int,
+    lastOffset: Int,
+): Pair<Long, Long> {
+    val dayMillis = 24 * HOUR_MILLIS
+    val easternOffsetMillis = -5 * HOUR_MILLIS
+    val shifted = nowMillis + easternOffsetMillis
+    val dayStartShifted = shifted - ((shifted % dayMillis) + dayMillis) % dayMillis
+    val todayStart = dayStartShifted - easternOffsetMillis
+    return (todayStart + firstOffset * dayMillis) to (todayStart + (lastOffset + 1) * dayMillis)
+}
+
+/**
+ * Merge de faixa: troca so os jogos das ligas buscadas dentro da
+ * faixa; jogo fora da faixa e de outra liga fica como estava. O
+ * buscado vence duplicata e vale o mesmo filtro de validade do
+ * refresh completo.
+ */
+internal fun mergeLiveTvSportsBand(
+    current: List<LiveTvSportsEvent>,
+    fetched: List<LiveTvSportsEvent>,
+    leagueIds: Set<String>,
+    bandStartMillis: Long,
+    bandEndMillis: Long,
+    nowMillis: Long,
+): List<LiveTvSportsEvent> {
+    val kept = current.filterNot { event ->
+        event.league.id in leagueIds &&
+            event.startMillis >= bandStartMillis &&
+            event.startMillis < bandEndMillis
+    }
+    val fresh = fetched.filter { event ->
+        when (event.state) {
+            LiveTvSportsState.Live -> true
+            LiveTvSportsState.Upcoming -> event.startMillis - nowMillis <= 7 * 24 * HOUR_MILLIS
+            LiveTvSportsState.Finished -> nowMillis - event.startMillis <= 4 * 24 * HOUR_MILLIS
+        }
+    }
+    return (fresh + kept)
+        .distinctBy { "${it.league.id}:${it.id}" }
+        .sortedWith(liveTvSportsEventOrder)
+        .take(1600)
+}
 
 private const val SPORTS_CACHE_PATH = "live_tv/sports_snapshot.json"
 private const val SPORTS_RATE_LIMIT_PAUSE_MILLIS = 15L * 60L * 1000L
@@ -889,7 +1203,7 @@ internal fun LazyListScope.liveTvSportsList(
     onEventClick: (LiveTvSportsEvent) -> Unit = {},
     onChannelClick: (LiveTvSportsEvent, LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsEvent, LiveTvSportsAddonEvent) -> Unit,
-    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit = {},
+    onToggleFollowTeam: (LiveTvSportsCompetitor, String?) -> Unit = { _, _ -> },
     onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit = { _, _ -> },
 ) {
     items(events, key = { "sports:${it.league.id}:${it.id}" }) { event ->
@@ -925,7 +1239,7 @@ internal fun LiveTvSportsEventCard(
     onEventClick: (LiveTvSportsEvent) -> Unit = {},
     onChannelClick: (LiveTvSportsEvent, LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsEvent, LiveTvSportsAddonEvent) -> Unit,
-    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
+    onToggleFollowTeam: (LiveTvSportsCompetitor, String?) -> Unit,
     onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -950,7 +1264,7 @@ internal fun LiveTvSportsEventCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LiveTvSportsStatus(event = event, nowMillis = nowMillis)
+                LiveTvSportsStatus(event = event, nowMillis = nowMillis, hideScores = hideScores)
                 if (event.state == LiveTvSportsState.Upcoming) {
                     IconButton(
                         onClick = { onToggleReminder(event, channels.firstOrNull()?.channel) },
@@ -983,7 +1297,7 @@ internal fun LiveTvSportsEventCard(
                         dimmed = !hideScores && event.state == LiveTvSportsState.Finished &&
                             event.competitors.any { it.isWinner } && !competitor.isWinner,
                         isFollowed = liveTvSportsTeamKey(competitor) in followedTeamKeys,
-                        onToggleFollow = { onToggleFollowTeam(competitor) },
+                        onToggleFollow = { onToggleFollowTeam(competitor, event.league.id) },
                     )
                 }
             } else {
@@ -1033,7 +1347,7 @@ internal fun LiveTvSportsEventCard(
 }
 
 @Composable
-private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
+private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long, hideScores: Boolean) {
     val tokens = MaterialTheme.nuvio
     when (event.state) {
         LiveTvSportsState.Live -> Row(
@@ -1050,7 +1364,8 @@ private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
                     .background(Color(0xFFE53935))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
-            if (event.statusDetail.isNotBlank()) {
+            // Anti-spoiler: minuto/detalhe do ao vivo tambem some.
+            if (!hideScores && event.statusDetail.isNotBlank()) {
                 Text(
                     text = event.statusDetail,
                     style = MaterialTheme.typography.labelMedium,
@@ -1068,7 +1383,11 @@ private fun LiveTvSportsStatus(event: LiveTvSportsEvent, nowMillis: Long) {
         )
 
         LiveTvSportsState.Finished -> Text(
-            text = event.statusDetail.ifBlank { formatSportsStart(event.startMillis, nowMillis) },
+            text = if (hideScores) {
+                formatSportsStart(event.startMillis, nowMillis)
+            } else {
+                event.statusDetail.ifBlank { formatSportsStart(event.startMillis, nowMillis) }
+            },
             style = MaterialTheme.typography.labelMedium,
             color = tokens.colors.textMuted,
         )
@@ -1125,7 +1444,8 @@ internal fun LiveTvSportsCompetitorRow(
             text = competitor.name,
             style = MaterialTheme.typography.titleSmall,
             color = textColor,
-            fontWeight = if (competitor.isWinner) FontWeight.Bold else FontWeight.Medium,
+            // Anti-spoiler: vencedor em negrito so com placar visivel.
+            fontWeight = if (competitor.isWinner && showScore) FontWeight.Bold else FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

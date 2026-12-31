@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="live_tv_sports_home_title">Mostrar meus times na home</string>
+    <string name="live_tv_sports_home_description">Placar ao vivo e próximos jogos dos times que você segue.</string>
     <string name="live_tv_sports_my_teams">Meus times</string>
     <string name="live_tv_sports_follow_team">Seguir %1$s</string>
     <string name="live_tv_sports_unfollow_team">Deixar de seguir %1$s</string>

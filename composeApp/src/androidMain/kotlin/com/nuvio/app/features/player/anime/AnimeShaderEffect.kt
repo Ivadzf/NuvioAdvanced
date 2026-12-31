@@ -25,6 +25,8 @@ internal class AnimeShaderEffect(
     private val displayLongSide: Int,
     private val displayShortSide: Int,
     private val statusTracker: AnimeShaderStatusTracker? = null,
+    private val modeLabel: String? = null,
+    private val forceMinimumUpscaleTarget: Boolean = true,
 ) : GlEffect {
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
@@ -36,10 +38,12 @@ internal class AnimeShaderEffect(
             displayShortSide = displayShortSide,
             useHdr = useHdr,
             statusTracker = statusTracker,
+            modeLabel = modeLabel,
+            forceMinimumUpscaleTarget = forceMinimumUpscaleTarget,
         )
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean =
-        planFor(passes, inputWidth, inputHeight, displayLongSide, displayShortSide).passes.isEmpty()
+        planFor(passes, inputWidth, inputHeight, displayLongSide, displayShortSide, forceMinimumUpscaleTarget).passes.isEmpty()
 
     companion object {
         fun planFor(
@@ -48,6 +52,7 @@ internal class AnimeShaderEffect(
             inputHeight: Int,
             displayLongSide: Int,
             displayShortSide: Int,
+            forceMinimumUpscaleTarget: Boolean = true,
         ): MpvShaderPlan {
             val input = MpvTextureSize(inputWidth, inputHeight)
             val plan = MpvUserShaderParser.plan(
@@ -55,7 +60,7 @@ internal class AnimeShaderEffect(
                 input = input,
                 output = fitToDisplay(input, displayLongSide, displayShortSide),
             )
-            val target = targetSize(input, displayLongSide, displayShortSide)
+            val target = targetSize(input, displayLongSide, displayShortSide, forceMinimumUpscaleTarget)
             val output = plan.outputSize
             val upscaledPastTarget = output.width > input.width &&
                 (output.width > target.width || output.height > target.height)
@@ -63,8 +68,15 @@ internal class AnimeShaderEffect(
             return plan.copy(outputSize = if (target.width >= input.width) target else input)
         }
 
-        fun targetSize(input: MpvTextureSize, displayLongSide: Int, displayShortSide: Int): MpvTextureSize {
+        fun targetSize(
+            input: MpvTextureSize,
+            displayLongSide: Int,
+            displayShortSide: Int,
+            forceMinimumUpscaleTarget: Boolean = true,
+        ): MpvTextureSize {
             val display = fitToDisplay(input, displayLongSide, displayShortSide)
+            // Performance: o upscale para na resolução da tela.
+            if (!forceMinimumUpscaleTarget) return display
             val minimum = fitToDisplay(input, AnimeShaders.MINIMUM_UPSCALE_LONG_SIDE, AnimeShaders.MINIMUM_UPSCALE_SHORT_SIDE)
             return if (minimum.width.toLong() * minimum.height > display.width.toLong() * display.height) minimum else display
         }
@@ -97,6 +109,8 @@ private class AnimeShaderProgram(
     private val displayShortSide: Int,
     private val useHdr: Boolean,
     private val statusTracker: AnimeShaderStatusTracker?,
+    private val modeLabel: String? = null,
+    private val forceMinimumUpscaleTarget: Boolean = true,
 ) : BaseGlShaderProgram(useHdr, OUTPUT_FRAME_CAPACITY) {
 
     private class CompiledPass(
@@ -138,6 +152,7 @@ private class AnimeShaderProgram(
                     inputHeight = inputHeight,
                     displayLongSide = displayLongSide,
                     displayShortSide = displayShortSide,
+                    forceMinimumUpscaleTarget = forceMinimumUpscaleTarget,
                 )
                 candidate.passes.forEach { planned ->
                     if (planned.pass !in compiled) {
@@ -163,7 +178,7 @@ private class AnimeShaderProgram(
                 plan = MpvShaderPlan(emptyList(), inputSize)
             }
         }
-        statusTracker?.publish(this, plan.toAnimeEnhancementStatus(inputSize, sharpenPasses, upscalePasses))
+        statusTracker?.publish(this, plan.toAnimeEnhancementStatus(inputSize, sharpenPasses, upscalePasses, modeLabel))
         if (copyPass == null) {
             copyPass = try {
                 compile(COPY_VERTEX_SHADER, RESAMPLE_FRAGMENT_SHADER, listOf(MAIN))

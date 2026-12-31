@@ -1037,6 +1037,7 @@ private fun ExoPlayerSurface(
                     upscaleEnabled = animeUpscaleEnabled,
                     lineSharpenEnabled = animeLineSharpenEnabled,
                     sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
+                    animeMode = liveAnimeSettings.androidAnimeMode,
                     colorBuilt = colorVideoEffects.isNotEmpty(),
                     effectsWithoutColor = effectsWithoutColor,
                 )
@@ -1065,6 +1066,7 @@ private fun ExoPlayerSurface(
                         upscaleEnabled = animeUpscaleEnabled,
                         lineSharpenEnabled = animeLineSharpenEnabled,
                         sharpenMode = liveAnimeSettings.androidAnimeSharpenMode,
+                        animeMode = liveAnimeSettings.androidAnimeMode,
                         colorBuilt = colorVideoEffects.isNotEmpty(),
                         effectsWithoutColor = effectsWithoutColor,
                     )
@@ -1574,11 +1576,12 @@ private fun ExoPlayerSurface(
         liveSettings.androidAnimeUpscaleEnabled,
         liveSettings.androidAnimeLineSharpenEnabled,
         liveSettings.androidAnimeSharpenMode,
+        liveSettings.androidAnimeMode,
     ) {
         val upscale = animeContent && liveSettings.androidAnimeUpscaleEnabled
         val sharpen = animeContent && liveSettings.androidAnimeLineSharpenEnabled
         if (playerSettings.tunnelingEnabled) return@LaunchedEffect
-        if (exoVideoEffects.matches(upscale, sharpen, liveSettings.androidAnimeSharpenMode)) return@LaunchedEffect
+        if (exoVideoEffects.matches(upscale, sharpen, liveSettings.androidAnimeSharpenMode, liveSettings.androidAnimeMode)) return@LaunchedEffect
         if (!exoVideoEffects.pipelineConfigured && !upscale && !sharpen) {
             exoVideoEffects.update(
                 pipelineConfigured = exoVideoEffects.colorBuilt,
@@ -1586,6 +1589,7 @@ private fun ExoPlayerSurface(
                 upscaleEnabled = false,
                 lineSharpenEnabled = false,
                 sharpenMode = liveSettings.androidAnimeSharpenMode,
+                animeMode = liveSettings.androidAnimeMode,
                 colorBuilt = exoVideoEffects.colorBuilt,
             )
             return@LaunchedEffect
@@ -3309,6 +3313,7 @@ private fun LibmpvPlayerSurface(
         liveAnimeSettings.androidAnimeUpscaleEnabled,
         liveAnimeSettings.androidAnimeLineSharpenEnabled,
         liveAnimeSettings.androidAnimeSharpenMode,
+        liveAnimeSettings.androidAnimeMode,
         liveAnimeSettings.androidMpvShaderPreset,
     ) {
         val view = playerViewRef ?: return@LaunchedEffect
@@ -5778,6 +5783,7 @@ private data class AnimeToggles(
     val androidAnimeUpscaleEnabled: Boolean,
     val androidAnimeLineSharpenEnabled: Boolean,
     val androidAnimeSharpenMode: Int,
+    val androidAnimeMode: Int,
     val androidMpvShaderPreset: Int,
 )
 
@@ -5785,6 +5791,7 @@ private fun PlayerSettingsUiState.animeToggles() = AnimeToggles(
     androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
     androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
     androidAnimeSharpenMode = androidAnimeSharpenMode,
+    androidAnimeMode = androidAnimeMode,
     androidMpvShaderPreset = androidMpvShaderPreset,
 )
 
@@ -5856,6 +5863,8 @@ private class ExoVideoEffectsHolder {
     private var lineSharpenEnabled = false
     @Volatile
     private var sharpenMode = -1
+    @Volatile
+    private var animeMode = -1
 
     fun update(
         pipelineConfigured: Boolean,
@@ -5863,6 +5872,7 @@ private class ExoVideoEffectsHolder {
         upscaleEnabled: Boolean,
         lineSharpenEnabled: Boolean,
         sharpenMode: Int,
+        animeMode: Int,
         colorBuilt: Boolean,
         effectsWithoutColor: List<Effect>? = null,
     ) {
@@ -5871,6 +5881,7 @@ private class ExoVideoEffectsHolder {
         this.upscaleEnabled = upscaleEnabled
         this.lineSharpenEnabled = lineSharpenEnabled
         this.sharpenMode = sharpenMode
+        this.animeMode = animeMode
         this.colorBuilt = colorBuilt
         if (effectsWithoutColor != null) this.effectsWithoutColor = effectsWithoutColor
     }
@@ -5881,10 +5892,11 @@ private class ExoVideoEffectsHolder {
         pipelineConfigured = effectsWithoutColor.isNotEmpty()
     }
 
-    fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean, sharpenMode: Int): Boolean =
+    fun matches(upscaleEnabled: Boolean, lineSharpenEnabled: Boolean, sharpenMode: Int, animeMode: Int): Boolean =
         this.upscaleEnabled == upscaleEnabled &&
             this.lineSharpenEnabled == lineSharpenEnabled &&
-            this.sharpenMode == sharpenMode
+            this.sharpenMode == sharpenMode &&
+            this.animeMode == animeMode
 
     fun libassRenderMode(configuredMode: String): String =
         if (animeBuilt) "VIDEO_EFFECT" else configuredMode

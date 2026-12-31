@@ -31,4 +31,11 @@
     <string name="smart_streams_custom_reset">Repor ordenação e espera</string>
     <string name="smart_streams_drag_handle">Arrastar para reordenar %1$s</string>
     <string name="smart_streams_precise_probe_cancel">Parar medição</string>
+    <string name="smart_streams_quality_title">Perfil de qualidade</string>
+    <string name="smart_streams_quality_efficiency">Eficiência</string>
+    <string name="smart_streams_quality_balanced">Equilibrado</string>
+    <string name="smart_streams_quality_maximum">Máximo</string>
+    <string name="smart_streams_quality_efficiency_description">Ficheiros mais pequenos que continuam a parecer bem neste ecrã.</string>
+    <string name="smart_streams_quality_balanced_description">Boa qualidade de imagem sem ficheiros enormes. Recomendado.</string>
+    <string name="smart_streams_quality_maximum_description">A maior qualidade que este aparelho aguenta. Os ficheiros podem ser muito grandes e parar em internet lenta.</string>
 </resources>

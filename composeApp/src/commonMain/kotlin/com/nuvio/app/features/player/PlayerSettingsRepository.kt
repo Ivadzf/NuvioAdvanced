@@ -90,7 +90,8 @@ data class PlayerSettingsUiState(
     val androidLibmpvYuv420pEnabled: Boolean = false,
     val androidAnimeUpscaleEnabled: Boolean = false,
     val androidAnimeLineSharpenEnabled: Boolean = false,
-    val androidAnimeSharpenMode: Int = AnimeSharpenModeQuality,
+    val androidAnimeSharpenMode: Int = AnimeSharpenModeBalanced,
+    val androidAnimeMode: Int = AnimeModeA,
     val androidMpvShaderPreset: Int = MpvShaderPresetOff,
     val animePresetIndex: Int = 0,
     val animeAllMedia: Boolean = false,
@@ -260,7 +261,8 @@ object PlayerSettingsRepository {
     private var androidLibmpvYuv420pEnabled = false
     private var androidAnimeUpscaleEnabled = false
     private var androidAnimeLineSharpenEnabled = false
-    private var androidAnimeSharpenMode = AnimeSharpenModeQuality
+    private var androidAnimeSharpenMode = AnimeSharpenModeBalanced
+    private var androidAnimeMode = AnimeModeA
     private var androidMpvShaderPreset = MpvShaderPresetOff
     private var animePresetIndex = 0
     private var animeAllMedia = false
@@ -406,7 +408,8 @@ object PlayerSettingsRepository {
         androidLibmpvYuv420pEnabled = false
         androidAnimeUpscaleEnabled = false
         androidAnimeLineSharpenEnabled = false
-        androidAnimeSharpenMode = AnimeSharpenModeQuality
+        androidAnimeSharpenMode = AnimeSharpenModeBalanced
+        androidAnimeMode = AnimeModeA
         androidMpvShaderPreset = MpvShaderPresetOff
         animePresetIndex = 0
         animeAllMedia = false
@@ -603,8 +606,10 @@ object PlayerSettingsRepository {
         androidLibmpvYuv420pEnabled = PlayerSettingsStorage.loadAndroidLibmpvYuv420pEnabled() ?: false
         androidAnimeUpscaleEnabled = PlayerSettingsStorage.loadAndroidAnimeUpscaleEnabled() ?: false
         androidAnimeLineSharpenEnabled = PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled() ?: false
-        androidAnimeSharpenMode = (PlayerSettingsStorage.loadAndroidAnimeSharpenMode() ?: AnimeSharpenModeQuality)
+        androidAnimeSharpenMode = (PlayerSettingsStorage.loadAndroidAnimeSharpenMode() ?: AnimeSharpenModeBalanced)
             .coerceIn(AnimeSharpenModePerformance, AnimeSharpenModeQuality)
+        androidAnimeMode = (PlayerSettingsStorage.loadAndroidAnimeMode() ?: AnimeModeA)
+            .coerceIn(AnimeModeA, AnimeModeCA)
         androidMpvShaderPreset = (PlayerSettingsStorage.loadAndroidMpvShaderPreset() ?: MpvShaderPresetOff)
             .coerceIn(MpvShaderPresetOff, MpvShaderPresetVibrance)
         animePresetIndex = PlayerSettingsStorage.loadAnimePresetIndex() ?: 0
@@ -1235,6 +1240,15 @@ object PlayerSettingsRepository {
         androidAnimeSharpenMode = coerced
         publish()
         PlayerSettingsStorage.saveAndroidAnimeSharpenMode(coerced)
+    }
+
+    fun setAndroidAnimeMode(mode: Int) {
+        ensureLoaded()
+        val coerced = mode.coerceIn(AnimeModeA, AnimeModeCA)
+        if (androidAnimeMode == coerced) return
+        androidAnimeMode = coerced
+        publish()
+        PlayerSettingsStorage.saveAndroidAnimeMode(coerced)
     }
 
     fun setAndroidMpvShaderPreset(preset: Int) {
@@ -1976,6 +1990,7 @@ object PlayerSettingsRepository {
             androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
             androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
             androidAnimeSharpenMode = androidAnimeSharpenMode,
+            androidAnimeMode = androidAnimeMode,
             androidMpvShaderPreset = androidMpvShaderPreset,
             animePresetIndex = animePresetIndex,
             animeAllMedia = animeAllMedia,
@@ -2081,6 +2096,31 @@ internal fun normalizePlayerSkipSeconds(seconds: Int?): Int =
 const val AnimeSharpenModePerformance = 0
 const val AnimeSharpenModeBalanced = 1
 const val AnimeSharpenModeQuality = 2
+
+const val AnimeModeA = 0
+const val AnimeModeB = 1
+const val AnimeModeC = 2
+const val AnimeModeAA = 3
+const val AnimeModeBB = 4
+const val AnimeModeCA = 5
+val AnimeModeNames = listOf("A", "B", "C", "A+A", "B+B", "C+A")
+
+internal fun availableAnimeModes(tier: Int): List<Int> = when (tier) {
+    AnimeSharpenModePerformance -> emptyList()
+    AnimeSharpenModeQuality -> AnimeModeNames.indices.toList()
+    else -> listOf(AnimeModeA, AnimeModeB, AnimeModeC)
+}
+
+internal fun effectiveAnimeMode(mode: Int, tier: Int): Int? {
+    val available = availableAnimeModes(tier)
+    if (available.isEmpty()) return null
+    if (mode in available) return mode
+    return when (mode) {
+        AnimeModeBB -> AnimeModeB
+        AnimeModeCA -> AnimeModeC
+        else -> AnimeModeA
+    }
+}
 
 /** Presets de shader do Libmpv (Lote 2), além dos toggles Anime4K. */
 const val MpvShaderPresetOff = 0

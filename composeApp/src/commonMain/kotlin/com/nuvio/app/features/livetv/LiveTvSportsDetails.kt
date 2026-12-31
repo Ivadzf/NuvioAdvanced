@@ -107,10 +107,9 @@ internal sealed interface LiveTvSportsDetailsResult {
 
 internal object LiveTvSportsDetailsRepository {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val headers = mapOf(
-        "Accept" to "application/json",
-        "User-Agent" to "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
-    )
+    // Sem User-Agent de navegador, igual ao placar: com UA Chrome a
+    // ESPN passou a recusar os pedidos (Enhanced 7a8bc39).
+    private val espnHeaders = mapOf("Accept" to "application/json")
     private data class Cached(val atMillis: Long, val details: LiveTvSportsGameDetails)
     private val cache = mutableMapOf<String, Cached>()
 
@@ -167,7 +166,7 @@ internal object LiveTvSportsDetailsRepository {
     }
 
     private suspend fun fetchJson(url: String): JsonObject {
-        val text = withTimeoutOrNull(20_000L) { httpGetTextWithHeaders(url, headers) }
+        val text = withTimeoutOrNull(20_000L) { httpGetTextWithHeaders(url, espnHeaders) }
             ?: error("timeout")
         return json.parseToJsonElement(text) as? JsonObject ?: error("unreadable response")
     }

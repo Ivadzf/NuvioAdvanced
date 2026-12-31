@@ -333,7 +333,20 @@
 // Continuar): ate 4 proximos episodios das acompanhadas do snapshot
 // do calendario (sem rede nova), countdown recalculado a cada update
 // de 30min, tocar abre a ficha. MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10136
+// 10137: lote Enhanced pos-1.1.0 (2026-12-31, go do Davi, adaptado,
+// sem cherry-pick): Anime4K modos A/B/C/A+A/B+B/C+A + tiers
+// (Performance sem alvo 1440, Balanced padrao sem valor salvo,
+// Quality 6 modos, shaders Soft/Denoise novos, Line_Sharpen mais
+// forte, Thin fora da cadeia, preset mpv/DV mantidos); fileira
+// Meus times na Home (builtin ordenavel/ocultavel, refresh parcial
+// so ligas seguidas, anti-spoiler completo, vazamento de perfil
+// corrigido, gate infantil, UA Chrome fora dos pedidos ESPN e
+// janela das ligas principais corrigida); Smart Streams perfil de
+// qualidade Eficiencia/Equilibrado/Maximo + compressao so dentro
+// do score (audio/prova/Maior qualidade mandam), runtime real do
+// titulo, Play best = primeiro playable da lista exibida e
+// contadores de seeds nao viram 4K. MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10137
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

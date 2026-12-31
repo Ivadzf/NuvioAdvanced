@@ -385,6 +385,9 @@ fun StreamsScreen(
 
         if (isTabletLayout) {
             TabletStreamsLayout(
+                type = type,
+                metaId = parentMetaId,
+                videoId = videoId,
                 isEpisode = isEpisode,
                 showSearchField = streamDisplaySettings.showStreamSearch,
                 searchQuery = streamSearchQuery,
@@ -413,6 +416,9 @@ fun StreamsScreen(
             )
         } else {
             MobileStreamsLayout(
+                type = type,
+                metaId = parentMetaId,
+                videoId = videoId,
                 isEpisode = isEpisode,
                 showSearchField = streamDisplaySettings.showStreamSearch,
                 searchQuery = streamSearchQuery,
@@ -550,6 +556,9 @@ fun StreamsScreen(
 
 @Composable
 private fun MobileStreamsLayout(
+    type: String,
+    metaId: String?,
+    videoId: String?,
     isEpisode: Boolean,
     showSearchField: Boolean,
     searchQuery: String,
@@ -640,7 +649,11 @@ private fun MobileStreamsLayout(
                             listState = listUiState.uiState,
                             allState = uiState,
                             debridEnabled = debridEnabled,
-                            isEpisode = isEpisode,
+                            type = type,
+                            metaId = metaId,
+                            videoId = videoId,
+                            season = seasonNumber,
+                            episode = episodeNumber,
                         ).also { state ->
                             SmartStreamControls(
                                 state = state,

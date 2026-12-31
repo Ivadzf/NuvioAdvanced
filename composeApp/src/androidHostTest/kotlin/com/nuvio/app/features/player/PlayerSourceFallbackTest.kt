@@ -221,7 +221,7 @@ class PlayerSourceFallbackTest {
             failedAddonId = "test",
             failedInfoHash = null,
             failedStream = failed,
-            isEpisode = false,
+            runtimeSeconds = 120 * 60,
             debridEnabled = false,
         )
 
@@ -245,7 +245,7 @@ class PlayerSourceFallbackTest {
             failedAddonId = "test",
             failedInfoHash = null,
             failedStream = null,
-            isEpisode = false,
+            runtimeSeconds = 120 * 60,
             debridEnabled = false,
         )
 

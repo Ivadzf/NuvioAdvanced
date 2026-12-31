@@ -56,7 +56,14 @@ import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.TvHomeFocusRequesters
 import com.nuvio.app.core.ui.tvFocusRing
+import com.nuvio.app.core.ui.tvFocusTarget
+import com.nuvio.app.core.ui.tvInitialFocus
+import com.nuvio.app.features.home.HomeBuiltinRow
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.settings.SettingsSwitchRow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -114,6 +121,8 @@ import nuvio.composeapp.generated.resources.live_tv_sports_filter_live
 import nuvio.composeapp.generated.resources.live_tv_sports_follow_team
 import nuvio.composeapp.generated.resources.live_tv_sports_games_count
 import nuvio.composeapp.generated.resources.live_tv_sports_live_badge
+import nuvio.composeapp.generated.resources.live_tv_sports_home_description
+import nuvio.composeapp.generated.resources.live_tv_sports_home_title
 import nuvio.composeapp.generated.resources.live_tv_sports_my_teams
 import nuvio.composeapp.generated.resources.live_tv_sports_no_watch_path
 import nuvio.composeapp.generated.resources.live_tv_sports_search_teams
@@ -193,6 +202,16 @@ internal object LiveTvSportsHubPrefsRepository {
         if (hasLoaded) return
         hasLoaded = true
         _prefs.value = decodeLiveTvSportsHubPrefs(LiveTvStorage.loadSportsHubPrefsBlob().orEmpty())
+    }
+
+    /**
+     * Troca de perfil: favoritas/recolhidas/anti-spoiler sao do perfil
+     * (chave com perfil no storage), mas sem isto o cache em memoria
+     * do perfil anterior vazava p/ o novo ate o app reiniciar.
+     */
+    fun onProfileChanged() {
+        hasLoaded = false
+        ensureLoaded()
     }
 
     private fun update(transform: (LiveTvSportsHubPrefs) -> LiveTvSportsHubPrefs) {
@@ -475,10 +494,132 @@ internal fun LiveTvSportsHubChips(
 // Live now + cabecalho de liga
 // ---------------------------------------------------------------------------------------------
 
+internal val LiveTvSportsGameCardWidth = 296.dp
+internal val LiveTvSportsGameCardMinHeight = 128.dp
+
+/**
+ * Cartao de jogo compartilhado (Live now da aba Esportes e fileira
+ * My teams da Home). Anti-spoiler completo: sem placar, sem vencedor
+ * em negrito/apagado, sem minuto nem detalhe de encerrado.
+ */
+@Composable
+internal fun LiveTvSportsGameCard(
+    event: LiveTvSportsEvent,
+    hideScores: Boolean,
+    nowMillis: Long,
+    modifier: Modifier = Modifier,
+    containerColor: Color? = null,
+    isFirstItem: Boolean = false,
+    tvInitialFocusFirstItem: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    // TV: 1o card da fileira volta pra sidebar com esquerda; se a
+    // fileira e a primeira visivel da Home, ele tambem e o alvo do
+    // foco inicial e do direita da sidebar (igual as outras fileiras).
+    // Focar o cartao nao avisa o hero: jogo nao troca a arte do topo.
+    val focusModifier = if (isFirstItem) {
+        Modifier
+            .tvFocusTarget(
+                requester = if (tvInitialFocusFirstItem) {
+                    TvHomeFocusRequesters.firstRowItem
+                } else {
+                    null
+                },
+                left = TvHomeFocusRequesters.sidebarHome,
+                up = if (tvInitialFocusFirstItem) TvHomeFocusRequesters.hero else null,
+            )
+            .tvInitialFocus(
+                requester = TvHomeFocusRequesters.firstRowItem,
+                enabled = tvInitialFocusFirstItem,
+            )
+    } else {
+        Modifier
+    }
+    Surface(
+        modifier = modifier
+            .tvFocusRing(shape = tokens.shapes.compactCard)
+            .then(focusModifier),
+        onClick = onClick,
+        color = containerColor ?: tokens.colors.surface,
+        shape = tokens.shapes.compactCard,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = event.league.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.colors.textMuted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                when (event.state) {
+                    LiveTvSportsState.Live -> LiveTvSportsLiveBadge(
+                        statusDetail = if (hideScores) "" else event.statusDetail,
+                    )
+                    LiveTvSportsState.Upcoming -> Text(
+                        text = formatSportsStart(event.startMillis, nowMillis),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                    LiveTvSportsState.Finished -> Text(
+                        text = if (hideScores) {
+                            formatSportsStart(event.startMillis, nowMillis)
+                        } else {
+                            event.statusDetail.ifBlank {
+                                formatSportsStart(event.startMillis, nowMillis)
+                            }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.colors.textMuted,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (event.competitors.size >= 2) {
+                event.competitors.forEach { competitor ->
+                    LiveTvSportsCompetitorRow(
+                        competitor = competitor,
+                        showScore = !hideScores && event.state != LiveTvSportsState.Upcoming,
+                        dimmed = !hideScores &&
+                            event.state == LiveTvSportsState.Finished &&
+                            event.competitors.any { it.isWinner } &&
+                            !competitor.isWinner,
+                    )
+                }
+            } else {
+                Text(
+                    text = event.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (hideScores && event.state != LiveTvSportsState.Upcoming) {
+                Text(
+                    text = stringResource(Res.string.live_tv_sports_vs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.colors.textMuted,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun LiveTvSportsLiveNow(
     events: List<LiveTvSportsEvent>,
     hideScores: Boolean,
+    nowMillis: Long,
     onEventClick: (LiveTvSportsEvent) -> Unit,
     onSeeAll: () -> Unit,
 ) {
@@ -509,54 +650,15 @@ internal fun LiveTvSportsLiveNow(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s8)) {
             items(events, key = { "live-now:${liveTvSportsEventKey(it)}" }) { event ->
-                Surface(
-                    modifier = Modifier.width(264.dp),
+                LiveTvSportsGameCard(
+                    event = event,
+                    hideScores = hideScores,
+                    nowMillis = nowMillis,
+                    modifier = Modifier
+                        .width(LiveTvSportsGameCardWidth)
+                        .heightIn(min = LiveTvSportsGameCardMinHeight),
                     onClick = { onEventClick(event) },
-                    color = tokens.colors.surface,
-                    shape = tokens.shapes.compactCard,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = event.league.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.colors.textMuted,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            LiveTvSportsLiveBadge(statusDetail = event.statusDetail)
-                        }
-                        if (event.competitors.size >= 2) {
-                            event.competitors.forEach { competitor ->
-                                LiveTvSportsCompetitorRow(
-                                    competitor = competitor,
-                                    showScore = !hideScores,
-                                    dimmed = false,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = event.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = tokens.colors.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (hideScores) {
-                            Text(
-                                text = stringResource(Res.string.live_tv_sports_vs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.colors.textMuted,
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
     }
@@ -682,7 +784,7 @@ internal fun LiveTvSportsGameSheet(
     onDismiss: () -> Unit,
     onChannelClick: (LiveTvChannel) -> Unit,
     onAddonEventClick: (LiveTvSportsAddonEvent) -> Unit,
-    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
+    onToggleFollowTeam: (LiveTvSportsCompetitor, String?) -> Unit,
     onToggleReminder: (LiveTvSportsEvent, LiveTvChannel?) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -707,7 +809,10 @@ internal fun LiveTvSportsGameSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
                 when (event.state) {
-                    LiveTvSportsState.Live -> LiveTvSportsLiveBadge(statusDetail = event.statusDetail)
+                    // Anti-spoiler: minuto/detalhe somem com o placar.
+                    LiveTvSportsState.Live -> LiveTvSportsLiveBadge(
+                        statusDetail = if (hideScores) "" else event.statusDetail,
+                    )
                     LiveTvSportsState.Upcoming -> Text(
                         text = formatSportsStart(event.startMillis, nowMillis),
                         style = MaterialTheme.typography.labelLarge,
@@ -715,7 +820,13 @@ internal fun LiveTvSportsGameSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     LiveTvSportsState.Finished -> Text(
-                        text = event.statusDetail.ifBlank { formatSportsStart(event.startMillis, nowMillis) },
+                        text = if (hideScores) {
+                            formatSportsStart(event.startMillis, nowMillis)
+                        } else {
+                            event.statusDetail.ifBlank {
+                                formatSportsStart(event.startMillis, nowMillis)
+                            }
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.colors.textMuted,
                     )
@@ -729,7 +840,7 @@ internal fun LiveTvSportsGameSheet(
                         dimmed = !hideScores && event.state == LiveTvSportsState.Finished &&
                             event.competitors.any { it.isWinner } && !competitor.isWinner,
                         isFollowed = liveTvSportsTeamKey(competitor) in followedTeamKeys,
-                        onToggleFollow = { onToggleFollowTeam(competitor) },
+                        onToggleFollow = { onToggleFollowTeam(competitor, event.league.id) },
                     )
                 }
                 if (hideScores && event.state != LiveTvSportsState.Upcoming) {
@@ -1450,7 +1561,7 @@ internal fun LiveTvSportsTeamPickerSheet(
     options: List<LiveTvSportsTeamOption>,
     followedTeamKeys: Set<String>,
     onDismiss: () -> Unit,
-    onToggleFollowTeam: (LiveTvSportsCompetitor) -> Unit,
+    onToggleFollowTeam: (LiveTvSportsCompetitor, String?) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1485,6 +1596,26 @@ internal fun LiveTvSportsTeamPickerSheet(
                 style = MaterialTheme.typography.titleMedium,
                 color = tokens.colors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
+            )
+            // Mostrar na Home espelha a fileira nativa das Configuracoes
+            // da Home: mesma fonte unica (setBuiltinRowVisible), sem
+            // interruptor paralelo guardado no hub.
+            val homeSettings by remember {
+                HomeCatalogSettingsRepository.snapshot()
+                HomeCatalogSettingsRepository.uiState
+            }.collectAsStateWithLifecycle()
+            SettingsSwitchRow(
+                title = stringResource(Res.string.live_tv_sports_home_title),
+                description = stringResource(Res.string.live_tv_sports_home_description),
+                checked = HomeBuiltinRow.MY_TEAMS !in homeSettings.hiddenBuiltinRows,
+                isTablet = false,
+                horizontalPadding = 0.dp,
+                onCheckedChange = { visible ->
+                    HomeCatalogSettingsRepository.setBuiltinRowVisible(
+                        HomeBuiltinRow.MY_TEAMS,
+                        visible,
+                    )
+                },
             )
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1532,7 +1663,7 @@ internal fun LiveTvSportsTeamPickerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onToggleFollowTeam(competitor) }
+                            .clickable { onToggleFollowTeam(competitor, option.league.id) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

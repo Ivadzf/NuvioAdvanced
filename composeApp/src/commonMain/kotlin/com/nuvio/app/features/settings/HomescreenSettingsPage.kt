@@ -53,7 +53,9 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_home_rows_section
 import nuvio.composeapp.generated.resources.settings_home_rows_description
+import nuvio.composeapp.generated.resources.live_tv_sports_home_description
 import nuvio.composeapp.generated.resources.settings_home_row_continue
+import nuvio.composeapp.generated.resources.settings_home_row_my_teams
 import nuvio.composeapp.generated.resources.settings_home_row_upcoming
 import nuvio.composeapp.generated.resources.settings_home_row_for_you
 import nuvio.composeapp.generated.resources.settings_home_row_catalogs
@@ -257,6 +259,8 @@ private fun HomeBuiltinRowsSection(isTablet: Boolean) {
                         Text(
                             text = stringResource(
                                 when (row) {
+                                    HomeBuiltinRow.MY_TEAMS ->
+                                        Res.string.settings_home_row_my_teams
                                     HomeBuiltinRow.CONTINUE_WATCHING ->
                                         Res.string.settings_home_row_continue
                                     HomeBuiltinRow.UPCOMING ->
@@ -271,6 +275,15 @@ private fun HomeBuiltinRowsSection(isTablet: Boolean) {
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Medium,
                         )
+                        if (row == HomeBuiltinRow.MY_TEAMS) {
+                            Text(
+                                text = stringResource(
+                                    Res.string.live_tv_sports_home_description,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (row == HomeBuiltinRow.CATALOGS) {
                             Text(
                                 text = stringResource(

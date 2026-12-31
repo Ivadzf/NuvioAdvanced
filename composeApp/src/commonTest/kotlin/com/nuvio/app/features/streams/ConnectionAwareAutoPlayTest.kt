@@ -53,7 +53,7 @@ class ConnectionAwareAutoPlayTest {
         settings = settings,
         device = device,
         debridEnabled = false,
-        isEpisode = true,
+        runtimeSeconds = 45 * 60,
         measuredMbps = measuredMbps,
         preferredLanguages = listOf("pt"),
     )

@@ -48,10 +48,11 @@ enum class HomeCatalogRowPlacement(val storageValue: String) {
 /**
  * Built-in home blocks that sit around the catalog/collection rows.
  * Catalog and collection rows already hide/reorder individually; these
- * blocks only had a fixed position. Default order below is the historic
- * layout, so profiles without a stored preference see no change.
+ * blocks only had a fixed position. My teams leads the default order
+ * (above Continue Watching); the rest keeps the historic layout.
  */
 enum class HomeBuiltinRow(val storageValue: String, val canHide: Boolean) {
+    MY_TEAMS("my_teams", canHide = true),
     CONTINUE_WATCHING("continue_watching", canHide = true),
     UPCOMING("upcoming", canHide = true),
     FOR_YOU("for_you", canHide = true),
@@ -70,7 +71,20 @@ enum class HomeBuiltinRow(val storageValue: String, val canHide: Boolean) {
 
 internal fun normalizeHomeBuiltinRowOrder(values: List<String>): List<HomeBuiltinRow> {
     val stored = values.mapNotNull(HomeBuiltinRow::fromStorage).distinct()
-    return stored + HomeBuiltinRow.defaultOrder.filterNot { it in stored }
+    val missing = HomeBuiltinRow.defaultOrder.filterNot { it in stored }
+    if (HomeBuiltinRow.MY_TEAMS !in missing) return stored + missing
+    // My teams arrived after profiles already stored an order: a stored
+    // order without it gets it right before Continue Watching (its
+    // default place), not appended after Catalogs. The other missing
+    // rows keep appending in default order.
+    val rest = missing.filterNot { it == HomeBuiltinRow.MY_TEAMS }
+    val continueIndex = stored.indexOf(HomeBuiltinRow.CONTINUE_WATCHING)
+    val withMyTeams = if (continueIndex >= 0) {
+        stored.toMutableList().apply { add(continueIndex, HomeBuiltinRow.MY_TEAMS) }
+    } else {
+        listOf(HomeBuiltinRow.MY_TEAMS) + stored
+    }
+    return withMyTeams + rest
 }
 
 internal fun normalizeHiddenHomeBuiltinRows(values: List<String>): Set<HomeBuiltinRow> =
