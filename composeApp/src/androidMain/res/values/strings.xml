@@ -13,4 +13,14 @@
     <string name="widget_continue_empty">Nothing in progress yet. Tap to open Nuvio Advanced.</string>
     <string name="widget_continue_description">Your in-progress movies and episodes</string>
     <string name="widget_continue_watched_percent">%1$d%% watched</string>
+    <string name="widget_upcoming_title">Upcoming episodes</string>
+    <string name="widget_upcoming_empty">No upcoming episodes yet. Tap to open Nuvio Advanced.</string>
+    <string name="widget_upcoming_description">Next episodes of the shows you follow, with countdown</string>
+    <string name="widget_upcoming_in_days_hours">in %1$dd %2$dh</string>
+    <string name="widget_upcoming_in_hours_minutes">in %1$dh %2$dmin</string>
+    <string name="widget_upcoming_in_minutes">in %1$dmin</string>
+    <string name="widget_upcoming_today">today</string>
+    <string name="widget_upcoming_tomorrow">tomorrow</string>
+    <string name="widget_upcoming_in_days">in %1$d days</string>
+    <string name="widget_upcoming_aired">aired</string>
 </resources>

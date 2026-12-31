@@ -12,4 +12,14 @@
     <string name="widget_continue_empty">Nada em andamento ainda. Toque para abrir o Nuvio Advanced.</string>
     <string name="widget_continue_description">Seus filmes e episódios em andamento</string>
     <string name="widget_continue_watched_percent">%1$d%% assistido</string>
+    <string name="widget_upcoming_title">Próximos episódios</string>
+    <string name="widget_upcoming_empty">Nenhum próximo episódio ainda. Toque para abrir o Nuvio Advanced.</string>
+    <string name="widget_upcoming_description">Próximos episódios das séries que você acompanha, com contagem</string>
+    <string name="widget_upcoming_in_days_hours">em %1$dd %2$dh</string>
+    <string name="widget_upcoming_in_hours_minutes">em %1$dh %2$dmin</string>
+    <string name="widget_upcoming_in_minutes">em %1$dmin</string>
+    <string name="widget_upcoming_today">hoje</string>
+    <string name="widget_upcoming_tomorrow">amanhã</string>
+    <string name="widget_upcoming_in_days">em %1$d dias</string>
+    <string name="widget_upcoming_aired">já saiu</string>
 </resources>

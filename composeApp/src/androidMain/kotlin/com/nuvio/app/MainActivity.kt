@@ -42,7 +42,11 @@ import com.nuvio.app.features.downloads.DownloadsStoragePlatform
 import com.nuvio.app.features.library.LibraryDisplaySettingsStorage
 import com.nuvio.app.features.library.LibraryReleaseScheduleStorage
 import com.nuvio.app.features.membership.MemberAssetStorage
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.calendar.CalendarStorage
+import com.nuvio.app.features.calendar.UpcomingWidgetSync
+import com.nuvio.app.features.calendar.upcomingEpisodes
 import com.nuvio.app.features.library.LibraryStorage
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.livetv.LiveTvRecordingRulePlatform
@@ -277,6 +281,28 @@ open class MainActivity : AppCompatActivity() {
                 .collect { entries ->
                     initializeSafely("continueSurfacesSync") {
                         ContinueSurfacesSync.sync(applicationContext, entries)
+                    }
+                }
+        }
+        // Widget Upcoming: proximos episodios do snapshot do calendario
+        // (sem rede nova; o refresh do calendario segue onde ja era).
+        // Sincroniza so quando a lista de proximos muda de verdade.
+        startupScope.launch {
+            CalendarRepository.series
+                .map { series ->
+                    upcomingEpisodes(
+                        series = series,
+                        nowMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+                        limit = 4,
+                    )
+                }
+                .distinctUntilChanged { previous, current ->
+                    previous.map { "${it.contentId}|${it.season}|${it.episode}|${it.releasedAt}" } ==
+                        current.map { "${it.contentId}|${it.season}|${it.episode}|${it.releasedAt}" }
+                }
+                .collect { upcoming ->
+                    initializeSafely("upcomingWidgetSync") {
+                        UpcomingWidgetSync.sync(applicationContext, upcoming)
                     }
                 }
         }

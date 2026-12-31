@@ -3,7 +3,10 @@ package com.nuvio.app.features.watchprogress
 import androidx.compose.runtime.Composable
 import com.nuvio.app.core.format.formatShortReleaseDate
 import com.nuvio.app.core.time.daysUntilEpisodeRelease
+import com.nuvio.app.core.time.isoEpochDay
 import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
+import com.nuvio.app.core.time.releaseCountdown
+import com.nuvio.app.core.time.releaseHasExactTime
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -27,6 +30,39 @@ fun computeAirDateBadgeText(
         todayIsoDate = todayIsoDate,
         releasedDate = releasedIso,
     ) ?: return null
+
+    // Countdown de verdade quando o lancamento traz hora exata e falta
+    // ate 7 dias: "em 2d 5h" / "em 5h 12min" / "em 12min" no lugar do
+    // rotulo so-dia. Data so-dia segue hoje/amanha/em N dias — a hora
+    // dela e meia-noite UTC do parser, nao um horario real.
+    if (releaseEpoch != null && releaseHasExactTime(releasedIso)) {
+        val todayEpochDay = isoEpochDay(todayIsoDate)
+        val countdown = releaseCountdown(
+            releasedAt = releaseEpoch,
+            hasExactTime = true,
+            nowMs = WatchProgressClock.nowEpochMs(),
+            todayEpochDay = todayEpochDay,
+            releaseEpochDay = todayEpochDay + daysUntil,
+        )
+        if (countdown != null && countdown.days <= 7L) {
+            return when {
+                countdown.days > 0L -> stringResource(
+                    if (short) Res.string.cw_airs_in_days_hours_short else Res.string.cw_airs_in_days_hours,
+                    countdown.days.toInt(),
+                    countdown.hours.toInt(),
+                )
+                countdown.hours > 0L -> stringResource(
+                    if (short) Res.string.cw_airs_in_hours_minutes_short else Res.string.cw_airs_in_hours_minutes,
+                    countdown.hours.toInt(),
+                    countdown.minutes.toInt(),
+                )
+                else -> stringResource(
+                    if (short) Res.string.cw_airs_in_minutes_short else Res.string.cw_airs_in_minutes,
+                    countdown.minutes.toInt().coerceAtLeast(1),
+                )
+            }
+        }
+    }
 
     return when {
         daysUntil < 0 -> null

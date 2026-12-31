@@ -2739,6 +2739,12 @@
         <item quantity="one">Em %1$d dia</item>
         <item quantity="other">Em %1$d dias</item>
     </plurals>
+    <string name="cw_airs_in_days_hours">Estreia em %1$dd %2$dh</string>
+    <string name="cw_airs_in_hours_minutes">Estreia em %1$dh %2$dmin</string>
+    <string name="cw_airs_in_minutes">Estreia em %1$dmin</string>
+    <string name="cw_airs_in_days_hours_short">Em %1$dd %2$dh</string>
+    <string name="cw_airs_in_hours_minutes_short">Em %1$dh %2$dmin</string>
+    <string name="cw_airs_in_minutes_short">Em %1$dmin</string>
     <string name="cw_new_episode">Novo episódio</string>
     <string name="cw_new_season">Nova temporada</string>
     <!-- Pass 4 — platform stubs and dynamic title fallbacks -->

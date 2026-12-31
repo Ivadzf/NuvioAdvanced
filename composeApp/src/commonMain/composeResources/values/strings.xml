@@ -2873,6 +2873,12 @@
         <item quantity="one">In %1$d day</item>
         <item quantity="other">In %1$d days</item>
     </plurals>
+    <string name="cw_airs_in_days_hours">Airs in %1$dd %2$dh</string>
+    <string name="cw_airs_in_hours_minutes">Airs in %1$dh %2$dmin</string>
+    <string name="cw_airs_in_minutes">Airs in %1$dmin</string>
+    <string name="cw_airs_in_days_hours_short">In %1$dd %2$dh</string>
+    <string name="cw_airs_in_hours_minutes_short">In %1$dh %2$dmin</string>
+    <string name="cw_airs_in_minutes_short">In %1$dmin</string>
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_season">New Season</string>
     <string name="cw_premiere">Premiere</string>

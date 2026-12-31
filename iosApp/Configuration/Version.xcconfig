@@ -324,7 +324,16 @@
 // falhada; variante de outro indexador/tamanho/dia continua, e
 // esconder essas segue sendo a opcao de ocultar duplicados.
 // MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10135
+// 10136: countdown proximo episodio + widget Upcoming (2026-12-31,
+// go do Davi, ideia do ReDantotsu, desenho proprio): badge do
+// Continuar/Calendario vira countdown de verdade quando o lancamento
+// traz hora exata e falta ate 7 dias (em 2d 5h / 5h 12min / 12min);
+// data so-dia segue hoje/amanha/em N dias, sem hora inventada. Widget
+// Upcoming novo na tela inicial (RemoteViews, mesmo desenho do
+// Continuar): ate 4 proximos episodios das acompanhadas do snapshot
+// do calendario (sem rede nova), countdown recalculado a cada update
+// de 30min, tocar abre a ficha. MARKETING_VERSION fica 1.1.1.
+CURRENT_PROJECT_VERSION=10136
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
