@@ -308,6 +308,29 @@ class NewznabProtocolTest {
             NewznabProtocol.withoutDuplicates(listOf(preferred.copy(passworded = true), repeat, other), config))
     }
 
+    @Test fun `exact duplicates collapse keeping the played copy and variants stay`() {
+        val day = 1800000000000L
+        val gb = 1L shl 30
+        val played = UsenetRelease("Show.S02E09.1080p.WEB.H264-CAKES-FTP", "https://a/nzb/1",
+            size = 3 * gb, publishedAt = day, indexerId = "crawler", indexerName = "Crawler")
+        // The same release listed again by its indexer, under another NZB URL, and a third time
+        // as the very same NZB from another indexer.
+        val twin = played.copy(nzbUrl = "https://a/nzb/2")
+        val sameNzb = played.copy(indexerId = "other", indexerName = "Other")
+        // Variants: another indexer, another size, another posting day, passworded, another group.
+        val otherIndexer = played.copy(nzbUrl = "https://b/nzb/1", indexerId = "other", indexerName = "Other")
+        val otherSize = played.copy(nzbUrl = "https://a/nzb/3", size = 2 * gb)
+        val repost = played.copy(nzbUrl = "https://a/nzb/4", publishedAt = day + 7 * 86400000)
+        val locked = played.copy(nzbUrl = "https://a/nzb/5", passworded = true)
+        val otherGroup = played.copy(title = "Show.S02E09.1080p.WEB.H264-CAKES", nzbUrl = "https://a/nzb/6")
+        val releases = listOf(twin, otherIndexer, played, sameNzb, otherSize, repost, locked, otherGroup)
+        // The played copy wins over its untried twin, so its AVAILABLE badge is the one kept.
+        assertEquals(listOf(played, otherIndexer, otherSize, repost, locked, otherGroup),
+            NewznabProtocol.withoutExactDuplicates(releases) { if (it == played) 0 else 1 })
+        // Without outcomes the first copy listed stays, and eight copies become one.
+        assertEquals(listOf(twin), NewznabProtocol.withoutExactDuplicates(List(8) { twin.copy(nzbUrl = "https://a/nzb/$it") }))
+    }
+
     @Test fun `sort filters duplicates and is stable regardless of response order`() {
         val now = 1800000000000L
         val gb = 1L shl 30

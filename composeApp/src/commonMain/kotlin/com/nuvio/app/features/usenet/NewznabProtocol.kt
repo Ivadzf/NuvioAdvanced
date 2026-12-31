@@ -760,6 +760,41 @@ internal object NewznabProtocol {
         'ł' to "l", 'þ' to "th", 'ı' to "i")
 
     /**
+     * Keeps one copy of the very same release listed more than once: the same NZB wherever it was
+     * found, and, from one indexer, the same name, size, password state and posting day — an
+     * indexer answering twice, or searched by ID and by title, lists it that way. A copy from
+     * another indexer, of another size or posted another day is a variant and stays; hiding those
+     * is [withoutDuplicates], the user's choice. [rank] picks the copy kept, lower first, so a
+     * copy known to play (its AVAILABLE badge) is never the one dropped for an untried or failed
+     * twin; ties keep the copy naming more languages, then the first listed.
+     */
+    fun withoutExactDuplicates(releases: List<UsenetRelease>,
+        rank: (UsenetRelease) -> Int = { 0 }): List<UsenetRelease> {
+        fun name(release: UsenetRelease) =
+            release.title.lowercase().replace(NON_WORD, " ").trim()
+        fun identity(release: UsenetRelease): Any = if (release.nzbUrl.isNotBlank()) {
+            // The same NZB is the same stream, whoever listed it.
+            listOf("nzb", release.nzbUrl)
+        } else {
+            listOf("release", release.indexerId, name(release), release.size, release.passworded,
+                release.publishedAt.takeIf { it > 0 }?.div(86_400_000))
+        }
+        // A twin under another NZB URL is still the same release from its indexer.
+        fun releaseIdentity(release: UsenetRelease): Any =
+            listOf(release.indexerId, name(release), release.size, release.passworded,
+                release.publishedAt.takeIf { it > 0 }?.div(86_400_000))
+        val best = compareBy<IndexedValue<UsenetRelease>> { rank(it.value) }
+            .thenByDescending { it.value.audioLanguages.size + it.value.subtitleLanguages.size }
+            .thenBy { it.index }
+        val byNzb = releases.withIndex().groupBy { identity(it.value) }.values
+            .map { copies -> copies.minOf { it.index } to copies.minWith(best) }
+        return byNzb.groupBy { releaseIdentity(it.second.value) }.values
+            .map { copies -> copies.minOf { it.first } to copies.minWith(compareBy(best) { it.second }).second }
+            .sortedBy { it.first }
+            .map { it.second.value }
+    }
+
+    /**
      * Keeps one copy of a release found by several indexers: of those that pass the filters, the one
      * the sort priority prefers (its languages, for one), then the one from the indexer listed first.
      * Names are compared ignoring case and punctuation, since indexers write separators differently.

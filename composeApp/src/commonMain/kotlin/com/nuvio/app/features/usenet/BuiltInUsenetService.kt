@@ -241,7 +241,16 @@ internal class BuiltInUsenetService(
                     outcomeRank(it.failed || it.sibling?.blank == true, it.played, config.availableFirst)
                 }
                 // Across indexers: one indexer's release named with a newer series' year tells another's bare names apart.
-                val ofSeries = ofSeries(releases)
+                // The very same release listed twice always collapses to one, keeping the copy that
+                // played (its AVAILABLE badge) over an untried or failed twin; variants stay.
+                val ofSeries = NewznabProtocol.withoutExactDuplicates(ofSeries(releases)) { release ->
+                    val outcome = outcomes[release.nzbUrl]
+                    when {
+                        outcome?.failed == true || outcome?.sibling?.blank == true -> 2
+                        outcome?.played == true -> 0
+                        else -> 1
+                    }
+                }
                 val listed = if (config.hideDuplicates) {
                     NewznabProtocol.withoutDuplicates(ofSeries, config, seasonEpisodes = seasonCounts(), series = series)
                 } else if (config.indexers.none { it.searchMode == UsenetSearchMode.BOTH }) {
@@ -834,7 +843,39 @@ internal class BuiltInUsenetService(
                         if (others.any { it.name == USENET_BADGE_PASSWORD }) 3
                         else outcomeRank(failed || other?.blank == true, good, availableFirst)
                 }
-                val streams = marked.sortedBy { it.second }.map { it.first }
+                // A held or cached list can still carry the very same release twice: one copy
+                // stays, the one that played (its AVAILABLE badge) over an untried or failed twin.
+                // Another NZB, size, posting day or label is a variant and stays.
+                fun identity(stream: StreamItem): Any = if (!stream.isUsenet) {
+                    listOf("other", stream)
+                } else if (!stream.nzbUrl.isNullOrBlank()) {
+                    listOf("nzb", stream.nzbUrl)
+                } else {
+                    listOf("release", stream.usenetLabel, stream.title?.lowercase(), stream.behaviorHints.videoSize,
+                        stream.publishedAt?.div(86_400_000),
+                        stream.badges.any { it.name == USENET_BADGE_PASSWORD })
+                }
+                fun releaseIdentity(stream: StreamItem): Any = if (!stream.isUsenet) {
+                    listOf("other", stream)
+                } else {
+                    listOf(stream.usenetLabel, stream.title?.lowercase(), stream.behaviorHints.videoSize,
+                        stream.publishedAt?.div(86_400_000),
+                        stream.badges.any { it.name == USENET_BADGE_PASSWORD })
+                }
+                fun outcomeRankOf(marked: Pair<StreamItem, Int>) = when {
+                    marked.first.badges.any { it.name == USENET_BADGE_AVAILABLE } -> 0
+                    marked.first.badges.any { it.name == USENET_BADGE_UNAVAILABLE } -> 2
+                    else -> 1
+                }
+                val copyOrder = compareBy<IndexedValue<Pair<StreamItem, Int>>>({ outcomeRankOf(it.value) }, { it.index })
+                val deduped = marked.withIndex()
+                    .groupBy { identity(it.value.first) }.values
+                    .map { copies -> copies.minOf { it.index } to copies.minWith(copyOrder) }
+                    .groupBy { releaseIdentity(it.second.value.first) }.values
+                    .map { copies -> copies.minOf { it.first } to copies.minWith(compareBy(copyOrder) { it.second }).second }
+                    .sortedBy { it.first }
+                    .map { it.second.value }
+                val streams = deduped.sortedBy { it.second }.map { it.first }
                 if (streams == group.streams) group else group.copy(streams = streams)
             }
     }

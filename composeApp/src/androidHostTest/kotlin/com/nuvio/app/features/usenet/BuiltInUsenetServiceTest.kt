@@ -162,6 +162,23 @@ class BuiltInUsenetServiceTest {
         assertEquals(listOf("Movie.2020.1080p-GRP", "Movie.2020.720p-GRP"), names(config.copy(hideDuplicates = true)))
     }
 
+    @Test fun `the same release listed twice by one indexer shows once even with duplicates kept`() = runTest {
+        val indexer = UsenetIndexer(id = "crawler", name = "Crawler", apiUrl = "https://crawler.test/api")
+        val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
+        val client = mockk<NewznabClient>()
+        coEvery { client.capabilities(any()) } returns NewznabCapabilities()
+        val day = 1800000000000L
+        val release = UsenetRelease("Show.S02E09.1080p.WEB.H264-CAKES-FTP", "https://crawler.test/nzb/1",
+            size = 3L shl 30, publishedAt = day, indexerId = indexer.id, indexerName = indexer.name)
+        coEvery { client.search(indexer, any(), any(), any()) } returns listOf(
+            release, release.copy(nzbUrl = "https://crawler.test/nzb/2"),
+            release.copy(title = "Show.S02E09.1080p.WEB.H264-CAKES", nzbUrl = "https://crawler.test/nzb/3"))
+        val streams = BuiltInUsenetService(client, FakeMetadata()).search(config, "movie", "tt1", null, null)
+            .toList().lastGroup().streams
+        assertEquals(listOf("Show.S02E09.1080p.WEB.H264-CAKES-FTP", "Show.S02E09.1080p.WEB.H264-CAKES"),
+            streams.map { it.title })
+    }
+
     @Test fun `a whole Blu-ray carries its label, and every result its size`() = runTest {
         val indexer = UsenetIndexer(id = "a", name = "A", apiUrl = "https://a.test/api")
         val config = UsenetSourceConfiguration(enabled = true, providers = listOf(provider), indexers = listOf(indexer))
