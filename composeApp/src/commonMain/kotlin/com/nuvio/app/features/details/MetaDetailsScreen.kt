@@ -1233,7 +1233,7 @@ fun MetaDetailsScreen(
                         onPlay = onEpisodePlayClick,
                         onPlayManually = onEpisodeManualPlayClick.takeIf { showManualPlayOption },
                         onStartFromBeginning = { video ->
-                            onPlay?.invoke(meta.type, video.id, meta.id, meta.type, meta.name, meta.logo,
+                            onPlayFromStart?.invoke(meta.type, video.id, meta.id, meta.type, meta.name, meta.logo,
                                 meta.poster, meta.background, video.season, video.episode, video.title,
                                 video.thumbnail, video.overview, 0L)
                         },

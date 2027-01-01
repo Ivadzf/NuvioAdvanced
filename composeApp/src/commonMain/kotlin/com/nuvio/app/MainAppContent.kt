@@ -968,6 +968,7 @@ internal fun MainAppContent(
     var resumePromptItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
     var lastExternalPlayerLaunch by remember { mutableStateOf<PlayerLaunch?>(null) }
     var lastExternalContentEndSeconds by remember { mutableStateOf<Double?>(null) }
+    var openingExternalSourceUrl by remember { mutableStateOf<String?>(null) }
     val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
     val launchExternalPlayer = rememberExternalPlayerLauncher { result ->
         // Back from the external player: nothing plays its Usenet session any more.
@@ -1218,7 +1219,7 @@ internal fun MainAppContent(
             }
         }
 
-        suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+        suspend fun startExternalPlayback(launch: PlayerLaunch): Boolean {
             lastExternalPlayerLaunch = launch
 
             val bingeGroup = launch.bingeGroup
@@ -1226,6 +1227,7 @@ internal fun MainAppContent(
                 BingeGroupCacheRepository.save(launch.parentMetaId, bingeGroup)
             }
 
+            StreamsRepository.setOverlayVisible(true)
             val baseRequest = launch.toExternalPlayerPlaybackRequest()
             val shouldForwardSubtitles = playerSettingsUiState.externalPlayerForwardSubtitles &&
                 !playerSettingsUiState.preferredSubtitleLanguage.equals(SubtitleLanguageOption.NONE, ignoreCase = true)
@@ -1249,6 +1251,7 @@ internal fun MainAppContent(
             )
             StreamsRepository.setOverlayVisible(false)
             lastExternalContentEndSeconds = enrichedRequest.contentEndSeconds
+            lastExternalPlayerLaunch = launch.copy(initialPositionMs = enrichedRequest.resumePositionMs)
             return when (
                 val intentResult = ExternalPlayerPlatform.buildIntent(
                     request = enrichedRequest,
@@ -1271,7 +1274,24 @@ internal fun MainAppContent(
                     NuvioToastController.show(externalPlayerFailedText)
                     false
                 }
-            }.also { launched ->
+            }
+        }
+
+        suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+            // Outro toque enquanto um ainda esta sendo preparado: so o
+            // primeiro pode abrir o player.
+            openingExternalSourceUrl?.let { opening ->
+                if (opening != launch.sourceUrl) UsenetPlayback.release(launch.sourceUrl)
+                return false
+            }
+            openingExternalSourceUrl = launch.sourceUrl
+            var launched = false
+            try {
+                launched = startExternalPlayback(launch)
+                return launched
+            } finally {
+                openingExternalSourceUrl = null
+                StreamsRepository.setOverlayVisible(false)
                 // A Usenet session opened for a player that never started has no owner.
                 if (!launched) UsenetPlayback.release(launch.sourceUrl)
             }
@@ -1421,7 +1441,18 @@ internal fun MainAppContent(
                 )
             }
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
-            val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
+            val targetResumeProgressFraction = when {
+                startFromBeginning -> null
+                resumeProgressFraction != null || targetResumePositionMs > 0L -> resumeProgressFraction
+                // A pagina de detalhes so passa posicao, que o progresso do
+                // Trakt nao tem.
+                else -> WatchProgressRepository.progressForVideo(
+                    videoId = videoId,
+                    parentMetaId = parentMetaId,
+                    seasonNumber = seasonNumber,
+                    episodeNumber = episodeNumber,
+                )?.takeIf { it.isResumable }?.progressFraction?.takeIf { it > 0f }
+            }
 
             if (!manualSelection) {
                 val downloadedItem = DownloadsRepository.findPlayableDownload(

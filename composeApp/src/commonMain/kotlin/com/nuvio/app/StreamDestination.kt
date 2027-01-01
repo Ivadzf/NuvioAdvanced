@@ -351,6 +351,7 @@ internal fun StreamDestination(
 
     var reuseHandled by rememberSaveable(launch.videoId, effectiveVideoId) { mutableStateOf(false) }
     var reuseNavigated by remember { mutableStateOf(false) }
+    var reuseOpeningExternally by remember { mutableStateOf(false) }
     LaunchedEffect(effectiveVideoId, hasResolvedVideoId, playerSettings.streamReuseLastLinkEnabled, launch.manualSelection) {
         if (!hasResolvedVideoId) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
@@ -434,6 +435,9 @@ internal fun StreamDestination(
                 )
                 // External players cannot be handed a separate audio track.
                 if (playerSettings.externalPlayerEnabled && prepared.externalAudioUrl == null) {
+                    // Abrir pode demorar um pouco, e nesse tempo o auto-play
+                    // nao pode comecar uma segunda fonte.
+                    reuseOpeningExternally = true
                     openExternalPlayback(playerLaunch)
                     StreamsRepository.cancelLoading()
                     StreamsRepository.setOverlayVisible(false)
@@ -540,6 +544,9 @@ internal fun StreamDestination(
                 playerSettings.externalPlayerEnabled && cached.clearKeys == null &&
                 validatedExternalAudioUrl(cached.audioUrl, cached.url) == null
             ) {
+                // Abrir pode demorar um pouco, e nesse tempo o auto-play
+                // nao pode comecar uma segunda fonte.
+                reuseOpeningExternally = true
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
@@ -606,11 +613,12 @@ internal fun StreamDestination(
         expectedStreamsRequestToken,
         reuseHandled,
         reuseNavigated,
+        reuseOpeningExternally,
         launch.manualSelection,
     ) {
         if (!reuseHandled) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
-        if (reuseNavigated) return@LaunchedEffect
+        if (reuseNavigated || reuseOpeningExternally) return@LaunchedEffect
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
         val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect

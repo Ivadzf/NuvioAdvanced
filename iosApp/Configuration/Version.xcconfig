@@ -346,7 +346,17 @@
 // do score (audio/prova/Maior qualidade mandam), runtime real do
 // titulo, Play best = primeiro playable da lista exibida e
 // contadores de seeds nao viram 4K. MARKETING_VERSION fica 1.1.1.
-CURRENT_PROJECT_VERSION=10137
+// 10138: correcoes upstream (2027-01-01, go do Davi, adaptadas, sem
+// cherry-pick): AV1 marcado Dolby Vision profile 8 toca no ExoPlayer
+// como AV1 em vez de buffer infinito (Enhanced PR #584, cb56588; faixa
+// DV real e profile 10 intactos, seek preview idem) e retomada em
+// player externo a partir de progresso so-porcentagem do Trakt
+// (oficial PR #3150, 09bc398: fracao vira posicao pela duracao salva
+// ou runtime dos metadados com timeout de 3s sem virar duracao,
+// detalhes buscam a fracao, comecar do inicio preservado inclusive
+// no shuffle, abertura externa nao duplica). MARKETING_VERSION
+// fica 1.1.1.
+CURRENT_PROJECT_VERSION=10138
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 
 data class ExternalPlayerApp(
@@ -43,6 +45,32 @@ data class ExternalPlayerPlaybackRequest(
             "$title - $seasonEp"
         }
     }
+}
+
+/**
+ * Posicao inicial pro player externo, que so aceita tempo. Progresso
+ * conhecido so como fracao (Trakt) vira tempo quando ha duracao; sem
+ * duracao o video comeca do zero.
+ */
+internal fun externalPlayerResumePositionMs(
+    positionMs: Long,
+    progressFraction: Float?,
+    durationMs: Long?,
+): Long {
+    if (positionMs > 0L) return positionMs
+    val fraction = progressFraction?.takeIf { it > 0f && it < 1f } ?: return 0L
+    return (fraction.toDouble() * (durationMs?.takeIf { it > 0L } ?: return 0L)).toLong()
+}
+
+/** Runtime de um filme ou de um episodio, com fallback pro runtime usual da serie. */
+internal fun MetaDetails.playbackRuntimeMs(seasonNumber: Int?, episodeNumber: Int?): Long? {
+    val episodeMinutes = if (seasonNumber != null && episodeNumber != null) {
+        videos.firstOrNull { it.season == seasonNumber && it.episode == episodeNumber }?.runtime
+    } else {
+        null
+    }
+    val minutes = episodeMinutes?.takeIf { it > 0 } ?: parseRuntimeMinutes(runtime)?.takeIf { it > 0 }
+    return minutes?.let { it * 60_000L }
 }
 
 enum class ExternalPlayerOpenResult {
