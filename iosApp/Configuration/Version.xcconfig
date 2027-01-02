@@ -356,7 +356,16 @@
 // detalhes buscam a fracao, comecar do inicio preservado inclusive
 // no shuffle, abertura externa nao duplica). MARKETING_VERSION
 // fica 1.1.1.
-CURRENT_PROJECT_VERSION=10138
+// 10139: correcao MKV/zlib do Enhanced (2027-01-02, go do Davi, so
+// ela, sem plugins-antes-de-addons; commit 1120b55, Fixes #585,
+// adaptada): o extractor Media3 1.8.0 embarcado ja infla as trilhas
+// MKV comprimidas com zlib, e o leitor do libass do libmpv inflava
+// de novo -- Media3 recebia dado ja inflado e o ExoPlayer parava com
+// erro de parsing. Sai o inflate proprio do Matroska.kt (zlibTracks,
+// algoritmo/settings, take/inflated/Bytes); bloco de read-back de
+// outra trilha segue pulado (skipLeft/skipBlock). MARKETING_VERSION
+// fica 1.1.1.
+CURRENT_PROJECT_VERSION=10139
 MARKETING_VERSION=1.1.1
 // 10105: shaders Libmpv nao mudavam nada (hwdec direto ignorava user
 // shaders no gpu-next/GLES: com shader/deband forca mediacodec-copy,
